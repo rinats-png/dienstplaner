@@ -315,6 +315,7 @@ export function aktionenAusgaben(k) {
           const b = ungeprueftBegleitdatei(mk, ym2, name, genannt);
           const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
           if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+            void SP.csvExportAudit({ art: "zuschlaege", zeitraum: ym2, zeilen: genannt.size, vorlaeufig: !!plan });
             melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
             if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
           } else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt, begleit: b ? b.inhalt : undefined });
@@ -334,8 +335,10 @@ export function aktionenAusgaben(k) {
         const mitHinweis = zeilen.filter((z) => z.hinweis && /Prüfung|nicht geprüft|Planzeit/.test(z.hinweis)).length;
         const name = verlaufDateiname(p, ym2);
         const hinweis = mitHinweis ? ` In ${mitHinweis} ${mitHinweis === 1 ? "Monat" : "Monaten"} stehen Einschränkungen in der Spalte Hinweis.` : "";
-        if (lade(name, inhalt, "text/csv;charset=utf-8")) melde(`Stundenkonto von ${p.vorname} ${p.nachname}: ${zeilen.length} Monate als Datei ausgegeben.${hinweis}`);
-        else setAusgabe({ titel: `Stundenkonto ${p.vorname} ${p.nachname}`, inhalt });
+        if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+          void SP.csvExportAudit({ art: "konto-verlauf", zeitraum: ym2, zeilen: zeilen.length });
+          melde(`Stundenkonto von ${p.vorname} ${p.nachname}: ${zeilen.length} Monate als Datei ausgegeben.${hinweis}`);
+        } else setAusgabe({ titel: `Stundenkonto ${p.vorname} ${p.nachname}`, inhalt });
       },
       exportZeitkonten: (ym2) => {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
@@ -344,8 +347,10 @@ export function aktionenAusgaben(k) {
         const inhalt = zeitkontenCSV(zeilen, ym2, grenzeVon(m));
         const ohneKonto = zeilen.filter((z) => z.konto === null).length;
         const hinweis = ohneKonto ? ` Ohne Konto: ${ohneKonto} (Zelle leer, Grund in der Spalte Hinweis).` : "";
-        if (lade(uebersichtDateiname(ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitkonten ${ym2}: ${zeilen.length} ${zeilen.length === 1 ? "Person" : "Personen"} als Datei ausgegeben.${hinweis}`);
-        else setAusgabe({ titel: `Zeitkonten ${ym2}`, inhalt });
+        if (lade(uebersichtDateiname(ym2), inhalt, "text/csv;charset=utf-8")) {
+          void SP.csvExportAudit({ art: "zeitkonten", zeitraum: ym2, zeilen: zeilen.length });
+          melde(`Zeitkonten ${ym2}: ${zeilen.length} ${zeilen.length === 1 ? "Person" : "Personen"} als Datei ausgegeben.${hinweis}`);
+        } else setAusgabe({ titel: `Zeitkonten ${ym2}`, inhalt });
       },
 
       /* Zeitnachweis einer Person (Tag für Tag): Sichtumfang wie oben erneut geprüft. */
@@ -358,8 +363,10 @@ export function aktionenAusgaben(k) {
         const inhalt = zeitnachweisCSV(p, zeilen);
         const offen = zeilen.filter((z) => z.art === "dienst" && z.status !== "bestätigt").length;
         const hinweis = offen ? ` ${offen} ${offen === 1 ? "Dienst ist" : "Dienste sind"} noch nicht bestätigt (Spalte Status, dort zählt die Planzeit).` : "";
-        if (lade(nachweisDateiname(p, ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitnachweis ${ym2} von ${p.vorname} ${p.nachname}: ${zeilen.length} ${zeilen.length === 1 ? "Tag" : "Tage"} als Datei ausgegeben.${hinweis}`);
-        else setAusgabe({ titel: `Zeitnachweis ${p.vorname} ${p.nachname} ${ym2}`, inhalt });
+        if (lade(nachweisDateiname(p, ym2), inhalt, "text/csv;charset=utf-8")) {
+          void SP.csvExportAudit({ art: "zeitnachweis", zeitraum: ym2, zeilen: zeilen.length });
+          melde(`Zeitnachweis ${ym2} von ${p.vorname} ${p.nachname}: ${zeilen.length} ${zeilen.length === 1 ? "Tag" : "Tage"} als Datei ausgegeben.${hinweis}`);
+        } else setAusgabe({ titel: `Zeitnachweis ${p.vorname} ${p.nachname} ${ym2}`, inhalt });
       },
 
       /* --- Ausgaben --- */
@@ -379,7 +386,10 @@ export function aktionenAusgaben(k) {
             const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : kurz.get(t.dienstId) || t.dienstId || ""); })].join(";"));
         }
         const inhalt = csvDatei(z);
-        if (lade(`dienstplan_${ym}.csv`, inhalt, "text/csv;charset=utf-8")) melde("CSV erstellt."); else setAusgabe({ titel: "CSV", inhalt });
+        if (lade(`dienstplan_${ym}.csv`, inhalt, "text/csv;charset=utf-8")) {
+          void SP.csvExportAudit({ art: "dienstplan", zeitraum: ym, zeilen: Math.max(0, z.length - 1) });
+          melde("CSV erstellt.");
+        } else setAusgabe({ titel: "CSV", inhalt });
       },
       exportICS: (pid) => {
         const s = ref.current; const m = s.mandanten.find((x) => x.id === s.session.mandantId);

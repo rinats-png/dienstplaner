@@ -141,6 +141,7 @@ export const INVENTAR = {
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],
   "/api/vollausgabe": ["pentest.mjs", "rollen-failclosed.test.js"],
+  "/api/csv-export-audit": ["w42-s219-s311.test.js"],   // S3-11: rein protokollierendes CSV-Export-Audit ohne Nutzdaten/PII
   "/api/sicherungsschluessel": ["verwaltungswege.test.js", "sicherung.mjs", "si-p5-sonden.test.js"],
   "/api/sicherung": ["rollen-failclosed.test.js", "wiederherstellen-ui.test.js", "si-p5-sonden.test.js"],
   "/api/sicherungen": ["rollen-failclosed.test.js", "wiederherstellen-ui.test.js", "si-p5-sonden.test.js"],

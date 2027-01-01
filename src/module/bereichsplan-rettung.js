@@ -25,6 +25,7 @@ import { qualGueltig } from "../../server/lib/fachpruefung.mjs";
 import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
 import { csvText, csvDatei } from "../csvfeld.js";
 import { lade } from "../lib/download.js";
+import { csvExportAudit } from "../speicher.js";
 import { FELD, EINGABE, ZEILE, knopf, liste, meldungZeile, statusZeile } from "./modul-pflege.js";
 
 export const istRettungsprofil = (m) => !!m && m.branche === "rettung";
@@ -139,6 +140,7 @@ export function BesetzungsNachweis({ k }) {
   const r = offen ? nachweisZeilen(k.m, von, bis) : null;
   const laden = () => {
     const ok = r && r.zeilen && lade(`besetzungsnachweis_${von}_${bis}.csv`, nachweisCsv(r.zeilen), "text/csv;charset=utf-8");
+    if (ok) void csvExportAudit({ art: "besetzungsnachweis", zeitraum: /^\d{4}-(0[1-9]|1[0-2])/.test(von) ? von.slice(0, 7) : null, zeilen: r.zeilen.length });
     setErgebnis(ok ? { status: "Besetzungsnachweis als CSV gespeichert." } : { fehler: "Die Datei konnte nicht erstellt werden." });
   };
   return h("section", { "aria-label": "Besetzungsnachweis", style: { display: "grid", gap: 8, maxWidth: "100%" } },

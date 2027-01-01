@@ -2414,6 +2414,32 @@ export async function auskunft(person) {
   return daten;
 }
 
+/**
+ * S3-11: Rein protokollierendes Audit-Ereignis nach erfolgreichem clientseitigem CSV-Download.
+ * Sendet ausschließlich typisierte Metadaten (keine Nutzdaten, keine Dateinamen, keine Personenkennungen)
+ * und blockiert den lokalen Download weder offline noch bei Netzfehlern.
+ * @param {{ art: string, zeitraum?: string|null, layout?: string|null, tabelle?: string|null, zeilen?: number|null, dateien?: number|null, vorlaeufig?: boolean }} ereignis
+ * @returns {Promise<boolean>}
+ */
+export async function csvExportAudit(ereignis) {
+  if (!token || (zugang && (zugang.demo === true || zugang.rolle === "betriebsrat"))) return false;
+  if (!ereignis || typeof ereignis !== "object" || Array.isArray(ereignis) || typeof ereignis.art !== "string") return false;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+  try {
+    const a = await fetch("/api/csv-export-audit", {
+      method: "POST",
+      keepalive: true,
+      headers: { ...kopf(), "content-type": "application/json" },
+      body: JSON.stringify(ereignis),
+    });
+    void rumpfVerwerfen(a);
+    return a.status === 200;
+  } catch {
+    /* Offline- oder Netzfehler blockiert niemals den bereits erfolgten CSV-Download. */
+    return false;
+  }
+}
+
 const VOLLAUSGABE_GEHEIM_SCHLUESSEL = new Set([
   "passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token",
 ]);

@@ -1,4 +1,5 @@
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
+import { csvExportAuditPruefen } from "../lib/csv-export-audit.mjs";
 import { FAHRZEIT_UNGUELTIG_CODE } from "../lib/fahrzeiten-wert.mjs";
 import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-vermerk.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
@@ -10106,6 +10107,22 @@ async function behandeln(req, context, ctx) {
           ...(wirkungsbeginnBehaltenW ? { wirkungsbeginnBehalten: true } : {}), ...hinweisW });
       });
       } finally { platzFreigeben(); }
+    }
+
+    /* ------ Clientseitiges CSV-Audit (S3-11, ohne Export-Nutzdaten/PII) ------ */
+    if (pfad === "csv-export-audit" && req.method === "POST") {
+      const kC = kennung(req, s);
+      const bC = await bremse("vollausgabe", kC);
+      if (!bC.frei) return zuVielAntwort(bC.wartet);
+      const mitC = s.rolle === "betreiber" || s.rolle === "betriebsrat" || s.demo ? null : await bestandJetzt();
+      if (!mitC && s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && !s.demo)
+        return antwort({ fehler: "Kein Bestand vorhanden.", code: "betrieb-unbekannt" }, 404);
+      const ergC = csvExportAuditPruefen({ sitzung: s, bestand: mitC ? mitC.bestand : null, rumpf });
+      if (!ergC.ohneSpur && ergC.spur) {
+        await protokoll("csv-export", kC, ergC.ok ? "erfolg" : "abgewiesen", ergC.spur,
+          { ...wer, ...(ergC.mandantId ? { mandantId: ergC.mandantId } : {}) });
+      }
+      return antwort(ergC.daten, ergC.status);
     }
 
     return antwort({ fehler: "Unbekannter Pfad." }, 404);
