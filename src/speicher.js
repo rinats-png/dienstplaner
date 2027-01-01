@@ -4102,6 +4102,85 @@ export function altplanUploadUebernommen(id, status) {
   return altplanUploadAktion(id, "uebernommen", status);
 }
 
+/**
+ * E26-B (Variante C): Betriebsleitung aktiviert oder deaktiviert die lokale
+ * Dokumentenverarbeitung für den eigenen Betrieb persistent.
+ * Exakte Feld-Allowlist passend zu `server/funktionen/altplan-upload.mjs`:
+ * `{ aktiviert: boolean, grund?: string | null }`.
+ * @param {boolean} aktiviert
+ * @param {{ grund?: string | null }} [opt]
+ */
+export async function altplanBetriebEinstellungSetzen(aktiviert, opt = undefined) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (typeof aktiviert !== "boolean") {
+    throw Object.assign(new Error("Ungültige Einstellung (boolean erwartet)."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  const rumpf = { aktiviert };
+  if (opt && typeof opt === "object" && !Array.isArray(opt) && typeof opt.grund === "string" && opt.grund.trim()) {
+    rumpf.grund = opt.grund.trim().slice(0, 300);
+  }
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch("/api/altplan-upload/betrieb-einstellung", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json" }),
+      body: JSON.stringify(rumpf),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, code: "UPLOAD_NETZ" });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : "Die Betriebseinstellung konnte nicht gespeichert werden.";
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), { status: a.status, code });
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)
+    || (typeof d.betriebAktiviert !== "boolean" && typeof d.betriebAktiv !== "boolean" && typeof d.aktiv !== "boolean" && d.ok !== true)) {
+    throw Object.assign(new Error("Die Serverantwort konnte nicht verarbeitet werden."), { status: a.status, code: "UPLOAD_FEHLER" });
+  }
+  return d;
+}
+
+/**
+ * E-26 §7: Betreiberstatus der Dokumentenverarbeitung (ohne Dokumentinhalte,
+ * Dateinamen, OCR-Text oder personenbezogene Daten).
+ */
+export async function betreiberDokStatusLesen() {
+  return betreiberSenden("/api/betreiber/dokumentenverarbeitung", { method: "GET" },
+    { gueltig: (d) => !!d && typeof d === "object" && !Array.isArray(d),
+      vorgabe: "Status der Dokumentenverarbeitung ließ sich nicht laden.",
+      offen: "Status der Dokumentenverarbeitung konnte nicht geprüft werden (fail-closed)." });
+}
+
+/**
+ * E-26 §7: Globaler Notschalter oder betriebsspezifische Sperr-/Freigabesteuerung
+ * der Dokumentenverarbeitung (frischer 2FA-Code Pflicht; strenge Feld-Allowlist
+ * passend zu `server/funktionen/betreiber-dok.mjs`).
+ * @param {{ globalGesperrt?: boolean, mandantId?: string, bestand?: string, gesperrt?: boolean, grund?: string | null, code?: string, zweifaktor?: string }} eingabe
+ */
+export async function betreiberDokNotschalterSetzen(eingabe) {
+  if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) {
+    throw Object.assign(new Error("Ungültige Notschalter-Anfrage."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  return betreiberSenden("/api/betreiber/dokumentenverarbeitung/notschalter", {
+    method: "POST",
+    body: JSON.stringify(eingabe),
+  }, {
+    gueltig: (d) => !!d && typeof d === "object" && !Array.isArray(d) && d.ok === true,
+    vorgabe: "Änderung am Notschalter der Dokumentenverarbeitung fehlgeschlagen.",
+    offen: "Ob die Notschalter-Änderung gespeichert wurde, ist offen. Bitte den Status neu laden.",
+  });
+}
+
 /* WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing ohne KI — nur lesend (nur mit CENTRIC_LEITSTAND_HINWEISE;
    der Server prüft). `ym` nur für die Abschluss-Prüfliste. */
 export async function leitstandHinweise({ art, ym }) {

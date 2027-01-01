@@ -2714,15 +2714,21 @@ export function extrahiereLokalDokument(eingabe) {
       };
     }
     return {
-      art: "bild_nicht_dekodierbar",
+      art: "bild",
       ergebnis: {
         format: pruefung.kurz,
-        quelle: null,
-        code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+        quelle: "bild_lokal_geprueft",
+        metadatenBereinigt: false,
+        metadatenGrund: "SIDECAR_KONVERTIERUNG",
         breite: pruefung.breite,
         hoehe: pruefung.hoehe,
         seiten: pruefung.seiten,
-        hinweise: [pruefung.hinweis],
+        ...(pruefung.animiert ? { animiert: true } : {}),
+        farbhinweise: analysiereBildFarbhinweise(buf),
+        nurLokalSidecar: true,
+        hinweise: [
+          "Bild lokal struktur-, polyglot- und pixelgeprüft (nur lokaler ocr-lokal-Sidecar, kein externes Ziel; Konvertierung und Metadaten-Verwerfung im flüchtigen tmpfs).",
+        ],
       },
     };
   }

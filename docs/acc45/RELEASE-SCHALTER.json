@@ -814,7 +814,7 @@
     },
     "CENTRIC_ALTPLAN_UPLOAD_LOKAL": {
       "klasse": "schalter-aus",
-      "quelle": "server/funktionen/altplan-upload.mjs (F7B/58 NEU-2: lokaler 0-EUR-Upload- und Vorschauweg ohne externen KI-Anbieter; nur genau true; Vorgabe aus; pruefart lokal_struktur, clamavAktiv false; bei CENTRIC_DOK_ERZWINGE_DSFA=true ohne dsfaFreigabe HTTP 503 UPLOAD_DSFA_AUSSTEHEND; ALTPLAN_UPLOAD_AN bleibt false)"
+      "quelle": "server/funktionen/altplan-upload.mjs (F7B/58 NEU-2: lokaler 0-EUR-Upload- und Vorschauweg ohne externen KI-Anbieter; nur genau true; Vorgabe aus; pruefart lokal_struktur, clamavAktiv false; bei CENTRIC_DOK_ERZWINGE_DSFA=true ohne dsfaFreigabe HTTP 503 UPLOAD_DSFA_AUSSTEHEND; strikt getrennt vom dynamischen ALTPLAN_UPLOAD_AN / CENTRIC_ALTPLAN_UPLOAD_AN in betreiber-freigaben.mjs, Default false)"
     },
     "CENTRIC_ALTPLAN_CLAMAV_HOST": {
       "klasse": "konfiguration",
@@ -828,6 +828,10 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (FEHL-02-A: optionale interne HTTP-URL fuer OCR-Sidecar aus deploy/compose.dok-lokal.yml; nur interne Allowlist, ohne Redirects; ohne Daemon fail-closed Rueckfall auf lokal_struktur)"
     },
+    "CENTRIC_CLAMAV_DB_DIR": {
+      "klasse": "konfiguration",
+      "quelle": "werkzeug/clamav-db-pruefen.mjs, docs/datenschutz/WP-E26-DSFA-ALTPLAN-LOKAL.md (E-26 O-3: optionaler schreibgeschuetzter Pfad :ro fuer die Laufzeit-VDB-Frischepruefung >4d Warnung / >7d Sperre; Vorgabe leer)"
+    },
     "CENTRIC_DOK_FAIL_CLOSED_SCANNER": {
       "klasse": "schalter-aus",
       "quelle": "server/funktionen/altplan-upload.mjs (PROD-37: erzwingt im lokalen Upload-Weg HTTP 503 ohne erreichbaren ClamAV-Sidecar statt Rueckfall auf lokal_struktur; nur genau true; Vorgabe false)"
@@ -838,7 +842,7 @@
     },
     "CENTRIC_DOK_DSFA_FREIGABE": {
       "klasse": "freigabepflichtig",
-      "quelle": "server/funktionen/altplan-upload.mjs (O-5 Option B: lokale DSFA-Freigabe E-26; nur genau true; Vorgabe false; ALTPLAN_UPLOAD_AN bleibt false; ocrAdapter und lokalAdapter bleiben in altplan-upload.mjs hart auf dsfaFreigabe: false, Schalter wirkt ausschließlich auf den lokalen Vorschaumodus lokal_0eur; in Release-Vorlagen nur mit freigegebeneSchalter in Gate G3)"
+      "quelle": "server/funktionen/altplan-upload.mjs (O-5 Option B: lokale DSFA-Freigabe E-26; nur genau true; Vorgabe false; strikt getrennt vom dynamischen ALTPLAN_UPLOAD_AN / CENTRIC_ALTPLAN_UPLOAD_AN in betreiber-freigaben.mjs, Default false; ocrAdapter und lokalAdapter bleiben in altplan-upload.mjs hart auf dsfaFreigabe: false, Schalter wirkt ausschließlich auf den lokalen Vorschaumodus lokal_0eur; in Release-Vorlagen nur mit freigegebeneSchalter in Gate G3)"
     },
     "CENTRIC_DOK_SCANNER_TIMEOUT_MS": {
       "klasse": "konfiguration",

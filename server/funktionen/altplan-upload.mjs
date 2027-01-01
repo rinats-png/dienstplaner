@@ -4,6 +4,11 @@
      GET    /api/altplan-upload/status   Authentifiziert (org.edit / plan.edit.all),
                                          mandantenisoliert; liefert nur Booleans und
                                          feste Statuscodes (keine Pfade, Secrets, Fremddaten).
+     POST   /api/altplan-upload/betrieb-einstellung
+                                         Nur Rolle `leitung` (kein `planer`/Demo/Support/
+                                         Betreiber/BR/MA), CSRF-Schutz, Rate-Limit;
+                                         persistiert die dauerhafte betriebliche Entscheidung
+                                         nach Variante C (`aktiviert`, optional `grund`).
      POST   /api/altplan-upload          Schalter-Gate (Vorgabe AUS → 404), Rolle,
                                          Herkunft, Rate-Limit, 503 ohne Scanner/DSFA,
                                          strikte Content-Length / Magic-Bytes / PDF-Aktiv-Sperre
@@ -42,8 +47,9 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../li
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
-import { istFreigegeben } from "../lib/betreiber-freigaben-leser.mjs";
+import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
 import { AltplanMappingsFehler, altplanMappingsFuerScope, mappingAufloesen } from "../lib/import/altplan-mappings-store.mjs";
+import { schichtUebernehmen } from "../lib/import/schichtuebernahme.mjs";
 import { legendeAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
 import {
@@ -51,8 +57,18 @@ import {
   DATEITYPEN,
   ERWEITERTE_BILDTYPEN,
   DATEIFORMAT_MATRIX,
-  dateiPruefen,
 } from "../lib/intelligence/upload/grenzen.mjs";
+import {
+  UPLOAD_HINWEIS_VARIANTE_D,
+  ermittleEffektivenDokStatus,
+  fehlerZaehlen,
+  leseBetriebEinstellung,
+  leseBetriebNotschalter,
+  leseGlobalNotschalter,
+  mandantHash24,
+  pruefeClamAvSignaturFrische,
+  schreibeBetriebEinstellung,
+} from "../lib/dok-freigabe.mjs";
 import {
   erzeugeStandardMalwareScannerAdapter,
   istMalwareScannerBereit,
@@ -80,6 +96,7 @@ import {
 import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
 import { neutralisiereFormel } from "../lib/intelligence/lokal-dokument/tabellen.mjs";
 import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
+import { HAELT_INHALT } from "../lib/intelligence/quarantaene/zustand.mjs";
 
 /** Kanonischer Schlüssel und Umgebungsvariable der Sperre 11 in `betreiber-freigaben.mjs`. */
 export const ALTPLAN_UPLOAD_AN_KEY = "ALTPLAN_UPLOAD_AN";
@@ -110,9 +127,12 @@ export const DSFA_LOKAL_VORBEHALT_HINWEIS =
 
 const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
+const BETRIEB_EINSTELLUNG_PFAD = "/api/altplan-upload/betrieb-einstellung";
 const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
 const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|uebernommen)$/;
 const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
+const ERLAUBTE_BETRIEB_FELDER = new Set(["aktiviert", "grund"]);
+const ERLAUBTE_UEBERNAHME_FELDER = new Set(["entwurfSpeichern", "bestaetigung", "vorgang", "momentaufnahme", "planRevision"]);
 
 const ANTWORT_KOEPFE = Object.freeze({
   "content-type": "application/json; charset=utf-8",
@@ -134,9 +154,12 @@ const rolleErlaubt = (rolle) =>
 function mimeAusHeader(req, lokalAktiv = false) {
   const roh = req.headers.get("content-type");
   if (typeof roh !== "string" || !roh.trim()) return "";
-  const basis = roh.split(";")[0].trim().toLowerCase();
+  const basisRoh = roh.split(";")[0].trim().toLowerCase();
+  const basis = lokalAktiv && basisRoh === "image/heif" ? "image/heic" : basisRoh;
   const erlaubt = lokalAktiv ? LOKAL_DATEITYPEN : DATEITYPEN;
-  return Object.hasOwn(erlaubt, basis) ? basis : "";
+  if (Object.hasOwn(erlaubt, basis)) return basis;
+  if (lokalAktiv && Object.hasOwn(ERWEITERTE_BILDTYPEN, basis)) return basis;
+  return "";
 }
 
 function contentLengthPruefen(req, bytesMax) {
@@ -652,7 +675,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       person: String(s.person),
       rolle: rolleWirksam,
     };
-    return { s, mandant, sitzungKern, notschalterAktiv };
+    return { s, mandant, sitzungKern, notschalterAktiv, rolleWirksam };
   }
 
   const SCOPE_ID_MUSTER = /^[A-Za-z0-9._-]{1,64}$/;
@@ -736,17 +759,21 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     const url = new URL(req.url);
     const pfad = url.pathname;
     const istStatus = pfad === STATUS_PFAD;
+    const istBetriebEinstellung = pfad === BETRIEB_EINSTELLUNG_PFAD;
     const istUpload = pfad === BASIS_PFAD;
-    const objektMatch = !istStatus && !istUpload ? OBJEKT_PFAD_MUSTER.exec(pfad) : null;
-    const aktionMatch = !istStatus && !istUpload && !objektMatch ? AKTION_PFAD_MUSTER.exec(pfad) : null;
-    if (!istStatus && !istUpload && !objektMatch && !aktionMatch) return NICHT_GEFUNDEN();
-    if (!istStatus && !istSchalterAn()) return AUS();
+    const objektMatch = !istStatus && !istBetriebEinstellung && !istUpload ? OBJEKT_PFAD_MUSTER.exec(pfad) : null;
+    const aktionMatch = !istStatus && !istBetriebEinstellung && !istUpload && !objektMatch ? AKTION_PFAD_MUSTER.exec(pfad) : null;
+    if (!istStatus && !istBetriebEinstellung && !istUpload && !objektMatch && !aktionMatch) return NICHT_GEFUNDEN();
+    if (!istStatus && !istBetriebEinstellung && !istSchalterAn()) return AUS();
     if (objektMatch && !OBJEKT_ID_MUSTER.test(objektMatch[1])) return NICHT_GEFUNDEN();
     if (aktionMatch && !OBJEKT_ID_MUSTER.test(aktionMatch[1])) return NICHT_GEFUNDEN();
 
     const method = req.method.toUpperCase();
     if (istStatus && method !== "GET") {
       return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+    }
+    if (istBetriebEinstellung && method !== "POST") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
     }
     if (istUpload && method !== "POST") {
       return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
@@ -766,10 +793,85 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       const store = storeHolen();
       const auth = await sitzungPruefen(req, store);
       if (auth.fehlerAntwort) return auth.fehlerAntwort;
-      const { s, mandant, sitzungKern, notschalterAktiv } = auth;
+      const { s, mandant, sitzungKern, notschalterAktiv, rolleWirksam } = auth;
+      const mHash = mandantHash24(sitzungKern.bestand, sitzungKern.betrieb);
 
       const bz = await bremse("altplanupload", kennungPerson(s));
       if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+      if (istBetriebEinstellung) {
+        if (rolleWirksam !== "leitung") {
+          return antwort({ fehler: "Nur die Betriebsleitung darf diese Einstellung ändern.", code: "UPLOAD_ROLLE" }, 403);
+        }
+        let rumpf;
+        try {
+          rumpf = await req.json();
+        } catch {
+          return antwort({ fehler: "Ungültiges JSON im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400);
+        }
+        if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
+          return antwort({ fehler: "Anfragekörper muss ein JSON-Objekt sein.", code: "UPLOAD_EINGABE" }, 400);
+        }
+        const proto = Object.getPrototypeOf(rumpf);
+        if ((proto !== Object.prototype && proto !== null)
+          || Object.getOwnPropertyNames(rumpf).some((k) => !ERLAUBTE_BETRIEB_FELDER.has(k))
+          || typeof rumpf.aktiviert !== "boolean") {
+          return antwort({ fehler: "Ungültige Eingabe.", code: "UPLOAD_EINGABE" }, 400);
+        }
+        if (Object.hasOwn(rumpf, "grund") && rumpf.grund !== null && rumpf.grund !== undefined
+          && (typeof rumpf.grund !== "string" || rumpf.grund.length > 300)) {
+          return antwort({ fehler: "grund muss ein Text mit höchstens 300 Zeichen sein.", code: "UPLOAD_EINGABE" }, 400);
+        }
+        const akteurHash = createHash("sha256")
+          .update(JSON.stringify([sitzungKern.bestand, String(sitzungKern.betrieb), sitzungKern.person]))
+          .digest("hex")
+          .slice(0, 12);
+        const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
+        const geschrieben = await schreibeBetriebEinstellung(store, mHash, {
+          aktiviert: rumpf.aktiviert,
+          geaendertDurch: `leitung:${akteurHash}`,
+          grund: rumpf.grund ?? null,
+          jetztIso: new Date(jetztMs).toISOString(),
+        });
+        await protokoll(
+          "info",
+          mHash.slice(0, 12),
+          "dok.betrieb_einstellung",
+          geschrieben.aktiviert ? "aktiviert" : "deaktiviert",
+        ).catch(() => {});
+        const [globalNot, betriebNot, signatur] = await Promise.all([
+          leseGlobalNotschalter(store),
+          leseBetriebNotschalter(store, mHash),
+          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs }),
+        ]);
+        const lokalModus = istLokalAktiv();
+        const schalterAn = istSchalterAn();
+        const eff = ermittleEffektivenDokStatus({
+          betriebAktiviert: geschrieben.aktiviert,
+          globalNotschalter: globalNot.gesperrt,
+          betriebNotschalter: betriebNot.gesperrt,
+          kiNotschalter: notschalterAktiv,
+          schalterAn,
+          lokalModus,
+          dsfaFreigabe,
+          erzwingeDsfaLokal,
+          failClosedOhneScanner,
+          clamavAktiv: false,
+          signaturStatus: signatur.signaturStatus,
+        });
+        return antwort({
+          varianteC: true,
+          betriebAktiviert: geschrieben.aktiviert,
+          automatisch: false,
+          globalNotschalter: globalNot.gesperrt,
+          betriebNotschalter: betriebNot.gesperrt,
+          aktiviert: schalterAn && !notschalterAktiv && !globalNot.gesperrt && !betriebNot.gesperrt && geschrieben.aktiviert,
+          sperrgruende: eff.sperrgruende,
+          signaturStatus: signatur.signaturStatus,
+          geaendertAm: geschrieben.geaendertAm,
+          revision: geschrieben.revision,
+        });
+      }
 
       if (istStatus) {
         const lokalModus = istLokalAktiv();
@@ -778,7 +880,19 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const scanSt = scannerAdapter.pruefeStatus();
         const ocrSt = ocrAdapter.pruefeStatus();
         const lokalSt = lokalAdapter.pruefeStatus();
-        const aktiviert = dienstSt.schalterAn && !notschalterAktiv;
+        const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
+        const [betriebEinst, globalNot, betriebNot, signatur] = await Promise.all([
+          leseBetriebEinstellung(store, mHash),
+          leseGlobalNotschalter(store),
+          leseBetriebNotschalter(store, mHash),
+          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs }),
+        ]);
+        const aktiviert = dienstSt.schalterAn
+          && !notschalterAktiv
+          && !globalNot.gesperrt
+          && !betriebNot.gesperrt
+          && betriebEinst.aktiviert;
+        const signaturGesperrt = failClosedOhneScanner && signatur.signaturStatus === "abgelaufen";
         const dsfaLokalErlaubt = !erzwingeDsfaLokal || dsfaFreigabe;
         const dsfaLokalVorbehalt = Boolean(lokalModus && !dsfaFreigabe && !erzwingeDsfaLokal);
         const dsfaHinweis = (!dsfaFreigabe && lokalModus) ? DSFA_LOKAL_VORBEHALT_HINWEIS : null;
@@ -823,12 +937,25 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           && clamavErreichbar,
         );
         const uploadBereit = lokalModus
-          ? (aktiviert && dsfaLokalErlaubt && (!failClosedOhneScanner || lokalClamavAktiv))
-          : (aktiviert && scannerBereit && dsfaFreigabe);
+          ? (aktiviert && dsfaLokalErlaubt && (!failClosedOhneScanner || lokalClamavAktiv) && !signaturGesperrt)
+          : (aktiviert && scannerBereit && dsfaFreigabe && !signaturGesperrt);
         const lokalBereit = lokalModus
-          ? (aktiviert && dsfaLokalErlaubt && (!failClosedOhneScanner || lokalClamavAktiv))
+          ? (aktiviert && dsfaLokalErlaubt && (!failClosedOhneScanner || lokalClamavAktiv) && !signaturGesperrt)
           : (aktiviert && lokalSt.bereit === true);
         const lokalPruefart = lokalClamavAktiv ? "clamav_sidecar" : PRUEFART_LOKAL_STRUKTUR;
+        const effektiv = ermittleEffektivenDokStatus({
+          betriebAktiviert: betriebEinst.aktiviert,
+          globalNotschalter: globalNot.gesperrt,
+          betriebNotschalter: betriebNot.gesperrt,
+          kiNotschalter: notschalterAktiv,
+          schalterAn: dienstSt.schalterAn,
+          lokalModus,
+          dsfaFreigabe,
+          erzwingeDsfaLokal,
+          failClosedOhneScanner,
+          clamavAktiv: lokalClamavAktiv,
+          signaturStatus: signatur.signaturStatus,
+        });
         const sidecar = {
           konfiguriert: sidecarKonfiguriert,
           clamavKonfiguriert,
@@ -846,6 +973,10 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const offeneTore = [];
         if (!dienstSt.schalterAn) offeneTore.push("schalter_aus");
         if (notschalterAktiv) offeneTore.push("ki_notschalter");
+        if (globalNot.gesperrt) offeneTore.push("global_notschalter");
+        if (betriebNot.gesperrt) offeneTore.push("betrieb_notschalter");
+        if (!betriebEinst.aktiviert) offeneTore.push("betrieb_deaktiviert");
+        if (signaturGesperrt) offeneTore.push("scanner_signatur_veraltet");
         if (!scannerBereit && !lokalClamavAktiv) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
         if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
         if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
@@ -865,19 +996,32 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             externeKi: false,
           }
           : lokalSt;
+        const erlaubteTypen = lokalModus
+          ? [...new Set([...Object.keys(LOKAL_DATEITYPEN), ...Object.keys(ERWEITERTE_BILDTYPEN)])]
+          : Object.keys(DATEITYPEN);
         return antwort({
           aktiviert,
           bereit: uploadBereit && (ocrBereit || lokalBereit),
           uploadBereit,
           ocrBereit,
           lokalBereit,
+          varianteC: true,
+          betriebAktiviert: betriebEinst.aktiviert,
+          globalNotschalter: globalNot.gesperrt,
+          betriebNotschalter: betriebNot.gesperrt,
+          sperrgruende: effektiv.sperrgruende,
+          signaturStatus: signatur.signaturStatus,
+          signaturAlterTage: signatur.signaturAlterTage,
+          signaturAlterStunden: signatur.signaturAlterStunden,
+          letzteSignaturAktualisierung: signatur.letzteSignaturAktualisierung,
+          uploadHinweisVarianteD: UPLOAD_HINWEIS_VARIANTE_D,
           lokalModusSchalter: lokalModus,
           verarbeitungsweg: lokalModus ? "lokal_0eur" : null,
           keineExterneUebertragung: true,
           monatsbudget: 0,
           pruefart,
           clamavAktiv: lokalClamavAktiv,
-          erlaubteTypen: Object.keys(lokalModus ? LOKAL_DATEITYPEN : DATEITYPEN),
+          erlaubteTypen,
           formatMatrix: DATEIFORMAT_MATRIX,
           maxBytes: grenzen.bytesMax,
           schalterAn: dienstSt.schalterAn,
@@ -906,6 +1050,43 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       const aktiverDienst = lokalModus && dienstLokal ? dienstLokal : dienst;
 
       if (istUpload) {
+        const [betriebEinst, globalNot, betriebNot] = await Promise.all([
+          leseBetriebEinstellung(store, mHash),
+          leseGlobalNotschalter(store),
+          leseBetriebNotschalter(store, mHash),
+        ]);
+        if (globalNot.gesperrt) {
+          return antwort({
+            fehler: "Dokumentenverarbeitung ist durch den Betreiber vorübergehend gesperrt.",
+            code: "DOK_GLOBAL_NOTSCHALTER",
+          }, 503);
+        }
+        if (betriebNot.gesperrt) {
+          return antwort({
+            fehler: "Dokumentenverarbeitung ist für diesen Betrieb vorübergehend gesperrt.",
+            code: "DOK_BETRIEB_NOTSCHALTER",
+          }, 503);
+        }
+        if (!betriebEinst.aktiviert) {
+          return antwort({
+            fehler: "Dokumentenverarbeitung ist für diesen Betrieb deaktiviert.",
+            code: "DOK_BETRIEB_DEAKTIVIERT",
+          }, 403);
+        }
+        if (failClosedOhneScanner) {
+          const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
+          const signatur = await pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs });
+          if (signatur.signaturStatus === "abgelaufen") {
+            await fehlerZaehlen(store, "scanner_signatur_veraltet", new Date(jetztMs).toISOString());
+            return antwort({
+              fehler: "Die Virensignaturen sind veraltet. Uploads sind vorübergehend gesperrt.",
+              code: "SCANNER_SIGNATUR_VERALTET",
+              signaturStatus: signatur.signaturStatus,
+              signaturAlterTage: signatur.signaturAlterTage,
+              letzteSignaturAktualisierung: signatur.letzteSignaturAktualisierung,
+            }, 503);
+          }
+        }
         if (!lokalModus && (!scannerBereit || !dsfaFreigabe)) {
           return antwort({
             fehler: "Upload ist derzeit nicht freigegeben.",
@@ -922,33 +1103,6 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           }, 503);
         }
         const mime = mimeAusHeader(req, lokalModus);
-        const rohMimeHeader = (req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-        const normErweitertMime = rohMimeHeader === "image/heif" ? "image/heic" : rohMimeHeader;
-        if (!mime && Object.hasOwn(ERWEITERTE_BILDTYPEN, normErweitertMime)) {
-          const laengeErw = contentLengthPruefen(req, grenzen.bytesMax);
-          if (!laengeErw.ok) {
-            return antwort({ fehler: laengeErw.status === 413 ? "Datei ist zu groß." : "Ungültige Inhaltslänge.", code: laengeErw.code }, laengeErw.status);
-          }
-          let abErw;
-          try { abErw = await req.arrayBuffer(); } catch { return antwort({ fehler: "Upload nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
-          if (abErw.byteLength < 1) return antwort({ fehler: "Leere Datei.", code: "UPLOAD_GROESSE" }, 400);
-          if (abErw.byteLength > grenzen.bytesMax) return antwort({ fehler: "Datei ist zu groß.", code: "UPLOAD_GROESSE" }, 413);
-          if (laengeErw.erwartet !== null && abErw.byteLength !== laengeErw.erwartet) {
-            return antwort({ fehler: "Ungültige Inhaltslänge.", code: "UPLOAD_EINGABE" }, 400);
-          }
-          const pruefErw = dateiPruefen({ mime: normErweitertMime, bytes: Buffer.from(abErw) }, grenzen);
-          if (pruefErw.code === "UPLOAD_FORMAT_NICHT_DEKODIERBAR") {
-            return antwort({
-              fehler: pruefErw.hinweis,
-              code: pruefErw.code,
-              format: pruefErw.kurz,
-              breite: pruefErw.breite,
-              hoehe: pruefErw.hoehe,
-              decoderUnterstuetzt: false,
-            }, 415);
-          }
-          return uploadFehlerAntwort({ code: pruefErw.code }, lokalModus);
-        }
         if (!mime) return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: "UPLOAD_TYP" }, 415);
         const laenge = contentLengthPruefen(req, grenzen.bytesMax);
         if (!laenge.ok) {
@@ -990,6 +1144,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               }
             }
             if (!befall) {
+              await fehlerZaehlen(store, "scanner_fehler");
               const scannerFehlt = sidecarMeta.sidecarCode === SIDECAR_CODES.NICHT_KONFIGURIERT
                 || sidecarMeta.sidecarCode === SIDECAR_CODES.UNGUELTIGES_ZIEL;
               const betrieb12 = createHash("sha256")
@@ -1039,7 +1194,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             (sidecarAdapter && sidecarAdapter.konfig && sidecarAdapter.konfig.ocrFehler === true)
             || (sidecarStatusFuerOcr && sidecarStatusFuerOcr.ocrFehler === true),
           );
-          const istBild = mime === "image/png" || mime === "image/jpeg";
+          const istBild = mime === "image/png" || mime === "image/jpeg" || Object.hasOwn(ERWEITERTE_BILDTYPEN, mime);
           const ocrSidecarAusfuehren = async () => {
             try {
               const ocrErg = await sidecarAdapter.extrahiereDokument({ mime, bytes });
@@ -1054,6 +1209,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                 };
               }
               const istMetadatenFehler = Boolean(ocrErg && ocrErg.code === "UPLOAD_METADATEN");
+              await fehlerZaehlen(store, "ocr_fehler");
               return {
                 ocrErgebnis: null,
                 meta: {
@@ -1064,6 +1220,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                 },
               };
             } catch {
+              await fehlerZaehlen(store, "ocr_fehler");
               return {
                 ocrErgebnis: null,
                 meta: {
@@ -1243,16 +1400,118 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       if (aktionMatch) {
         const id = aktionMatch[1];
         const aktion = aktionMatch[2];
-        if (aktion === "freigeben" && lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+        const [globalNot, betriebNot, betriebEinst] = await Promise.all([
+          leseGlobalNotschalter(store),
+          leseBetriebNotschalter(store, mHash),
+          leseBetriebEinstellung(store, mHash),
+        ]);
+        if (globalNot.gesperrt) {
           return antwort({
-            fehler: "Upload ist derzeit nicht freigegeben.",
-            code: "UPLOAD_DSFA_AUSSTEHEND",
-            dsfaFreigabe,
+            fehler: "Dokumentenverarbeitung ist durch den Betreiber vorübergehend gesperrt.",
+            code: "DOK_GLOBAL_NOTSCHALTER",
           }, 503);
         }
-        const ergebnis = aktion === "freigeben"
-          ? await aktiverDienst.freigeben(sitzungKern, id)
-          : await aktiverDienst.uebernommen(sitzungKern, id);
+        if (betriebNot.gesperrt) {
+          return antwort({
+            fehler: "Dokumentenverarbeitung ist für diesen Betrieb vorübergehend gesperrt.",
+            code: "DOK_BETRIEB_NOTSCHALTER",
+          }, 503);
+        }
+        if (aktion === "freigeben") {
+          if (!betriebEinst.aktiviert) {
+            return antwort({
+              fehler: "Dokumentenverarbeitung ist für diesen Betrieb deaktiviert.",
+              code: "DOK_BETRIEB_DEAKTIVIERT",
+            }, 403);
+          }
+          if (lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+            return antwort({
+              fehler: "Upload ist derzeit nicht freigegeben.",
+              code: "UPLOAD_DSFA_AUSSTEHEND",
+              dsfaFreigabe,
+            }, 503);
+          }
+          const ergebnis = await aktiverDienst.freigeben(sitzungKern, id);
+          return antwort({
+            id: ergebnis.id,
+            zustand: ergebnis.zustand,
+            typ: ergebnis.typ,
+            groesse: ergebnis.groesse,
+            grund: ergebnis.grund,
+            ablauf: ergebnis.ablauf,
+          });
+        }
+
+        /* POST /api/altplan-upload/:id/uebernommen:
+           - Ohne Rumpf: bestehender F7B-Vertrag (`bytes: null`, exakt 6 Metadatenfelder).
+           - Mit JSON-Rumpf (`vorgang`, `bestaetigung`, `momentaufnahme`): E26-D/E26-E
+             bestätigte Übernahme als Entwurf über `schichtUebernehmen` (`nurBestaetigt: true`,
+             keine Auto-Veröffentlichung, keine Änderung abgeschlossener Pläne, keine
+             Auto-Konten/Einladungen). `bytes: null` wird NUR nach erfolgreicher Speicherung gesetzt! */
+        let rohText = "";
+        try { rohText = (await req.text()).trim(); } catch { return antwort({ fehler: "Anfrage nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
+        if (rohText.length > 0) {
+          let rumpf;
+          try { rumpf = JSON.parse(rohText); } catch { return antwort({ fehler: "Ungültiges JSON im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400); }
+          if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
+            return antwort({ fehler: "Anfragekörper muss ein JSON-Objekt sein.", code: "UPLOAD_EINGABE" }, 400);
+          }
+          const proto = Object.getPrototypeOf(rumpf);
+          if ((proto !== Object.prototype && proto !== null)
+            || Object.getOwnPropertyNames(rumpf).some((k) => !ERLAUBTE_UEBERNAHME_FELDER.has(k))) {
+            return antwort({ fehler: "Unzulässige Felder im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400);
+          }
+          if (!rumpf.vorgang || typeof rumpf.vorgang !== "object" || !rumpf.momentaufnahme || typeof rumpf.bestaetigung !== "string") {
+            return antwort({ fehler: "Unvollständige Übernahmeangaben.", code: "UPLOAD_EINGABE" }, 400);
+          }
+          const besitz = rumpf.vorgang.besitz;
+          if (!besitz || typeof besitz !== "object"
+            || String(besitz.raum) !== String(s.bestand)
+            || String(besitz.mandantId) !== String(mandant.id)) {
+            return antwort({ fehler: "Ungültiger Mandantenbezug für die Übernahme.", code: "UPLOAD_ROLLE" }, 403);
+          }
+          /* Prüft vor der Entwurfsspeicherung Zustand, Frist und Hash-Integrität, ohne Bytes zu löschen. */
+          await aktiverDienst.freigegebenenInhalt(sitzungKern, id);
+          const uebErg = await schichtUebernehmen({
+            store,
+            sitzung: s,
+            vorgang: rumpf.vorgang,
+            bestaetigung: rumpf.bestaetigung,
+            momentaufnahme: rumpf.momentaufnahme,
+            planRevision: rumpf.planRevision ?? null,
+            nurBestaetigt: true,
+            protokolliere: (art, zusatz) => protokoll(art, mHash.slice(0, 12), "dok.uebernahme", zusatz).catch(() => {}),
+          });
+          if (!uebErg || uebErg.ok !== true) {
+            return antwort({
+              fehler: (uebErg && uebErg.nachricht) || "Entwurf konnte nicht gespeichert werden.",
+              code: (uebErg && uebErg.code) || "UPLOAD_INTERN",
+            }, (uebErg && uebErg.status) || 409);
+          }
+          let ergebnis;
+          try {
+            ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
+          } catch {
+            return antwort({
+              fehler: "Entwurf gespeichert, Originalbereinigung jedoch fehlgeschlagen.",
+              code: "UPLOAD_INTERN",
+              entwurfGespeichert: true,
+            }, 500);
+          }
+          return antwort({
+            id: ergebnis.id,
+            zustand: ergebnis.zustand,
+            typ: ergebnis.typ,
+            groesse: ergebnis.groesse,
+            grund: ergebnis.grund,
+            ablauf: ergebnis.ablauf,
+            entwurf: true,
+            veroeffentlicht: false,
+            planStatus: "entwurf",
+            stand: uebErg.stand ?? null,
+          });
+        }
+        const ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
         return antwort({
           id: ergebnis.id,
           zustand: ergebnis.zustand,
@@ -1272,6 +1531,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       return antwort(verworfen);
     } catch (e) {
       if (e instanceof UploadFehler) return uploadFehlerAntwort(e, istLokalAktiv());
+      try { await fehlerZaehlen(storeHolen(), "upload_fehler"); } catch { /* Best-Effort */ }
       if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
       await protokoll("fehler", "altplanupload", "altplanupload", "Fehler im Altplan-Upload").catch(() => {});
       return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
@@ -1284,17 +1544,54 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   }));
 }
 
+export async function zaehleQuarantaeneVorgaenge(store, jetztMs) {
+  let offeneVorgaenge = 0;
+  let ueberfaelligeBereinigungen = 0;
+  let inhaltsleereNachweise = 0;
+  const res = await store.list({ prefix: SCHLUESSEL_PRAEFIX });
+  const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+  for (const b of blobs) {
+    if (!b || typeof b.key !== "string" || !b.key.startsWith(SCHLUESSEL_PRAEFIX)) continue;
+    const r = await store.get(b.key, { type: "json" });
+    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    const hatBytes = r.bytes !== null && r.bytes !== undefined;
+    if (HAELT_INHALT.includes(r.zustand)) {
+      offeneVorgaenge += 1;
+      const ablauf = typeof r.ablauf === "number" && Number.isFinite(r.ablauf) ? r.ablauf : NaN;
+      const effektivAblauf = (typeof r.angelegt === "number" && Number.isFinite(r.angelegt) && Number.isFinite(ablauf))
+        ? Math.min(ablauf, r.angelegt + UPLOAD_GRENZEN.originalFristMaxMs)
+        : ablauf;
+      if (hatBytes && (!Number.isFinite(effektivAblauf) || jetztMs > effektivAblauf)) {
+        ueberfaelligeBereinigungen += 1;
+      }
+    } else if (r.zustand === "verworfen") {
+      if (hatBytes) ueberfaelligeBereinigungen += 1;
+      else inhaltsleereNachweise += 1;
+    }
+  }
+  return Object.freeze({
+    offeneVorgaenge,
+    ueberfaelligeBereinigungen,
+    inhaltsleereNachweise,
+  });
+}
+
 // Liest die DOK-Schalter (inkl. CENTRIC_DOK_DSFA_FREIGABE) einmalig beim Prozessstart (kein dsfaFreigabe in o → nutztUmgebungsLokalModus intakt).
 export default erzeugeAltplanUploadHandler();
 
 export const config = {
-  path: ["/api/altplan-upload/status", "/api/altplan-upload", "/api/altplan-upload/*"],
+  path: ["/api/altplan-upload/status", "/api/altplan-upload/betrieb-einstellung", "/api/altplan-upload", "/api/altplan-upload/*"],
   rumpfMaxJeWeg: {
     [STATUS_PFAD]: 4 * 1024,
+    [BETRIEB_EINSTELLUNG_PFAD]: 4 * 1024,
     [BASIS_PFAD]: UPLOAD_GRENZEN.bytesMax,
     "/api/altplan-upload/*": 4 * 1024,
   },
   ohneSitzungMax: 4 * 1024,
   lesegrenze: true,
-  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : (altplanUploadFreigegeben() || istAltplanUploadLokalAktiv())),
+  aktiv: (pfad) => (
+    pfad === STATUS_PFAD || pfad === BETRIEB_EINSTELLUNG_PFAD
+      ? true
+      : (altplanUploadFreigegeben() || istAltplanUploadLokalAktiv())
+  ),
 };

@@ -15,6 +15,7 @@ import {
 import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
 import { BetreiberKiLoeschkontrolle, kiLoeschkontrolleHerunterladen } from "./betreiber-ki-loeschkontrolle.jsx";
 import { PilotDublettenKarte } from "../komponenten/pilot-dubletten-karte.jsx";
+import { BetreiberDokStatus } from "../komponenten/betreiber-dok-status.jsx";
 import "../crystal15/betreiber-governance.css";
 
 const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "ablage", "zustand", "schluessel"]);
@@ -732,7 +733,10 @@ export function BetreiberSicherungen({
 export function BetreiberDatenschutz({
   sitz,
   ladeDaten = () => SP.lage(1),
+  ladeDokStatus = SP.betreiberDokStatusLesen,
+  sendeDokNotschalter = SP.betreiberDokNotschalterSetzen,
   vorgabeDaten = undefined,
+  vorgabeDokStatus = undefined,
 } = {}) {
   const zugang = betreiberGovernanceZugang(sitz);
   const [daten, setDaten] = useState(vorgabeDaten === undefined ? null : vorgabeDaten);
@@ -804,6 +808,12 @@ export function BetreiberDatenschutz({
       <LohnfreigabeFreigaben />
       <VertragsdatenKarte />
       <RegelregisterKarte />
+      <BetreiberDokStatus
+        sitz={sitz}
+        ladeDaten={ladeDokStatus}
+        sendeNotschalter={sendeDokNotschalter}
+        vorgabeDaten={vorgabeDokStatus}
+      />
       <BetreiberKiLoeschkontrolle
         sitz={sitz}
         ladeDaten={SP.kiLoeschkontrolleUebersicht}

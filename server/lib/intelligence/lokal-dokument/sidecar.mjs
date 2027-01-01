@@ -75,12 +75,22 @@ function hatSteuerzeichen(s) {
   return false;
 }
 const ERLAUBTE_FORMATE = new Set(["tsv", "text"]);
-const ERLAUBTE_OCR_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
+const ERLAUBTE_OCR_MIMES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/tiff",
+  "image/bmp",
+  "image/heic",
+  "image/heif",
+]);
 const OCR_MAGIC = Object.freeze({
   "application/pdf": Buffer.from("%PDF-", "latin1"),
-  "image/png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  "image/jpeg": Buffer.from([0xff, 0xd8, 0xff]),
 });
+const normalisiereOcrMime = (mime) => (mime === "image/heif" ? "image/heic" : mime);
+const SIDECAR_METADATEN_HINWEIS =
+  "Konvertierung und Verwerfen der Quell-Metadaten erfolgen im isolierten lokalen ocr-lokal-Sidecar (tmpfs, 0 Egress).";
 const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
 
 export const SIDECAR_GRENZEN = Object.freeze({
@@ -184,9 +194,18 @@ function bytesSchnappschuss(bytes, bytesMax) {
   }
 }
 
-function ocrMagicPasst(mime, buf) {
-  const magic = Object.hasOwn(OCR_MAGIC, mime) ? OCR_MAGIC[mime] : null;
-  return !!magic && buf.length >= magic.length && buf.subarray(0, magic.length).equals(magic);
+function ocrFormatPasst(mime, buf) {
+  const normMime = normalisiereOcrMime(mime);
+  if (normMime === "application/pdf") {
+    const magic = OCR_MAGIC["application/pdf"];
+    return buf.length >= magic.length && buf.subarray(0, magic.length).equals(magic)
+      ? { ok: true, mime: normMime }
+      : { ok: false, code: "UPLOAD_TYP" };
+  }
+  const pruefung = erkenneUndPruefeBildformat(buf);
+  if (!pruefung.ok) return { ok: false, code: pruefung.code };
+  if (pruefung.mime !== normMime) return { ok: false, code: "UPLOAD_TYP" };
+  return { ok: true, mime: normMime };
 }
 
 function istJsonContentType(res) {
@@ -625,6 +644,7 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
   if (!ERLAUBTE_OCR_MIMES.has(mime) || !(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > LOKAL_BYTES_MAX) {
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }
+  const normMime = normalisiereOcrMime(mime);
   if (signal && signal.aborted) {
     throw { sidecarCode: SIDECAR_CODES.FRIST };
   }
@@ -636,7 +656,7 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
       method: "POST",
       redirect: "error",
       headers: {
-        "content-type": mime,
+        "content-type": normMime,
         accept: "application/json",
       },
       body: Buffer.from(bytes),
@@ -1106,45 +1126,6 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     const mime = istObjekt(eingabe) ? eigen(eingabe, "mime") : "";
     const bytes = istObjekt(eingabe) ? eigen(eingabe, "bytes") : null;
     const signal = istObjekt(eingabe) ? eigen(eingabe, "signal") : undefined;
-    const normMime = mime === "image/heif" ? "image/heic" : mime;
-    if (typeof normMime === "string" && Object.hasOwn(ERWEITERTE_BILDTYPEN, normMime)) {
-      const schnappErw = bytesSchnappschuss(bytes, bytesMax);
-      if (!schnappErw.ok) {
-        return Object.freeze({
-          verwendet: false,
-          rueckfall: true,
-          code: schnappErw.code,
-          pruefart: PRUEFART_LOKAL_STRUKTUR,
-          clamavAktiv: false,
-          sidecarCode: SIDECAR_CODES.FEHLER,
-          ergebnis: null,
-          hinweis: SIDECAR_RUECKFALL_HINWEIS,
-        });
-      }
-      const pruefung = erkenneUndPruefeBildformat(schnappErw.bytes);
-      if (!pruefung.ok || pruefung.mime !== normMime) {
-        return Object.freeze({
-          verwendet: false,
-          rueckfall: true,
-          code: !pruefung.ok ? pruefung.code : "UPLOAD_TYP",
-          pruefart: PRUEFART_LOKAL_STRUKTUR,
-          clamavAktiv: false,
-          sidecarCode: SIDECAR_CODES.FEHLER,
-          ergebnis: null,
-          hinweis: SIDECAR_RUECKFALL_HINWEIS,
-        });
-      }
-      return Object.freeze({
-        verwendet: false,
-        rueckfall: true,
-        code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
-        pruefart: PRUEFART_LOKAL_STRUKTUR,
-        clamavAktiv: false,
-        sidecarCode: SIDECAR_CODES.FEHLER,
-        ergebnis: null,
-        hinweis: pruefung.hinweis,
-      });
-    }
     if (typeof mime !== "string" || !ERLAUBTE_OCR_MIMES.has(mime)) {
       return Object.freeze({
         verwendet: false,
@@ -1157,6 +1138,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         hinweis: SIDECAR_RUECKFALL_HINWEIS,
       });
     }
+    const normMime = normalisiereOcrMime(mime);
     const schnapp = bytesSchnappschuss(bytes, bytesMax);
     if (!schnapp.ok) {
       return Object.freeze({
@@ -1170,11 +1152,12 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         hinweis: SIDECAR_RUECKFALL_HINWEIS,
       });
     }
-    if (!ocrMagicPasst(mime, schnapp.bytes)) {
+    const formatPruefung = ocrFormatPasst(normMime, schnapp.bytes);
+    if (!formatPruefung.ok) {
       return Object.freeze({
         verwendet: false,
         rueckfall: true,
-        code: "UPLOAD_TYP",
+        code: formatPruefung.code,
         pruefart: PRUEFART_LOKAL_STRUKTUR,
         clamavAktiv: false,
         sidecarCode: SIDECAR_CODES.FEHLER,
@@ -1195,28 +1178,20 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     }
     /* Trust-Boundary: Der Upload-Pfad ruft extrahiereDokument nur nach sauberer
        ClamAV-/Strukturprüfung auf. Ziel ist ausschließlich der netzisolierte Sidecar
-       (`dok-isoliert`, `internal: true`, flüchtiges `/tmp` mit `finally`-Löschung).
-       Fail-Closed: Schlägt `bildMetadatenBereinigen` fehl, werden niemals unbereinigte
-       Originalbytes (EXIF/GPS/Metadaten) an den OCR-Sidecar gesendet. */
+       (`dok-isoliert`, `internal: true`, flüchtiges `/tmp` mit `finally`-Löschung;
+       0 Gemini-Aufrufe, 0 Egress).
+       Fail-Closed: Bei PNG/JPEG werden niemals unbereinigte Originalbytes (EXIF/GPS/
+       Metadaten) gesendet; schlägt `bildMetadatenBereinigen` fehl, wird abgebrochen.
+       Bei WebP/TIFF/BMP/HEIC erfolgten Größen-, Magic-, Polyglot- und Pixelprüfungen
+       fail-closed über `erkenneUndPruefeBildformat`; Konvertierung und Verwerfen der
+       Quell-Metadaten übernimmt ausschließlich der isolierte `ocr-lokal`-Sidecar. */
     let ocrBytes = schnapp.bytes;
     let metadatenBereinigt = null;
     let metadatenGrund = null;
+    let metadatenHinweis = null;
     let vorGraustufenFarbhinweise = null;
-    if (mime === "image/png" || mime === "image/jpeg") {
-      const bildPruefung = erkenneUndPruefeBildformat(schnapp.bytes);
-      if (!bildPruefung.ok || bildPruefung.mime !== mime) {
-        return Object.freeze({
-          verwendet: false,
-          rueckfall: true,
-          code: !bildPruefung.ok ? bildPruefung.code : "UPLOAD_TYP",
-          pruefart: PRUEFART_LOKAL_STRUKTUR,
-          clamavAktiv: false,
-          sidecarCode: SIDECAR_CODES.FEHLER,
-          ergebnis: null,
-          hinweis: SIDECAR_RUECKFALL_HINWEIS,
-        });
-      }
-      const sollFormat = mime === "image/png" ? "png" : "jpeg";
+    if (normMime === "image/png" || normMime === "image/jpeg") {
+      const sollFormat = normMime === "image/png" ? "png" : "jpeg";
       const bereinigt = bildMetadatenBereinigen(schnapp.bytes);
       if (bereinigt.ok && bereinigt.format === sollFormat && bereinigt.bytes instanceof Uint8Array
         && bereinigt.bytes.length >= 1 && bereinigt.bytes.length <= bytesMax) {
@@ -1240,11 +1215,15 @@ export function erzeugeSidecarAdapterHook(o = {}) {
           hinweis: SIDECAR_RUECKFALL_HINWEIS,
         });
       }
+    } else if (Object.hasOwn(ERWEITERTE_BILDTYPEN, normMime)) {
+      metadatenBereinigt = null;
+      metadatenGrund = "SIDECAR_KONVERTIERUNG";
+      metadatenHinweis = SIDECAR_METADATEN_HINWEIS;
     }
     try {
       const res = await ocrAusfuehrer({
         bytes: ocrBytes,
-        mime,
+        mime: normMime,
         url: konfig.ocrUrl,
         fristMs: ocrFristMs,
         signal,
@@ -1267,6 +1246,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         sidecarCode: null,
         metadatenBereinigt,
         metadatenGrund,
+        ...(metadatenHinweis ? { metadatenHinweis } : {}),
         ...(wirksameFarbhinweise ? { vorGraustufenFarbhinweise: wirksameFarbhinweise } : {}),
         ergebnis: Object.freeze({
           format: eigen(res, "format"),
@@ -1286,6 +1266,7 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         sidecarCode: fehlerCodeAusGrund(err),
         metadatenBereinigt,
         metadatenGrund,
+        ...(metadatenHinweis ? { metadatenHinweis } : {}),
         ergebnis: null,
         hinweis: SIDECAR_RUECKFALL_HINWEIS,
       });

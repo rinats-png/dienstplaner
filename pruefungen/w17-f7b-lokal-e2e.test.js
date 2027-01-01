@@ -549,7 +549,7 @@ describe("AltplanUploadPanel.jsx (Crystal-UI, Barrierefreiheit & ohne Hex/Versio
       },
     }));
     expect(html).toContain("0 € · Lokal");
-    expect(html).toContain("PDF, PNG, JPEG, CSV oder XLSX");
+    expect(html).toContain("PDF, PNG, JPEG, HEIC/HEIF, WebP, TIFF, BMP, CSV oder XLSX");
     expect(html).toContain("10 MB");
     expect(html).toContain("Lokale Strukturprüfung (kein ClamAV-Dienst)");
     expect(html).toContain("Schwärzungsvorschau");

@@ -213,17 +213,17 @@ describe("Wave 30 (2): Quarantäne-Lösch- & Metadaten-Kantenfälle (erzeugeUplo
     return { dienst, speicher, audits, rohZuId };
   }
 
-  it("deckelt Löschfristen hart auf 7 Tage (fristMaxMs)", () => {
+  it("deckelt Originaldatei-Löschfristen hart auf 24 Stunden (originalFristMaxMs)", () => {
     const speicher = erzeugeSpeicherAttrappe();
     expect(() => erzeugeUploadDienst({
       schalter: () => true,
       speicher,
-      fristen: { offenMs: UPLOAD_GRENZEN.fristMaxMs + 1 },
+      fristen: { offenMs: UPLOAD_GRENZEN.originalFristMaxMs + 1 },
     })).toThrow();
     expect(() => erzeugeUploadDienst({
       schalter: () => true,
       speicher,
-      fristen: { freigegebenMs: UPLOAD_GRENZEN.fristMaxMs + 1 },
+      fristen: { freigegebenMs: UPLOAD_GRENZEN.originalFristMaxMs + 1 },
     })).toThrow();
   });
 
@@ -259,7 +259,7 @@ describe("Wave 30 (2): Quarantäne-Lösch- & Metadaten-Kantenfälle (erzeugeUplo
     expect(t1Erg).toMatchObject({ zustand: "verworfen", grund: "inhalt_veraendert", ablauf: null });
     expect(tamperFall.rohZuId(t1.id).bytes).toBeNull();
 
-    // 4. Fristablauf (offenMs) -> UPLOAD_NICHT_GEFUNDEN & sofort null, Tombstone nach >7 Tagen entfernt
+    // 4. Fristablauf (offenMs) -> UPLOAD_NICHT_GEFUNDEN & sofort null, Tombstone nach >7 Tagen (nachweisFristMaxMs) entfernt
     let zeit = FESTE_ZEIT_MS;
     const fristFall = baueDienst({
       scanner: { pruefe: async (bytes) => ({ urteil: "sauber", sha256: sha256(bytes) }) },
@@ -270,7 +270,7 @@ describe("Wave 30 (2): Quarantäne-Lösch- & Metadaten-Kantenfälle (erzeugeUplo
     zeit += 60_000;
     await expect(fristFall.dienst.lesen(SITZUNG_LT, f1.id)).rejects.toMatchObject({ code: "UPLOAD_NICHT_GEFUNDEN" });
     expect(fristFall.rohZuId(f1.id)).toMatchObject({ zustand: "verworfen", grund: "frist", bytes: null });
-    zeit += UPLOAD_GRENZEN.fristMaxMs + 1;
+    zeit += UPLOAD_GRENZEN.nachweisFristMaxMs + 1;
     await fristFall.dienst.aufraeumen(SITZUNG_LT);
     expect(fristFall.rohZuId(f1.id)).toBeNull();
   });

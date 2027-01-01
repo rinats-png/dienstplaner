@@ -372,8 +372,8 @@ function baueHeic(breite, hoehe) {
   return Buffer.concat([ftyp, meta]);
 }
 
-describe("ALT-03: Inhaltsbasierte Erkennung & Decoder-Grenze (WebP/TIFF/BMP/HEIC)", () => {
-  it("erkennt WebP, TIFF (LE/BE), BMP und HEIC sicher und meldet explizite Formatgrenze", () => {
+describe("ALT-03 / E-26: Inhaltsbasierte Erkennung & lokaler Sidecar-Decoder (WebP/TIFF/BMP/HEIC)", () => {
+  it("erkennt WebP, TIFF (LE/BE), BMP und HEIC/HEIF sicher und markiert sie als lokal dekodierbar", () => {
     const faelle = [
       ["image/webp", "webp", baueWebpVp8l(800, 600)],
       ["image/tiff", "tiff", baueTiff(1024, 768, { le: true })],
@@ -382,19 +382,25 @@ describe("ALT-03: Inhaltsbasierte Erkennung & Decoder-Grenze (WebP/TIFF/BMP/HEIC
       ["image/heic", "heic", baueHeic(1200, 900)],
     ];
     for (const [mime, kurz, bytes] of faelle) {
-      expect(DATEIFORMAT_MATRIX[mime].decoderUnterstuetzt).toBe(false);
+      expect(DATEIFORMAT_MATRIX[mime].decoderUnterstuetzt).toBe(true);
       const erkannt = erkenneUndPruefeBildformat(bytes);
-      expect(erkannt).toMatchObject({ ok: true, mime, kurz, decoderUnterstuetzt: false, grund: "FORMAT_DECODER_FEHLT" });
+      expect(erkannt).toMatchObject({ ok: true, mime, kurz, decoderUnterstuetzt: true, grund: null });
       const gepr = dateiPruefen({ mime, bytes });
-      expect(gepr).toMatchObject({ ok: false, code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR", mime, kurz });
-      expect(gepr.hinweis).toContain("PNG, JPEG oder PDF");
+      expect(gepr).toMatchObject({ ok: true, mime, kurz, groesse: bytes.length });
       const strukt = pruefeLokaleDokumentSicherheit({ mime, bytes });
-      expect(strukt).toMatchObject({ ok: false, code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR", befundCodes: ["FORMAT_DECODER_FEHLT"] });
+      expect(strukt).toMatchObject({
+        ok: true,
+        mime,
+        kurz,
+        nurLokalSidecar: true,
+        metadatenBereinigungViaSidecar: true,
+        befundCodes: [],
+      });
     }
     expect(dateiPruefen({ mime: "image/heif", bytes: baueHeic(640, 480) })).toMatchObject({
-      ok: false,
-      code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+      ok: true,
       mime: "image/heic",
+      kurz: "heic",
     });
     expect(DATEIFORMAT_MATRIX["application/pdf"].decoderUnterstuetzt).toBe(true);
     expect(DATEIFORMAT_MATRIX["image/png"].decoderUnterstuetzt).toBe(true);

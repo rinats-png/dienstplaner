@@ -18,17 +18,28 @@ import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { AltplanVergleich } from "../komponenten/altplan-vergleich.jsx";
 import { abwesend, norm } from "../../server/lib/bezeichnungen.mjs";
-import { altplanUploadFreigeben, altplanUploadUebernommen, sitzungsToken, zugangsdaten } from "../speicher.js";
+import {
+  altplanBetriebEinstellungSetzen,
+  altplanUploadFreigeben,
+  altplanUploadUebernommen,
+  sitzungsToken,
+  zugangsdaten,
+} from "../speicher.js";
 
 const ERLAUBTE_MIMES = Object.freeze([
   "application/pdf",
   "image/png",
   "image/jpeg",
+  "image/heic",
+  "image/heif",
+  "image/webp",
+  "image/tiff",
+  "image/bmp",
   "text/csv",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ]);
-const DATEITYP_LABEL = "PDF, PNG, JPEG, CSV oder XLSX";
-const ACCEPT_ATTR = ".pdf,.png,.jpg,.jpeg,.csv,.xlsx,application/pdf,image/png,image/jpeg,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DATEITYP_LABEL = "PDF, PNG, JPEG, HEIC/HEIF, WebP, TIFF, BMP, CSV oder XLSX";
+const ACCEPT_ATTR = ".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.bmp,.csv,.xlsx,application/pdf,image/png,image/jpeg,image/heic,image/heif,image/webp,image/tiff,image/bmp,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const MAX_BYTES = 10 * 1024 * 1024;
 const UPLOAD_TIMEOUT_MS = 45_000;
 const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -48,6 +59,11 @@ const FEHLER_CODE_MELDUNGEN = Object.freeze({
   UPLOAD_DSFA_AUSSTEHEND: "Upload ist derzeit nicht freigegeben (DSFA E-26 ausstehend).",
   UPLOAD_AUDIT: "Pflichtprotokollierung derzeit nicht verfügbar. Bitte später erneut versuchen.",
   UPLOAD_INTERN: "Lokale Sicherheitsprüfung nicht abgeschlossen. Bitte später erneut versuchen.",
+  SIGNATUR_ABGELAUFEN: "Virensignaturen sind veraltet (über 7 Tage). Uploads sind sicherheitshalber gesperrt.",
+  BETRIEB_DEAKTIVIERT: "Die Dokumentenverarbeitung ist für diesen Betrieb durch die Betriebsleitung deaktiviert.",
+  BETRIEB_GESPERRT: "Die Dokumentenverarbeitung ist für diesen Betrieb vorübergehend gesperrt.",
+  GLOBAL_NOTSCHALTER: "Die Dokumentenverarbeitung ist global durch den Notschalter gesperrt.",
+  PLAN_GESPERRT: "Freigegebene oder abgeschlossene Pläne dürfen durch einen Import nicht geändert werden.",
 });
 
 const ENDUNG_ZU_MIME = Object.freeze({
@@ -55,6 +71,12 @@ const ENDUNG_ZU_MIME = Object.freeze({
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
+  heic: "image/heic",
+  heif: "image/heif",
+  webp: "image/webp",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  bmp: "image/bmp",
   csv: "text/csv",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 });
@@ -73,10 +95,39 @@ const STANDARD_STATUS = Object.freeze({
 const TOR_TEXTE = Object.freeze({
   schalter_aus: "Server-Schalter aus",
   ki_notschalter: "Intelligence-Notschalter aktiv",
+  global_notschalter: "Globaler Notschalter aktiv",
+  betrieb_deaktiviert: "Für diesen Betrieb deaktiviert",
+  betrieb_gesperrt: "Für diesen Betrieb gesperrt",
+  betrieb_notschalter: "Für diesen Betrieb gesperrt",
   scanner_daemon: "Externer Scanner-Daemon nicht aktiv",
+  scanner_fehlt: "Schadsoftware-Scanner nicht verfügbar",
+  scanner_nicht_erreichbar: "Schadsoftware-Scanner nicht erreichbar",
+  scanner_signatur_veraltet: "Virensignaturen abgelaufen (> 7 Tage)",
+  signatur_abgelaufen: "Virensignaturen abgelaufen (> 7 Tage)",
+  signatur_warnung: "Virensignaturen veraltet (> 4 Tage)",
+  ocr_nicht_verfuegbar: "OCR-Dienst nicht verfügbar",
+  dsfa_ausstehend: "DSFA-Freigabe ausstehend",
   "E-26": "DSFA E-26 ausstehend",
   "BE-02": "Externe Texterkennung nicht freigegeben (BE-02: AVV/Datenhaltung/Budget, 55-Tage-Missbrauchskontrolle / keine Zero-Data-Retention-Zusage)",
 });
+
+const UEBERSCHNEIDUNG_OPTIONEN = Object.freeze([
+  Object.freeze({
+    id: "schuetzen",
+    label: "Vorhandene Einträge schützen & ergänzen (Standard)",
+    hinweis: "Bestehende Einträge bleiben unverändert; nur fehlende Positionen werden als Vorschlag ergänzt.",
+  }),
+  Object.freeze({
+    id: "ueberspringen",
+    label: "Überschneidungen überspringen",
+    hinweis: "Bei Konflikten mit vorhandenen Einträgen wird die Zeile bewusst ausgelassen.",
+  }),
+  Object.freeze({
+    id: "ersetzen",
+    label: "Ausdrücklich ersetzen (nur offene Entwürfe)",
+    hinweis: "Ersetzt nur in offenen Entwurfsplänen nach manueller Auswahl; niemals in freigegebenen oder abgeschlossenen Plänen.",
+  }),
+]);
 
 const KATEGORIE_LABEL = Object.freeze({
   klarnamen: "Klarnamen",
@@ -149,9 +200,38 @@ function formatierePruefart(pruefart, clamavAktiv) {
 }
 
 function formatiereTore(status) {
-  const liste = istObjekt(status) && Array.isArray(status.offeneTore) ? status.offeneTore : [];
-  if (!liste.length) return istObjekt(status) && status.aktiviert === false ? TOR_TEXTE.schalter_aus : "Freigabe ausstehend";
-  return liste.map((k) => (typeof k === "string" && Object.hasOwn(TOR_TEXTE, k) ? TOR_TEXTE[k] : "Freigabe ausstehend")).join(" · ");
+  const liste = [
+    ...(istObjekt(status) && Array.isArray(status.offeneTore) ? status.offeneTore : []),
+    ...(istObjekt(status) && Array.isArray(status.sperrgruende) ? status.sperrgruende : []),
+  ];
+  const eindeutig = [...new Set(liste.filter((k) => typeof k === "string" && k.trim().length > 0))];
+  if (!eindeutig.length) return istObjekt(status) && status.aktiviert === false ? TOR_TEXTE.schalter_aus : "Freigabe ausstehend";
+  return eindeutig.map((k) => (Object.hasOwn(TOR_TEXTE, k) ? TOR_TEXTE[k] : "Freigabe ausstehend")).join(" · ");
+}
+
+function leseSignaturZustand(status) {
+  if (!istObjekt(status)) return { stufe: "unbekannt", alterTage: null };
+  const sig = istObjekt(status.signatur) ? status.signatur : {};
+  const rohStunden = sig.signaturAlterStunden ?? sig.alterStunden ?? status.signaturAlterStunden;
+  const rohTage = sig.signaturAlterTage ?? sig.alterTage ?? status.signaturAlterTage;
+  const alterTage = typeof rohTage === "number" && Number.isFinite(rohTage) && rohTage >= 0
+    ? rohTage
+    : (typeof rohStunden === "number" && Number.isFinite(rohStunden) && rohStunden >= 0 ? rohStunden / 24 : null);
+  const rohStatus = typeof sig.signaturStatus === "string"
+    ? sig.signaturStatus.trim()
+    : (typeof sig.status === "string"
+      ? sig.status.trim()
+      : (typeof status.signaturStatus === "string" ? status.signaturStatus.trim() : ""));
+  if (rohStatus === "abgelaufen" || (alterTage !== null && alterTage > 7)) {
+    return { stufe: "abgelaufen", alterTage };
+  }
+  if (rohStatus === "warnung" || (alterTage !== null && alterTage > 4)) {
+    return { stufe: "warnung", alterTage };
+  }
+  if (rohStatus === "ok" || (alterTage !== null && alterTage <= 4)) {
+    return { stufe: "ok", alterTage };
+  }
+  return { stufe: "unbekannt", alterTage };
 }
 
 function authKopf(basis) {
@@ -257,6 +337,10 @@ export function standardDateiUebernommen(id, status = null) {
   return altplanUploadUebernommen(id, status);
 }
 
+export function standardBetriebEinstellungSetzen(aktiv) {
+  return altplanBetriebEinstellungSetzen(aktiv);
+}
+
 const TOUCH_STYLE = Object.freeze({
   minHeight: 44,
   minWidth: 44,
@@ -287,6 +371,90 @@ const BEFUND_LISTE_STYLE = Object.freeze({
   paddingLeft: 20,
   fontSize: 12.5,
   color: "var(--v4-text)",
+});
+const BETRIEB_BOX_STYLE = Object.freeze({
+  display: "grid",
+  gap: "var(--v4-abstand-2, 8px)",
+  padding: "var(--v4-abstand-3, 12px)",
+  borderRadius: "var(--v4-r-mittel, 12px)",
+  border: "1px solid var(--v4-line)",
+  background: "var(--v4-flaeche-still)",
+  color: "var(--v4-text)",
+  fontSize: 13,
+  lineHeight: 1.5,
+});
+const BETRIEB_KOPF_STYLE = Object.freeze({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "var(--v4-abstand-3, 12px)",
+});
+const SIGNATUR_WARN_BOX_STYLE = Object.freeze({
+  ...BEFUND_BOX_STYLE,
+  border: "1px solid var(--v4-warn)",
+});
+const SIGNATUR_FEHLER_BOX_STYLE = Object.freeze({
+  ...BEFUND_BOX_STYLE,
+  border: "1px solid var(--v4-danger)",
+});
+const KAMERA_FELD_STYLE = Object.freeze({
+  marginTop: "var(--v4-abstand-3, 12px)",
+});
+const INPUT_TOUCH_STYLE = Object.freeze({
+  minHeight: 44,
+  paddingTop: 9,
+  paddingBottom: 9,
+  width: "100%",
+  maxWidth: "100%",
+  boxSizing: "border-box",
+});
+const NOTE_ABSATZ_STYLE = Object.freeze({
+  margin: 0,
+  fontSize: 12.5,
+  color: "var(--v4-dim)",
+  lineHeight: 1.5,
+});
+const FIELDSET_STYLE = Object.freeze({
+  margin: 0,
+  padding: "var(--v4-abstand-3, 12px)",
+  borderRadius: "var(--v4-r-klein, 8px)",
+  border: "1px solid var(--v4-line)",
+  background: "var(--v4-flaeche)",
+  display: "grid",
+  gap: "var(--v4-abstand-2, 8px)",
+  minWidth: 0,
+});
+const LEGEND_STYLE = Object.freeze({
+  fontSize: 13,
+  fontWeight: 620,
+  color: "var(--v4-text)",
+  padding: "0 4px",
+});
+const RADIO_OPTION_STYLE = Object.freeze({
+  display: "flex",
+  alignItems: "flex-start",
+  gap: "var(--v4-abstand-2, 8px)",
+  minHeight: 44,
+  padding: "var(--v4-abstand-2, 8px)",
+  borderRadius: "var(--v4-r-klein, 8px)",
+  border: "1px solid var(--v4-line-soft)",
+  background: "var(--v4-flaeche-still)",
+  color: "var(--v4-text)",
+  fontSize: 13,
+  lineHeight: 1.45,
+  cursor: "pointer",
+});
+const RADIO_INPUT_STYLE = Object.freeze({
+  width: 20,
+  height: 20,
+  marginTop: 2,
+  flexShrink: 0,
+});
+const ZUORDNUNG_HINWEIS_STYLE = Object.freeze({
+  ...BEFUND_BOX_STYLE,
+  border: "1px solid var(--v4-line)",
+  background: "var(--v4-flaeche-still)",
 });
 
 export const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzung, fehlerCodes = [], warnungCodes = []) => {
@@ -495,7 +663,8 @@ const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
  *   dateiFreigeben?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   dateiUebernommen?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
- *   onZuordnungBestaetigen?: ((payload: { id: string, vorschauHash: string | null, bestaetigt: true }) => unknown) | null,
+ *   betriebEinstellungSetzen?: ((aktiv: boolean) => Promise<Record<string, any>>) | null,
+ *   onZuordnungBestaetigen?: ((payload: { id: string, vorschauHash: string | null, bestaetigt: true, ueberschneidungModus: string }) => unknown) | null,
  *   onSammelkorrektur?: ((payload: Record<string, any>) => unknown) | null,
  *   onVerworfen?: ((id: string) => unknown) | null,
  * }} props
@@ -515,6 +684,7 @@ export function AltplanUploadPanel({
   dateiVerwerfen = null,
   dateiFreigeben = null,
   dateiUebernommen = null,
+  betriebEinstellungSetzen = null,
   onZuordnungBestaetigen = null,
   onSammelkorrektur = null,
   onVerworfen = null,
@@ -525,6 +695,7 @@ export function AltplanUploadPanel({
   const monatId = useId();
   const bestaetigId = useId();
   const hinweisBestaetigId = useId();
+  const ueberschneidungId = useId();
 
   const [status, setStatus] = useState(istObjekt(initialStatus) ? initialStatus : STANDARD_STATUS);
   const [statusFehler, setStatusFehler] = useState(false);
@@ -537,7 +708,11 @@ export function AltplanUploadPanel({
   const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
   const [hinweiseGeprueft, setHinweiseGeprueft] = useState(false);
   const [bestaetigt, setBestaetigt] = useState(false);
+  const [ueberschneidungModus, setUeberschneidungModus] = useState("schuetzen");
   const [uebernommenHinweis, setUebernommenHinweis] = useState("");
+  const [betriebLaeuft, setBetriebLaeuft] = useState(false);
+  const [betriebFehler, setBetriebFehler] = useState("");
+  const [betriebHinweis, setBetriebHinweis] = useState("");
   const [sitzungAbgelaufen, setSitzungAbgelaufen] = useState(false);
   const [uploadAbgelaufen, setUploadAbgelaufen] = useState(false);
   const [sammelZuordnung, setSammelZuordnung] = useState({});
@@ -547,7 +722,8 @@ export function AltplanUploadPanel({
   const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
   const effektivePerson = (sitz && sitz.person && sitz.person.id) || "";
   const sitzungAktiv = sitzungGueltig !== false && (!sitz || sitz.gueltig !== false);
-  const rolleErlaubt = effektiveRolle === "leitung";
+  const rolleErlaubt = effektiveRolle === "leitung" || effektiveRolle === "planer";
+  const kannBetriebUmschalten = effektiveRolle === "leitung";
   const sitzungsAblaufMs = parseAblaufMs(sitzungsAblauf ?? (sitz && sitz.ablauf));
   const zugangAbgelaufenJetzt = sitzungsAblaufMs !== null && Date.now() >= sitzungsAblaufMs;
   const zugangsSchluessel = `${effektiverMandant}|${effektivePerson}|${effektiveRolle}|${sitzungAktiv ? "1" : "0"}|${sitzungsAblaufMs || ""}`;
@@ -617,7 +793,11 @@ export function AltplanUploadPanel({
     setZuordnungGeprueft(false);
     setHinweiseGeprueft(false);
     setBestaetigt(false);
+    setUeberschneidungModus("schuetzen");
     setUebernommenHinweis("");
+    setBetriebLaeuft(false);
+    setBetriebFehler("");
+    setBetriebHinweis("");
     setFehler("");
     setLaeuft(false);
     setSammelZuordnung({});
@@ -686,9 +866,18 @@ export function AltplanUploadPanel({
 
   const zugangAbgelaufen = sitzungAbgelaufen || zugangAbgelaufenJetzt;
   const ergebnisAbgelaufen = ergebnisAblaufMs !== null && Date.now() >= ergebnisAblaufMs;
+  const betriebAktiv = !(istObjekt(status) && (status.betriebAktiv === false || status.betriebAktiviert === false));
+  const betriebGesperrt = !!(istObjekt(status) && (status.betriebGesperrt === true || status.betriebNotschalter === true));
+  const globalNotschalterAktiv = !!(istObjekt(status) && (status.globalNotschalterAktiv === true || status.globalNotschalter === true || status.notschalterAktiv === true));
+  const signaturInfo = leseSignaturZustand(status);
+  const signaturWarnung = signaturInfo.stufe === "warnung";
+  const signaturAbgelaufen = signaturInfo.stufe === "abgelaufen";
   const lokalBereit = !istDemo && sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !!(istObjekt(status)
     && status.aktiviert === true
-    && status.notschalterAktiv !== true
+    && !globalNotschalterAktiv
+    && !betriebGesperrt
+    && betriebAktiv
+    && !signaturAbgelaufen
     && (status.lokalBereit === true || status.bereit === true));
   const gesperrt = !lokalBereit || laeuft;
   const ergebnisObj = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !ergebnisAbgelaufen
@@ -838,6 +1027,50 @@ export function AltplanUploadPanel({
     }
   };
 
+  const aufBetriebUmschalten = async (zielAktiv) => {
+    if (!kannBetriebUmschalten || istDemo || !sitzungAktiv || zugangAbgelaufen || betriebLaeuft) return;
+    const fn = typeof betriebEinstellungSetzen === "function"
+      ? betriebEinstellungSetzen
+      : standardBetriebEinstellungSetzen;
+    const meinKey = zugangRef.current;
+    setBetriebLaeuft(true);
+    setBetriebFehler("");
+    setBetriebHinweis("");
+    try {
+      const antwort = await fn(zielAktiv);
+      if (zugangRef.current !== meinKey) return;
+      const neuerStand = istObjekt(antwort) && typeof antwort.betriebAktiviert === "boolean"
+        ? antwort.betriebAktiviert
+        : (istObjekt(antwort) && typeof antwort.betriebAktiv === "boolean"
+          ? antwort.betriebAktiv
+          : (istObjekt(antwort) && typeof antwort.aktiv === "boolean" ? antwort.aktiv : zielAktiv));
+      if (istObjekt(antwort) && istObjekt(antwort.status)) {
+        setStatus(antwort.status);
+      } else {
+        setStatus((alt) => (istObjekt(alt) ? {
+          ...alt,
+          betriebAktiv: neuerStand,
+          betriebAktiviert: neuerStand,
+          ...(typeof (antwort && antwort.aktiviert) === "boolean" ? { aktiviert: antwort.aktiviert } : {}),
+          ...(typeof (antwort && antwort.globalNotschalter) === "boolean" ? { globalNotschalter: antwort.globalNotschalter } : {}),
+          ...(typeof (antwort && antwort.betriebNotschalter) === "boolean" ? { betriebNotschalter: antwort.betriebNotschalter } : {}),
+          ...(Array.isArray(antwort && antwort.sperrgruende) ? { sperrgruende: antwort.sperrgruende } : {}),
+          ...(typeof (antwort && antwort.signaturStatus) === "string" ? { signaturStatus: antwort.signaturStatus } : {}),
+        } : alt));
+      }
+      setBetriebHinweis(neuerStand
+        ? "Dokumentenverarbeitung wurde für diesen Betrieb aktiviert."
+        : "Dokumentenverarbeitung wurde für diesen Betrieb deaktiviert.");
+    } catch (err) {
+      if (zugangRef.current !== meinKey) return;
+      setBetriebFehler(err && typeof err.message === "string" && err.message.trim()
+        ? err.message.trim()
+        : "Die Betriebseinstellung konnte nicht gespeichert werden.");
+    } finally {
+      if (zugangRef.current === meinKey) setBetriebLaeuft(false);
+    }
+  };
+
   const aufUebernommen = async () => {
     if (!kannUebernommen || !ergebnisObj) return;
     const fn = typeof dateiUebernommen === "function" ? dateiUebernommen : standardDateiUebernommen;
@@ -848,7 +1081,7 @@ export function AltplanUploadPanel({
     try {
       const antwort = await fn(ergebnisObj.id, status);
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
-      if (istObjekt(antwort) && antwort.id === ergebnisObj.id && antwort.zustand === "verworfen") {
+      if (istObjekt(antwort) && antwort.id === ergebnisObj.id && (antwort.zustand === "verworfen" || antwort.zustand === "uebernommen")) {
         const uebernommeneId = ergebnisObj.id;
         setErgebnis(null);
         setZuordnungGeprueft(false);
@@ -856,16 +1089,16 @@ export function AltplanUploadPanel({
         setBestaetigt(false);
         setSammelZuordnung({});
         setMarkierteZeile(null);
-        setUebernommenHinweis("Vorschau abgeschlossen — Upload-Originaldatei wurde gelöscht (kein Produktivplan geändert).");
+        setUebernommenHinweis("Übernahme bestätigt — Originaldatei wurde sofort gelöscht (kein Produktivplan ungeprüft geändert).");
         if (typeof onVerworfen === "function") onVerworfen(uebernommeneId);
       } else {
-        setFehler("Der Abschluss der Vorschau konnte nicht bestätigt werden.");
+        setFehler("Der Abschluss der Vorschau konnte nicht bestätigt werden — Originaldatei wurde nicht verworfen.");
       }
     } catch (err) {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
-        ? err.message.trim()
-        : "Der Abschluss der Vorschau konnte nicht bestätigt werden.");
+        ? `${err.message.trim()} Originaldatei wurde nicht verworfen.`
+        : "Der Abschluss der Vorschau konnte nicht bestätigt werden — Originaldatei wurde nicht verworfen.");
     } finally {
       if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
@@ -878,7 +1111,12 @@ export function AltplanUploadPanel({
       : null;
     setBestaetigt(true);
     if (typeof onZuordnungBestaetigen === "function") {
-      onZuordnungBestaetigen({ id: ergebnisObj.id, vorschauHash: hash, bestaetigt: true });
+      onZuordnungBestaetigen({
+        id: ergebnisObj.id,
+        vorschauHash: hash,
+        bestaetigt: true,
+        ueberschneidungModus,
+      });
     }
   };
 
@@ -946,13 +1184,20 @@ export function AltplanUploadPanel({
         {/* Transparenter Lokal-0-€- und Datenschutzhinweis */}
         <div id={hinweisId} role="note" style={{ padding: "var(--v4-abstand-3, 12px)", borderRadius: "var(--v4-r-mittel, 12px)", border: "1px solid var(--v4-line)", background: "var(--v4-flaeche)", color: "var(--v4-dim)", fontSize: 13, lineHeight: 1.55, display: "grid", gap: "var(--v4-abstand-1, 6px)" }}>
           <div>
-            <strong style={{ color: "var(--v4-text)" }}>Lokale Verarbeitung (0 €, keine Weitergabe):</strong>{" "}
-            Alle Dateien werden ausschließlich auf dem eigenen Server (IONOS) verarbeitet. Es werden keine
-            externen Anbieter aufgerufen und keine Daten übertragen.
+            <strong style={{ color: "var(--v4-text)" }}>Lokale Verarbeitung (0 €, 0 Credits, keine Weitergabe):</strong>{" "}
+            Alle Dateien werden ausschließlich auf dem eigenen Server (IONOS) verarbeitet. Es erfolgt keine
+            Übertragung an externe Anbieter, keine externe KI und kein Gemini-Aufruf.
+          </div>
+          <div>
+            <strong>Direkter Originalupload (Variante D):</strong>{" "}
+            Keine verpflichtende Vorab-Schwärzungsanwendung und keine zusätzliche wiederkehrende Bestätigungsmaske
+            vor jedem Upload. Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle
+            für die Schichtzuordnung entbehrlichen Spalten (keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO)
+            sowie keine Abwesenheits- oder Schutzdaten hochladen).
           </div>
           <div>
             <strong style={{ color: "var(--v4-text)" }}>Formate &amp; Limit:</strong>{" "}
-            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Persistierte, mandantenisolierte Quarantäne (Vorgabe höchstens 24 Stunden, Obergrenze 7 Tage), sofortige Löschung der Dateidaten bei Abbruch, Befund oder Übernahme. Bitte entfernen Sie vor dem Import Gesundheitsangaben, Abwesenheitsgründe und alle für die Schichtzuordnung entbehrlichen Spalten (keine Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) hochladen).
+            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Persistierte, mandantenisolierte Quarantäne (Vorgabe höchstens 24 Stunden, Obergrenze 7 Tage), sofortige Löschung der Originaldatei nach Übernahme, Abbruch oder Befund; harte 24-Stunden-Grenze bei nicht abgeschlossenem Import.
             Prüfart: <strong>{formatierePruefart(status && status.pruefart, status && status.clamavAktiv)}</strong>.
           </div>
           <div>
@@ -979,6 +1224,63 @@ export function AltplanUploadPanel({
             </ul>
           )}
         </div>
+
+        {/* Signatur-Frische (Warnung > 4 Tage / Sperre > 7 Tage) */}
+        {signaturWarnung && (
+          <div role="note" data-altplan-signatur-hinweis style={SIGNATUR_WARN_BOX_STYLE}>
+            <div style={BEFUND_KOPF_STYLE}>
+              <Icon n="warnung" size={16} />
+              <span>
+                Virensignaturen veraltet ({signaturInfo.alterTage !== null ? `${signaturInfo.alterTage.toFixed(1).replace(".", ",")} Tage` : "> 4 Tage"})
+              </span>
+            </div>
+            <p style={NOTE_ABSATZ_STYLE}>
+              Uploads sind derzeit noch möglich, werden jedoch nach 7 Tagen ohne erfolgreiche Signaturaktualisierung automatisch gesperrt.
+            </p>
+          </div>
+        )}
+        {signaturAbgelaufen && (
+          <div role="alert" data-altplan-signatur-hinweis style={SIGNATUR_FEHLER_BOX_STYLE}>
+            <div style={BEFUND_KOPF_STYLE}>
+              <Icon n="warnung" size={16} />
+              <span>
+                Virensignaturen abgelaufen ({signaturInfo.alterTage !== null ? `${signaturInfo.alterTage.toFixed(1).replace(".", ",")} Tage` : "> 7 Tage"}) — Upload gesperrt
+              </span>
+            </div>
+            <p style={NOTE_ABSATZ_STYLE}>
+              Aus Sicherheitsgründen werden neue Uploads erst wieder nach einer erfolgreichen Signaturaktualisierung angenommen.
+            </p>
+          </div>
+        )}
+
+        {/* E26-B Variante C: Betriebsleitung-Steuerung (strikt nur leitung) */}
+        {kannBetriebUmschalten && !istDemo && sitzungAktiv && !zugangAbgelaufen && (
+          <div data-altplan-betrieb-steuerung role="region" aria-label="Betriebseinstellung Dokumentenverarbeitung" style={BETRIEB_BOX_STYLE}>
+            <div style={BETRIEB_KOPF_STYLE}>
+              <span>
+                Dokumentenverarbeitung für diesen Betrieb:{" "}
+                <strong>{betriebAktiv ? "aktiv" : "deaktiviert"}</strong>
+                {betriebGesperrt && " (durch Betreiber gesperrt)"}
+                {globalNotschalterAktiv && " (globaler Notschalter aktiv)"}
+              </span>
+              <Btn
+                kind={betriebAktiv ? "quiet" : "primary"}
+                size="sm"
+                disabled={betriebLaeuft || globalNotschalterAktiv || betriebGesperrt}
+                style={TOUCH_STYLE}
+                aria-label={betriebAktiv
+                  ? "Für Betrieb deaktivieren: Dokumentenverarbeitung abschalten"
+                  : "Für Betrieb aktivieren: Dokumentenverarbeitung einschalten"}
+                onClick={() => aufBetriebUmschalten(!betriebAktiv)}
+              >
+                <Icon n={betriebAktiv ? "schloss" : "kreis-haken"} size={16} />
+                <span>{betriebAktiv ? "Für Betrieb deaktivieren" : "Für Betrieb aktivieren"}</span>
+              </Btn>
+            </div>
+            {betriebHinweis && <p role="status" aria-live="polite" style={NOTE_ABSATZ_STYLE}>{betriebHinweis}</p>}
+            {betriebFehler && <Feldfehler text={betriebFehler} />}
+          </div>
+        )}
 
         {/* Sperrhinweis bei inaktivem Status */}
         {!lokalBereit && (
@@ -1059,6 +1361,24 @@ export function AltplanUploadPanel({
               style={{ minHeight: 44, paddingTop: 9, paddingBottom: 9, width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
             />
           </Field>
+          <div style={KAMERA_FELD_STYLE}>
+            <Field
+              label="Foto direkt mit Kamera aufnehmen (mobil)"
+              hint="Öffnet auf unterstützten Mobilgeräten direkt die Kamera für abfotografierte Dienstpläne."
+            >
+              <input
+                type="file"
+                className="inp"
+                accept="image/*"
+                capture="environment"
+                disabled={gesperrt}
+                aria-label="Foto direkt mit Kamera aufnehmen"
+                aria-describedby={hinweisId}
+                onChange={aufAuswahl}
+                style={INPUT_TOUCH_STYLE}
+              />
+            </Field>
+          </div>
           {laeuft && (
             <p role="status" aria-live="polite" style={{ margin: "10px 0 0", fontSize: 13, color: "var(--v4-dim)" }}>
               Datei wird lokal geprüft und ausgewertet …
@@ -1238,7 +1558,15 @@ export function AltplanUploadPanel({
             )}
 
             {vergleichDaten && (
-              <AltplanVergleich
+              <>
+                <div data-altplan-zuordnung-hinweis role="note" style={ZUORDNUNG_HINWEIS_STYLE}>
+                  <strong>Mitarbeiterzuordnung &amp; Sammelbestätigung:</strong>{" "}
+                  {(pruefstatus.unbekanntePersonen > 0 || fehlerCodes.includes("MEHRDEUTIGE_PERSON"))
+                    ? "Mehrdeutige oder unbekannte Mitarbeiter müssen manuell zugeordnet oder per Sammelbestätigung geklärt werden. "
+                    : "Prüfen Sie mehrdeutige oder unbekannte Mitarbeiter über die Sammelbestätigung und manuelle Korrektur. "}
+                  Es werden keine Mitarbeiterkonten automatisch angelegt und keine Einladungen versendet.
+                </div>
+                <AltplanVergleich
                 eintraege={vergleichDaten.eintraege}
                 bereiche={vergleichDaten.bereiche}
                 uebersprungen={vergleichDaten.uebersprungen}
@@ -1268,6 +1596,7 @@ export function AltplanUploadPanel({
                   setBestaetigt(false);
                 }}
               />
+              </>
             )}
 
             {/* Plausibilität & Zuordnungsbestätigung */}
@@ -1355,6 +1684,41 @@ export function AltplanUploadPanel({
                     </ul>
                   </div>
                 )}
+
+                {/* E26-D Überschneidungsauswahl */}
+                <fieldset data-altplan-ueberschneidung aria-labelledby={ueberschneidungId} style={FIELDSET_STYLE}>
+                  <legend id={ueberschneidungId} style={LEGEND_STYLE}>
+                    Umgang mit vorhandenen Planeinträgen
+                  </legend>
+                  <div role="radiogroup" aria-labelledby={ueberschneidungId}>
+                    {UEBERSCHNEIDUNG_OPTIONEN.map((opt) => (
+                      <label key={opt.id} style={RADIO_OPTION_STYLE}>
+                        <input
+                          type="radio"
+                          name={ueberschneidungId}
+                          value={opt.id}
+                          checked={ueberschneidungModus === opt.id}
+                          disabled={laeuft || bestaetigt || ergebnisObj.zustand === "freigegeben"}
+                          style={RADIO_INPUT_STYLE}
+                          onChange={() => {
+                            setUeberschneidungModus(opt.id);
+                            setZuordnungGeprueft(false);
+                            setHinweiseGeprueft(false);
+                            setBestaetigt(false);
+                          }}
+                        />
+                        <span>
+                          <strong>{opt.label}</strong>
+                          <br />
+                          <span>{opt.hinweis}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <p style={NOTE_ABSATZ_STYLE}>
+                    Keine automatische Veröffentlichung. Freigegebene oder abgeschlossene Pläne werden niemals geändert.
+                  </p>
+                </fieldset>
 
                 <label
                   htmlFor={bestaetigId}

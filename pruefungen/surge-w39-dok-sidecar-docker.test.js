@@ -305,7 +305,16 @@ describe("SURGE-W39: ocr-lokal/server.mjs Statische Härtung & Laufzeit-Vertrag"
       timeoutMs: OCR_STANDARD_GRENZEN.timeoutMs,
       maxBytes: OCR_STANDARD_GRENZEN.maxBytes,
       maxAntwortBytes: OCR_STANDARD_GRENZEN.maxAntwortBytes,
-      erlaubteMimes: ["application/pdf", "image/png", "image/jpeg"],
+      erlaubteMimes: [
+        "application/pdf",
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/tiff",
+        "image/bmp",
+        "image/heic",
+        "image/heif",
+      ],
     });
 
     for (const ungueltigeEnv of [

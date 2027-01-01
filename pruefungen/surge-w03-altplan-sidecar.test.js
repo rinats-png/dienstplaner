@@ -261,7 +261,7 @@ describe("Surge-W03: Hard Gates & Compose-Blueprint (deploy/compose.dok-lokal.ym
     // Gehärtete OCR-Grenzen & echter Healthcheck (pdfinfo + pdftoppm + deu + /health)
     expect(ocrBlk).toMatch(/OCR_MAX_BYTES:\s*"10485760"/);
     expect(ocrBlk).toMatch(/OCR_MAX_ANTWORT_BYTES:\s*"2097152"/);
-    expect(ocrBlk).toMatch(/OCR_ERLAUBTE_MIMES:\s*"application\/pdf,image\/png,image\/jpeg"/);
+    expect(ocrBlk).toMatch(/OCR_ERLAUBTE_MIMES:\s*"application\/pdf,image\/png,image\/jpeg,image\/webp,image\/tiff,image\/bmp,image\/heic,image\/heif"/);
     expect(ocrBlk).toMatch(/pdfinfo -v[\s\S]*pdftoppm -v[\s\S]*tesseract --list-langs[\s\S]*deu[\s\S]*127\.0\.0\.1:8080\/health/);
 
     // Negativ: CENTRIC_ALTPLAN_UPLOAD_LOKAL im Overlay wird durch dok-sidecar-pruefung gesperrt
@@ -282,7 +282,16 @@ describe("Surge-W03: Adapter-Vertrag, SSRF-/Pfad-, Größen-, MIME- & Magic-Byte
     expect(SIDECAR_GRENZEN.ocrAntwortMaxBytes).toBe(2 * 1024 * 1024);
     expect(SIDECAR_GRENZEN.clamavStandardPort).toBe(3310);
     expect(SIDECAR_GRENZEN.composeProfil).toBe("dok-lokal");
-    expect(SIDECAR_GRENZEN.erlaubteOcrMimes).toEqual(["application/pdf", "image/png", "image/jpeg"]);
+    expect(SIDECAR_GRENZEN.erlaubteOcrMimes).toEqual([
+      "application/pdf",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/tiff",
+      "image/bmp",
+      "image/heic",
+      "image/heif",
+    ]);
 
     const ok = leseSidecarKonfig({
       [SIDECAR_KONFIG_ENV.clamavHost]: "clamav",
@@ -800,17 +809,20 @@ describe("Surge-W03: Strenges Fail-Closed ohne Scanner & End-to-End Quarantäne 
     webp.writeUInt32LE((99) | (99 << 14), 21);
 
     const erwErg = await hook.extrahiereDokument({ mime: "image/webp", bytes: webp });
-    expect(erwErg).toMatchObject({ verwendet: false, rueckfall: true, code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR" });
-    expect(erwErg.hinweis).toContain("WebP");
-    expect(ocrAufrufe).toBe(0);
+    expect(erwErg).toMatchObject({
+      verwendet: true,
+      metadatenBereinigt: null,
+      metadatenGrund: "SIDECAR_KONVERTIERUNG",
+    });
+    expect(ocrAufrufe).toBe(1);
 
     const spoofWebp = Buffer.concat([webp, Buffer.from("<script>x()</script>", "latin1")]);
     expect((await hook.extrahiereDokument({ mime: "image/webp", bytes: spoofWebp })).code).toBe("UPLOAD_AKTIV");
-    expect(ocrAufrufe).toBe(0);
+    expect(ocrAufrufe).toBe(1);
 
     const pngErg = await hook.extrahiereDokument({ mime: "image/png", bytes: SAUBER_PNG });
     expect(pngErg.verwendet).toBe(true);
-    expect(ocrAufrufe).toBe(1);
+    expect(ocrAufrufe).toBe(2);
     expect(pngErg.ergebnis.farbhinweise).toMatchObject({
       verfuegbar: true,
       vorGraustufenErforderlich: true,

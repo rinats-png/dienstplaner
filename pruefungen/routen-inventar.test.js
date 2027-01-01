@@ -329,6 +329,10 @@ export const INVENTAR = {
   "/api/s9-genehmigung": ["s9-persistenz.test.js"],
   "/api/s9-nachweis-erfassen": ["s9-persistenz.test.js"],
   "/api/governance/pilot-nachbewilligung": ["be24-pilot-budget.test.js"],
+  // E26 / O-3: Dokumentenverarbeitung (§ 7 Betreiberstatus, 2FA-Notschalter & Variante-C-Betriebsschalter)
+  "/api/altplan-upload/betrieb-einstellung": ["e26-dokumentenverarbeitung.test.js"],
+  "/api/betreiber/dokumentenverarbeitung": ["e26-dokumentenverarbeitung.test.js"],
+  "/api/betreiber/dokumentenverarbeitung/notschalter": ["e26-dokumentenverarbeitung.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */
