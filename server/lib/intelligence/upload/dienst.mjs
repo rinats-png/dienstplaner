@@ -20,7 +20,8 @@
    U6  Bindung an den Inhalt: der Scan hält den SHA-256 fest; bei Freigabe und Herausgabe muss der gespeicherte Inhalt dazu passen,
        sonst wird verworfen (inhalt_veraendert).
    U7  Löschen technisch erzwungen: Befall, nicht prüfbar (nach scanVersucheMax), Abbruch, Übernahme und Fristablauf löschen die Bytes
-       sofort; nach Fristablauf liefert kein Weg mehr den Inhalt, auch wenn die Aufräumung noch nicht lief. Fristen höchstens 7 Tage.
+       sofort; nach Fristablauf liefert kein Weg mehr den Inhalt, auch wenn die Aufräumung noch nicht lief. Originaldateien höchstens
+       24 Stunden (originalFristMaxMs), inhaltsleere Nachweise (verworfen, bytes: null) höchstens 7 Tage (nachweisFristMaxMs).
    U8  Pflichtprotokoll ohne Personenbezug (Weißliste): Hochladen und Freigabe laufen nur, wenn ihr Ereignis aufgezeichnet wurde.
        Im Ereignis stehen Art, Rolle, Betrieb (12 Hex), Objektkennung, Zustand, Typ, Größe, Anlass — nie Name, Person, Inhalt.
    U9  Gleichzeitige Aufrufe zum selben Objekt laufen nacheinander (kein doppelter Übergang).
@@ -70,7 +71,7 @@ const AUDIT_FELDER = {
   betrieb: (v) => typeof v === "string" && /^[0-9a-f]{12}$/.test(v),
   objekt: (v) => typeof v === "string" && ID_MUSTER.test(v),
   zustand: (v) => ["neu", "geprueft", "freigegeben", "verworfen"].includes(v),
-  typ: (v) => ["pdf", "png", "jpeg", "csv", "xlsx"].includes(v),
+  typ: (v) => ["pdf", "png", "jpeg", "webp", "tiff", "bmp", "heic", "csv", "xlsx"].includes(v),
   groesse: (v) => Number.isInteger(v) && v >= 0 && v <= UPLOAD_GRENZEN.bytesMax,
   anlass: (v) => typeof v === "string" && /^[a-z_]{1,32}$/.test(v),
   code: (v) => UPLOAD_CODES.includes(v),
@@ -110,7 +111,9 @@ export function erzeugeUploadDienst(o) {
     || !Number.isInteger(g.bytesJeBetrieb) || g.bytesJeBetrieb < 1
     || !Number.isInteger(g.scanVersucheMax) || g.scanVersucheMax < 1
     || !Number.isFinite(g.scanFristMs) || g.scanFristMs < 1 || g.scanFristMs > MAX_SCAN_FRIST_MS
-    || !Number.isInteger(g.fristMaxMs) || g.fristMaxMs < 1 || g.fristMaxMs > UPLOAD_GRENZEN.fristMaxMs) {
+    || !Number.isInteger(g.fristMaxMs) || g.fristMaxMs < 1 || g.fristMaxMs > UPLOAD_GRENZEN.fristMaxMs
+    || !Number.isInteger(g.originalFristMaxMs) || g.originalFristMaxMs < 1 || g.originalFristMaxMs > UPLOAD_GRENZEN.originalFristMaxMs
+    || !Number.isInteger(g.nachweisFristMaxMs) || g.nachweisFristMaxMs < 1 || g.nachweisFristMaxMs > UPLOAD_GRENZEN.nachweisFristMaxMs) {
     throw new UploadFehler("UPLOAD_INTERN");
   }
   if (typeof zufallId !== "function" || typeof jetzt !== "function") throw new UploadFehler("UPLOAD_INTERN");
@@ -138,13 +141,15 @@ export function erzeugeUploadDienst(o) {
     if (!Array.isArray(liste)) throw new UploadFehler("UPLOAD_INTERN");
     return liste.filter((s) => typeof s === "string" && s.startsWith(praefix));
   };
+  const originalDeckelMs = Math.min(g.originalFristMaxMs, UPLOAD_GRENZEN.originalFristMaxMs);
+  const nachweisDeckelMs = Math.min(g.nachweisFristMaxMs, UPLOAD_GRENZEN.nachweisFristMaxMs);
   const frist = (v, vorgabe) => {
     const w = v === undefined ? vorgabe : v;
-    if (!Number.isInteger(w) || w < 1 || w > UPLOAD_GRENZEN.fristMaxMs) throw new UploadFehler("UPLOAD_INTERN");   // U7: nie länger als 7 Tage
+    if (!Number.isInteger(w) || w < 1 || w > originalDeckelMs) throw new UploadFehler("UPLOAD_INTERN");   // E26-C: Originaldateien nie länger als 24 h
     return w;
   };
-  const fristOffen = frist(o.fristen && o.fristen.offenMs, g.fristOffenVorgabeMs);
-  const fristFreigegeben = frist(o.fristen && o.fristen.freigegebenMs, g.fristFreigegebenVorgabeMs);
+  const fristOffen = frist(o.fristen && o.fristen.offenMs, Math.min(g.fristOffenVorgabeMs, originalDeckelMs));
+  const fristFreigegeben = frist(o.fristen && o.fristen.freigegebenMs, Math.min(g.fristFreigegebenVorgabeMs, originalDeckelMs));
 
   /** U9: je Objekt nacheinander (optional über geteilte sperrMap zwischen mehreren Dienst-Instanzen) */
   if (o.sperrMap !== undefined && !(o.sperrMap instanceof Map)) throw new UploadFehler("UPLOAD_INTERN");
@@ -201,8 +206,19 @@ export function erzeugeUploadDienst(o) {
     }
   }
 
-  const abgelaufen = (r) => !!r && HAELT_INHALT.includes(r.zustand)
-    && (typeof r.ablauf !== "number" || !Number.isFinite(r.ablauf) || aktuelleZeit() >= r.ablauf);
+  const originalAblaufGrenze = (r) => {
+    const basis = typeof r.ablauf === "number" && Number.isFinite(r.ablauf) ? r.ablauf : NaN;
+    if (!Number.isFinite(basis)) return NaN;
+    if (typeof r.angelegt === "number" && Number.isFinite(r.angelegt)) {
+      return Math.min(basis, r.angelegt + originalDeckelMs);
+    }
+    return basis;
+  };
+  const abgelaufen = (r) => {
+    if (!r || !HAELT_INHALT.includes(r.zustand)) return false;
+    const grenze = originalAblaufGrenze(r);
+    return !Number.isFinite(grenze) || aktuelleZeit() >= grenze;
+  };
 
   /** Objekt des eigenen Betriebs oder UPLOAD_NICHT_GEFUNDEN (U3). */
   async function holen(k, id) {
@@ -214,7 +230,24 @@ export function erzeugeUploadDienst(o) {
 
   /** Löscht die Bytes sofort und setzt verworfen (U7). Der Eintrag ohne Inhalt bleibt als Nachweis bis zur Aufräumung. */
   async function verwerfenIntern(k, r, anlass) {
-    if (r.zustand === "verworfen") return r;
+    if (r.zustand === "verworfen") {
+      if (r.bytes !== null && r.bytes !== undefined) {
+        const schluessel = schluesselFuer(k.mandant, r.id);
+        const bereinigt = {
+          ...r,
+          bytes: null,
+          ende: typeof r.ende === "number" && Number.isFinite(r.ende) ? r.ende : aktuelleZeit(),
+        };
+        try {
+          await speicher.schreiben(schluessel, bereinigt);
+        } catch {
+          try { await speicher.loeschen(schluessel); } catch { /* Best-Effort-Löschung bei Schreibfehler */ }
+          throw new UploadFehler("UPLOAD_INTERN");
+        }
+        return bereinigt;
+      }
+      return r;
+    }
     if (!uebergangErlaubt(r.zustand, "verworfen", anlass)) throw new UploadFehler("UPLOAD_ZUSTAND");
     const schluessel = schluesselFuer(k.mandant, r.id);
     const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ende: aktuelleZeit() };
@@ -326,7 +359,7 @@ export function erzeugeUploadDienst(o) {
     if (typeof id !== "string" || !ID_MUSTER.test(id)) throw new UploadFehler("UPLOAD_INTERN");
     const jetztMs = aktuelleZeit();
     const r = { id, mandant: k.mandant, person: k.person, zustand: "neu", mime: p.mime, kurz: p.kurz, groesse: p.groesse, hash: sha256(bytes),
-      angelegt: jetztMs, ablauf: jetztMs + fristOffen, scanVersuche: 0, grund: null, bytes };
+      angelegt: jetztMs, ablauf: Math.min(jetztMs + fristOffen, jetztMs + originalDeckelMs), scanVersuche: 0, grund: null, bytes };
     await protokollieren(k, "f7b.hochgeladen", id, { zustand: "neu", typ: p.kurz, groesse: p.groesse });   // U8: ohne Protokoll nichts gespeichert
     try {
       await speicher.schreiben(schluesselFuer(k.mandant, id), r);
@@ -372,7 +405,11 @@ export function erzeugeUploadDienst(o) {
       if (!uebergangErlaubt(r.zustand, "freigegeben", "freigabe")) throw new UploadFehler("UPLOAD_ZUSTAND");
       if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
       await protokollieren(k, "f7b.freigegeben", id, { zustand: "freigegeben", typ: r.kurz, groesse: r.groesse, anlass: "freigabe" });
-      const neu = { ...r, zustand: "freigegeben", ablauf: Math.min(r.ablauf, aktuelleZeit() + fristFreigegeben) };
+      const jetztMs = aktuelleZeit();
+      const maxAusAnlage = typeof r.angelegt === "number" && Number.isFinite(r.angelegt)
+        ? r.angelegt + originalDeckelMs
+        : jetztMs + originalDeckelMs;
+      const neu = { ...r, zustand: "freigegeben", ablauf: Math.min(r.ablauf, jetztMs + fristFreigegeben, maxAusAnlage) };
       await speicherSchreiben(schluesselFuer(k.mandant, id), neu);
       return ansicht(neu);
     });
@@ -508,7 +545,10 @@ export function erzeugeUploadDienst(o) {
           if (abgelaufen(aktuell)) { await verwerfenIntern(k, aktuell, "frist"); n += 1; }
           else if (aktuell.zustand === "verworfen") {
             const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
-            if (aktuelleZeit() - ende > UPLOAD_GRENZEN.fristMaxMs) await speicherLoeschen(s);
+            if (aktuelleZeit() - ende > nachweisDeckelMs) await speicherLoeschen(s);
+            else if (aktuell.bytes !== null && aktuell.bytes !== undefined) {
+              await speicherSchreiben(s, { ...aktuell, bytes: null });
+            }
           }
         });
       }
@@ -537,7 +577,10 @@ export function erzeugeUploadDienst(o) {
             n += 1;
           } else if (aktuell.zustand === "verworfen") {
             const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
-            if (aktuelleZeit() - ende > UPLOAD_GRENZEN.fristMaxMs) await speicherLoeschen(s);
+            if (aktuelleZeit() - ende > nachweisDeckelMs) await speicherLoeschen(s);
+            else if (aktuell.bytes !== null && aktuell.bytes !== undefined) {
+              await speicherSchreiben(s, { ...aktuell, bytes: null });
+            }
           }
         });
       }

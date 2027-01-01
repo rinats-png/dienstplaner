@@ -135,7 +135,7 @@ services:
       OCR_MAX_RENDER_BYTES: "67108864"
       OCR_MAX_SEITE_PX: "12000"
       OCR_MAX_PIXEL: "64000000"
-      OCR_ERLAUBTE_MIMES: "application/pdf,image/png,image/jpeg"
+      OCR_ERLAUBTE_MIMES: "application/pdf,image/png,image/jpeg,image/webp,image/tiff,image/bmp,image/heic,image/heif"
     networks:
       - dok-isoliert
     healthcheck:

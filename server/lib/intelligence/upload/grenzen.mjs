@@ -2,7 +2,7 @@
    INTELLIGENCE F7B — UPLOAD-GRENZEN UND DATEIPRÜFUNG (WP-I27, dunkel, nicht verdrahtet)
 
    Der Server vertraut weder Dateiname noch Dateiendung noch dem vom Browser genannten Medientyp allein:
-   - erlaubt sind nur PDF, PNG und JPEG; maßgeblich ist der Anfang der Datei (Magic Bytes), der genannte Medientyp muss dazu passen;
+   - erlaubt sind PDF, PNG, JPEG, WebP, TIFF, BMP sowie HEIC/HEIF; maßgeblich ist der Anfang der Datei (Magic Bytes), der genannte Medientyp muss dazu passen;
    - Größe: 1 Byte bis UPLOAD_GRENZEN.bytesMax; leere oder zu große Dateien werden abgewiesen;
    - ein PDF mit aktivem Inhalt (Skript, Start eines Programms, eingebettete Datei, Formularversand, automatische Aktion) wird
      abgewiesen — auch bei verschleierten Namen (#-Kodierung). Das ersetzt den Schadsoftware-Scan nicht, es ist eine zusätzliche
@@ -19,9 +19,11 @@ export const UPLOAD_GRENZEN = Object.freeze({
   bytesJeBetrieb: 50 * 1024 * 1024,     // Summe je Betrieb
   scanVersucheMax: 3,                   // danach: verworfen (nicht prüfbar)
   scanFristMs: 30_000,                  // Frist je Scan
-  fristMaxMs: 7 * 24 * 3_600_000,       // härteste Obergrenze jeder Löschfrist (E-16: höchstens 7 Tage)
-  fristOffenVorgabeMs: 24 * 3_600_000,  // neu/geprueft: Vorgabe 24 h (konfigurierbar bis fristMaxMs)
-  fristFreigegebenVorgabeMs: 24 * 3_600_000,
+  fristMaxMs: 7 * 24 * 3_600_000,       // Kompatibilitätskonstante: härteste Obergrenze für inhaltsleere Nachweise (7 Tage)
+  originalFristMaxMs: 24 * 3_600_000,   // E26-C: harte 24-h-Obergrenze für Originaldateien (neu/geprueft/freigegeben)
+  nachweisFristMaxMs: 7 * 24 * 3_600_000, // E26-C: 7 Tage ausschließlich für inhaltsleere Nachweise (verworfen, bytes: null)
+  fristOffenVorgabeMs: 24 * 3_600_000,  // neu/geprueft: Vorgabe 24 h (hart gedeckelt durch originalFristMaxMs)
+  fristFreigegebenVorgabeMs: 24 * 3_600_000, // freigegeben: Vorgabe 24 h (hart gedeckelt durch originalFristMaxMs)
 });
 
 export const BILD_PIXEL_GRENZEN = Object.freeze({
@@ -36,35 +38,35 @@ export const DATEITYPEN = Object.freeze({
 });
 
 /**
- * Erweiterte Bildformate, die inhaltsbasiert erkannt und fail-closed auf
- * Magic-Bytes, Polyglots sowie Pixel-/Seitengrenzen geprüft werden, jedoch
- * vom aktuellen lokalen Tesseract-/Poppler-Sidecar-Vertrag nicht dekodiert
- * werden können (explizite Formatgrenzen-Meldung statt stillem Übergehen).
+ * Erweiterte Bildformate, die inhaltsbasiert erkannt, fail-closed auf
+ * Magic-Bytes, Polyglots sowie Pixel-/Seitengrenzen geprüft und über den
+ * lokalen Zero-Egress-`ocr-lokal`-Sidecar (`dwebp`/`heif-convert`/Tesseract)
+ * dekodiert werden. `image/heif` wird als Alias auf `image/heic` normalisiert.
  */
 export const ERWEITERTE_BILDTYPEN = Object.freeze({
   "image/webp": Object.freeze({
     kurz: "webp",
-    decoderUnterstuetzt: false,
-    grund: "FORMAT_DECODER_FEHLT",
-    meldung: "WebP-Bilder werden sicher erkannt und geprüft, können mit dem aktuellen lokalen OCR-/Poppler-Werkzeugsatz jedoch nicht direkt dekodiert werden. Bitte als PNG, JPEG oder PDF hochladen.",
+    decoderUnterstuetzt: true,
+    grund: null,
+    meldung: "WebP-Bilder werden lokal geprüft und über den isolierten ocr-lokal-Sidecar (dwebp/Tesseract, ohne Datenabfluss) dekodiert.",
   }),
   "image/tiff": Object.freeze({
     kurz: "tiff",
-    decoderUnterstuetzt: false,
-    grund: "FORMAT_DECODER_FEHLT",
-    meldung: "TIFF-Bilder werden sicher erkannt und geprüft, können über den aktuellen lokalen Sidecar-Vertrag jedoch nicht direkt dekodiert werden. Bitte als PNG, JPEG oder PDF hochladen.",
+    decoderUnterstuetzt: true,
+    grund: null,
+    meldung: "TIFF-Bilder (ein- und mehrseitig bis zum Seitenlimit) werden lokal geprüft und über den isolierten ocr-lokal-Sidecar (Tesseract, ohne Datenabfluss) dekodiert.",
   }),
   "image/bmp": Object.freeze({
     kurz: "bmp",
-    decoderUnterstuetzt: false,
-    grund: "FORMAT_DECODER_FEHLT",
-    meldung: "BMP-Bilder werden sicher erkannt und geprüft, können über den aktuellen lokalen Sidecar-Vertrag jedoch nicht direkt dekodiert werden. Bitte als PNG, JPEG oder PDF hochladen.",
+    decoderUnterstuetzt: true,
+    grund: null,
+    meldung: "BMP-Bilder werden lokal geprüft und über den isolierten ocr-lokal-Sidecar (Tesseract, ohne Datenabfluss) dekodiert.",
   }),
   "image/heic": Object.freeze({
     kurz: "heic",
-    decoderUnterstuetzt: false,
-    grund: "FORMAT_DECODER_FEHLT",
-    meldung: "HEIC-/HEIF-Bilder werden sicher erkannt und geprüft, können mit dem aktuellen lokalen OCR-/Poppler-Werkzeugsatz jedoch nicht direkt dekodiert werden. Bitte als PNG, JPEG oder PDF hochladen.",
+    decoderUnterstuetzt: true,
+    grund: null,
+    meldung: "HEIC-/HEIF-Bilder werden lokal geprüft und über den isolierten ocr-lokal-Sidecar (heif-convert/Tesseract, ohne Datenabfluss) dekodiert.",
   }),
 });
 
@@ -72,10 +74,10 @@ export const DATEIFORMAT_MATRIX = Object.freeze({
   "application/pdf": Object.freeze({ mime: "application/pdf", kurz: "pdf", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: "Digital- und Scan-PDF über lokalen Poppler-/Tesseract-Weg (mit Regions-Deduplizierung bei Misch-PDFs)." }),
   "image/png": Object.freeze({ mime: "image/png", kurz: "png", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: "Metadatenbereinigung, RGB-Farbhinweise vor Graustufen und lokale Tesseract-OCR." }),
   "image/jpeg": Object.freeze({ mime: "image/jpeg", kurz: "jpeg", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: "Metadatenbereinigung und lokale Tesseract-OCR (Farbhinweise erfordern vorgelagertes Decoding)." }),
-  "image/webp": Object.freeze({ mime: "image/webp", kurz: "webp", erkannt: true, decoderUnterstuetzt: false, grund: "FORMAT_DECODER_FEHLT", hinweis: ERWEITERTE_BILDTYPEN["image/webp"].meldung }),
-  "image/tiff": Object.freeze({ mime: "image/tiff", kurz: "tiff", erkannt: true, decoderUnterstuetzt: false, grund: "FORMAT_DECODER_FEHLT", hinweis: ERWEITERTE_BILDTYPEN["image/tiff"].meldung }),
-  "image/bmp": Object.freeze({ mime: "image/bmp", kurz: "bmp", erkannt: true, decoderUnterstuetzt: false, grund: "FORMAT_DECODER_FEHLT", hinweis: ERWEITERTE_BILDTYPEN["image/bmp"].meldung }),
-  "image/heic": Object.freeze({ mime: "image/heic", kurz: "heic", erkannt: true, decoderUnterstuetzt: false, grund: "FORMAT_DECODER_FEHLT", hinweis: ERWEITERTE_BILDTYPEN["image/heic"].meldung }),
+  "image/webp": Object.freeze({ mime: "image/webp", kurz: "webp", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: ERWEITERTE_BILDTYPEN["image/webp"].meldung }),
+  "image/tiff": Object.freeze({ mime: "image/tiff", kurz: "tiff", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: ERWEITERTE_BILDTYPEN["image/tiff"].meldung }),
+  "image/bmp": Object.freeze({ mime: "image/bmp", kurz: "bmp", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: ERWEITERTE_BILDTYPEN["image/bmp"].meldung }),
+  "image/heic": Object.freeze({ mime: "image/heic", kurz: "heic", erkannt: true, decoderUnterstuetzt: true, grund: null, hinweis: ERWEITERTE_BILDTYPEN["image/heic"].meldung }),
 });
 
 const MAGIC = Object.freeze([
@@ -589,8 +591,8 @@ export function erkenneUndPruefeBildformat(bytes, opt = {}) {
     ok: true,
     mime,
     kurz: info.kurz,
-    decoderUnterstuetzt: false,
-    grund: info.grund,
+    decoderUnterstuetzt: true,
+    grund: null,
     hinweis: info.meldung,
     breite: masse.breite,
     hoehe: masse.hoehe,
@@ -603,8 +605,7 @@ export function erkenneUndPruefeBildformat(bytes, opt = {}) {
  * @param {unknown} datei { mime: string, bytes: Buffer | Uint8Array }
  * @returns {{ ok: true, mime: string, kurz: string, groesse: number } | { ok: false, code: string, mime?: string, kurz?: string, breite?: number | null, hoehe?: number | null, hinweis?: string }}
  *   Codes: UPLOAD_EINGABE (Form), UPLOAD_GROESSE (leer/zu groß/Pixel-Limit), UPLOAD_TYP (Typ unzulässig oder unstimmig),
- *          UPLOAD_AKTIV (aktiver Inhalt), UPLOAD_SEITEN (PDF-/TIFF-Seitengrenze überschritten oder ungültig),
- *          UPLOAD_FORMAT_NICHT_DEKODIERBAR (sicher erkanntes WebP/TIFF/BMP/HEIC ohne lokalen Decoder)
+ *          UPLOAD_AKTIV (aktiver Inhalt), UPLOAD_SEITEN (PDF-/TIFF-Seitengrenze überschritten oder ungültig)
  */
 export function dateiPruefen(datei, grenzen = UPLOAD_GRENZEN) {
   let mime;
@@ -650,14 +651,10 @@ export function dateiPruefen(datei, grenzen = UPLOAD_GRENZEN) {
     if (!erg.ok) return nein(erg.code);
     if (erg.mime !== mime) return nein("UPLOAD_TYP");
     return {
-      ok: false,
-      code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+      ok: true,
       mime: erg.mime,
       kurz: erg.kurz,
-      breite: erg.breite,
-      hoehe: erg.hoehe,
-      seiten: erg.seiten,
-      hinweis: erg.hinweis,
+      groesse: b.length,
     };
   }
   const magic = MAGIC.find((m) => b.length >= m.bytes.length && b.subarray(0, m.bytes.length).equals(m.bytes));

@@ -455,8 +455,19 @@ describe("Altplan Foto/Scan: Perspektive, Schatten, Handschrift, Rand und altern
     }
   });
 
-  it("erhält bestehende Strukturprüfungs- und Scannergrenzen unverändert (kein ClamAV-Fake, kein Exotendecoder)", () => {
-    expect(Object.keys(LOKAL_DATEITYPEN).sort()).toEqual(["application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "image/jpeg", "image/png", "text/csv"]);
+  it("erhält bestehende Strukturprüfungs- und Scannergrenzen (kein ClamAV-Fake, E-26-Bildformate)", () => {
+    expect(Object.keys(LOKAL_DATEITYPEN).sort()).toEqual([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "image/bmp",
+      "image/heic",
+      "image/heif",
+      "image/jpeg",
+      "image/png",
+      "image/tiff",
+      "image/webp",
+      "text/csv",
+    ]);
     const pngPruef = pruefeLokaleDokumentSicherheit({ mime: "image/png", bytes: baueRgbPng(4, 4, [20, 40, 60]) });
     expect(pngPruef).toMatchObject({ ok: true, mime: "image/png", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false });
     const grossPruef = pruefeLokaleDokumentSicherheit({ mime: "image/png", bytes: Buffer.alloc(11 * 1024 * 1024) });

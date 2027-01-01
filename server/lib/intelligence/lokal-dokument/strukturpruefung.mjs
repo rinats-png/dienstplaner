@@ -37,6 +37,11 @@ export const LOKAL_DATEITYPEN = Object.freeze({
   "application/pdf": Object.freeze({ kurz: "pdf" }),
   "image/png": Object.freeze({ kurz: "png" }),
   "image/jpeg": Object.freeze({ kurz: "jpeg" }),
+  "image/webp": Object.freeze({ kurz: "webp" }),
+  "image/tiff": Object.freeze({ kurz: "tiff" }),
+  "image/bmp": Object.freeze({ kurz: "bmp" }),
+  "image/heic": Object.freeze({ kurz: "heic" }),
+  "image/heif": Object.freeze({ kurz: "heic" }),
   [MIME_CSV]: Object.freeze({ kurz: "csv" }),
   [MIME_XLSX]: Object.freeze({ kurz: "xlsx" }),
 });
@@ -558,16 +563,19 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
       return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_MAGIC_FEHLT"] });
     }
     return Object.freeze({
-      ok: false,
-      code: "UPLOAD_FORMAT_NICHT_DEKODIERBAR",
+      ok: true,
       mime: erg.mime,
       kurz: erg.kurz,
+      groesse: buf.length,
       breite: erg.breite,
       hoehe: erg.hoehe,
-      hinweis: erg.hinweis,
+      seiten: erg.seiten,
+      nurLokalSidecar: true,
+      metadatenBereinigungViaSidecar: true,
+      hinweis: "Bildformat lokal struktur-, polyglot- und pixelgeprüft (nur lokaler ocr-lokal-Sidecar, kein externes Ziel; Konvertierung und Metadaten-Verwerfung im flüchtigen tmpfs).",
       pruefart: PRUEFART_LOKAL_STRUKTUR,
       clamavAktiv: false,
-      befundCodes: ["FORMAT_DECODER_FEHLT"],
+      befundCodes: [],
     });
   }
   if (!Object.hasOwn(LOKAL_DATEITYPEN, mime)) {

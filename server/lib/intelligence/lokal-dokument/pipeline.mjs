@@ -98,6 +98,27 @@ const eigen = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && Obje
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const normText = (s) => String(s ?? "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
 
+function normPersonVariante(s) {
+  let t = String(s ?? "").normalize("NFC").trim().toLowerCase();
+  if (!t) return "";
+  for (let i = 0; i < 2; i += 1) {
+    const neu = t
+      .replace(/^(?:prof\.?|dr\.?)\s+(?:(?:med|rer|nat|phil|ing|jur|iur)\.?\s+)?/i, "")
+      .replace(/,\s*(?:prof\.?|dr\.?)\s+(?:(?:med|rer|nat|phil|ing|jur|iur)\.?\s+)?/gi, ", ");
+    if (neu === t) break;
+    t = neu;
+  }
+  return t
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[,]+/g, " ")
+    .replace(/[-–—]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const TAG_ISO_MUSTER = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TAG_DE_MUSTER = /^(\d{1,2})\.(\d{1,2})\.(?:(\d{4}|\d{2}))?$/;
 const TAG_NUR_MUSTER = /^(\d{1,2})(\.)?$/;
@@ -2464,11 +2485,20 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const bekanntePersonalnummern = [];
   /** @type {Map<string, Set<string>>} */
   const personenIndex = new Map();
+  /** @type {Map<string, Set<string>>} */
+  const personenVariantenIndex = new Map();
   const registriereInIndex = (index, schluessel, id) => {
     const k = normText(schluessel);
     if (!k) return;
     let s = index.get(k);
     if (!s) { s = new Set(); index.set(k, s); }
+    s.add(String(id));
+  };
+  const registrierePersonVariante = (schluessel, id) => {
+    const k = normPersonVariante(schluessel);
+    if (!k) return;
+    let s = personenVariantenIndex.get(k);
+    if (!s) { s = new Set(); personenVariantenIndex.set(k, s); }
     s.add(String(id));
   };
   for (const p of personen) {
@@ -2481,9 +2511,21 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     }
     registriereInIndex(personenIndex, id, id);
     if (p.vorname || p.nachname) {
-      registriereInIndex(personenIndex, `${p.vorname || ""} ${p.nachname || ""}`, id);
-      registriereInIndex(personenIndex, `${p.nachname || ""}, ${p.vorname || ""}`, id);
-      registriereInIndex(personenIndex, `${p.nachname || ""} ${p.vorname || ""}`, id);
+      const vnNn = `${p.vorname || ""} ${p.nachname || ""}`;
+      const nnKommaVn = `${p.nachname || ""}, ${p.vorname || ""}`;
+      const nnVn = `${p.nachname || ""} ${p.vorname || ""}`;
+      registriereInIndex(personenIndex, vnNn, id);
+      registriereInIndex(personenIndex, nnKommaVn, id);
+      registriereInIndex(personenIndex, nnVn, id);
+      registrierePersonVariante(vnNn, id);
+      registrierePersonVariante(nnKommaVn, id);
+      registrierePersonVariante(nnVn, id);
+    }
+    for (const kurzWert of [p.kuerzel, p.kurz, p.kurzzeichen]) {
+      if (typeof kurzWert !== "string") continue;
+      const kz = kurzWert.trim();
+      if (!kz || SUMMENZEILE_PERSON_RE.test(kz) || DIENSTFREI_MARKER.has(normText(kz)) || istAbwesenheitOderGesundheit(kz)) continue;
+      registriereInIndex(personenIndex, kz, id);
     }
   }
 
@@ -2622,6 +2664,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     }
     let treffer = null;
     let viaPersonalnummer = false;
+    let viaVariante = false;
     if (pnrRoh) {
       const pnrTreffer = personalnummerIndex.get(normText(pnrRoh));
       if (pnrTreffer && pnrTreffer.size > 0) {
@@ -2633,8 +2676,21 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     } else {
       const pNorm = normText(kombiNameRoh);
       const pnrTreffer = personalnummerIndex.get(pNorm);
-      treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(pNorm);
-      viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
+      if (pnrTreffer && pnrTreffer.size > 0) {
+        treffer = pnrTreffer;
+        viaPersonalnummer = true;
+      } else {
+        const exaktTreffer = personenIndex.get(pNorm);
+        if (exaktTreffer && exaktTreffer.size > 0) {
+          treffer = exaktTreffer;
+        } else {
+          const varTreffer = personenVariantenIndex.get(normPersonVariante(kombiNameRoh));
+          if (varTreffer && varTreffer.size > 0) {
+            treffer = varTreffer;
+            viaVariante = true;
+          }
+        }
+      }
     }
     if (!treffer || treffer.size === 0) {
       if (!pnrRoh && SUMMENZEILE_PERSON_RE.test(kombiNameRoh)) {
@@ -2697,10 +2753,10 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       spalte: Math.max(0, primaerPersonSpalte) + 1,
       bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
       erkannteRolle: "person",
-      zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : "person_eindeutig",
+      zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : (viaVariante ? "person_schreibvariante" : "person_eindeutig"),
       status: ZELLEN_STATUS.ZUGEORDNET,
     });
-    return { personId, viaPersonalnummer, pRoh };
+    return { personId, viaPersonalnummer, viaVariante, pRoh };
   };
 
   const verarbeiteDienstZelle = ({
@@ -2715,6 +2771,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     datumDoppelt = false,
     spaltenZeitMeta = null,
     spaltenPause = null,
+    personSchreibvariante = false,
   }) => {
     const nichtSichtbar = Boolean(zm && zm.nichtSichtbar === true);
     const randUnlesbar = Boolean(zm && zm.randUnlesbar === true);
@@ -2802,7 +2859,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           ...(komb.pauseAbw ? { pausenAbweichung: true } : {}),
           quellreferenz: ref,
           ...(verwechslungGefunden ? { ocrVerwechslung: true } : {}),
-          pruefungErforderlich: datumDoppelt || komb.zeitAbw || komb.pauseAbw || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || verwechslungGefunden,
+          ...(personSchreibvariante ? { personSchreibvariante: true } : {}),
+          pruefungErforderlich: datumDoppelt || komb.zeitAbw || komb.pauseAbw || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || verwechslungGefunden || personSchreibvariante,
         });
         return;
       }
@@ -2839,7 +2897,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           ...(komb.effPause !== null && komb.effPause !== undefined ? { pause: komb.effPause } : {}),
           ...(komb.pauseAbw ? { pausenAbweichung: true } : {}),
           quellreferenz: ref,
-          pruefungErforderlich: datumDoppelt || komb.pauseAbw || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+          ...(personSchreibvariante ? { personSchreibvariante: true } : {}),
+          pruefungErforderlich: datumDoppelt || komb.pauseAbw || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || personSchreibvariante,
         });
         return;
       }
@@ -2898,7 +2957,8 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
             ...(komb.pauseAbw ? { pausenAbweichung: true } : {}),
             ...zeitMetaFuerDatum(komb.effMeta, datum),
             quellreferenz: { ...refBasis },
-            pruefungErforderlich: datumDoppelt || komb.zeitAbw || komb.pauseAbw || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR,
+            ...(personSchreibvariante ? { personSchreibvariante: true } : {}),
+            pruefungErforderlich: datumDoppelt || komb.zeitAbw || komb.pauseAbw || konf < schwelle || klass.status === ZELLEN_STATUS.NICHT_LESBAR || personSchreibvariante,
           });
         }
         return;
@@ -3149,6 +3209,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         datumDoppelt: false,
         spaltenZeitMeta,
         spaltenPause,
+        personSchreibvariante: personRes.viaVariante === true,
       });
     }
     const entwurfListe = {
@@ -3198,8 +3259,24 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         continue;
       }
       const pnrTreffer = personalnummerIndex.get(kn);
-      const treffer = pnrTreffer && pnrTreffer.size > 0 ? pnrTreffer : personenIndex.get(kn);
-      const viaPersonalnummer = Boolean(pnrTreffer && pnrTreffer.size > 0);
+      let treffer = null;
+      let viaPersonalnummer = false;
+      let viaVariante = false;
+      if (pnrTreffer && pnrTreffer.size > 0) {
+        treffer = pnrTreffer;
+        viaPersonalnummer = true;
+      } else {
+        const exaktTreffer = personenIndex.get(kn);
+        if (exaktTreffer && exaktTreffer.size > 0) {
+          treffer = exaktTreffer;
+        } else {
+          const varTreffer = personenVariantenIndex.get(normPersonVariante(roh));
+          if (varTreffer && varTreffer.size > 0) {
+            treffer = varTreffer;
+            viaVariante = true;
+          }
+        }
+      }
       if (!treffer || treffer.size === 0) {
         if (SUMMENZEILE_PERSON_RE.test(roh)) {
           merkeRef({
@@ -3253,7 +3330,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         );
       }
       transPersonenZaehler.set(personId, (transPersonenZaehler.get(personId) || 0) + 1);
-      personenSpalten.push({ spalte: c, personId, viaPersonalnummer, roh });
+      personenSpalten.push({ spalte: c, personId, viaPersonalnummer, viaVariante, roh });
       merkeRef({
         format: quellFormat,
         ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
@@ -3261,7 +3338,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         spalte: c + 1,
         bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
         erkannteRolle: "person",
-        zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : "person_eindeutig",
+        zuordnungsgrund: viaPersonalnummer ? "personalnummer_eindeutig" : (viaVariante ? "person_schreibvariante" : "person_eindeutig"),
         status: ZELLEN_STATUS.ZUGEORDNET,
       });
     }
@@ -3314,7 +3391,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
         const zm = istObjekt(metaReihe[ps.spalte]) ? metaReihe[ps.spalte] : null;
         const vorLen = zuordnungen.length;
-        verarbeiteDienstZelle({ personId: ps.personId, datum: iso, codeRoh, konf, rIdx: r, cIdx: ps.spalte, zm, zelleNr: r + 2, datumDoppelt });
+        verarbeiteDienstZelle({ personId: ps.personId, datum: iso, codeRoh, konf, rIdx: r, cIdx: ps.spalte, zm, zelleNr: r + 2, datumDoppelt, personSchreibvariante: ps.viaVariante === true });
         if (doppelteTransPersonen.has(ps.personId)) {
           for (let zIdx = vorLen; zIdx < zuordnungen.length; zIdx += 1) {
             zuordnungen[zIdx].doppeltePersonenZeile = true;
@@ -3445,7 +3522,7 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         ? 100
         : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
       const zm = istObjekt(metaReihe[sp.spalte]) ? metaReihe[sp.spalte] : null;
-      verarbeiteDienstZelle({ personId, datum: sp.datum, codeRoh, konf, rIdx: r, cIdx: sp.spalte, zm, zelleNr: r + 2, datumDoppelt: sp.datumDoppelt === true });
+      verarbeiteDienstZelle({ personId, datum: sp.datum, codeRoh, konf, rIdx: r, cIdx: sp.spalte, zm, zelleNr: r + 2, datumDoppelt: sp.datumDoppelt === true, personSchreibvariante: personRes.viaVariante === true });
     }
   }
   for (const [pid, mp] of matrixPersonenZeilen.entries()) {
@@ -3563,6 +3640,7 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
 
   const gesehen = new Set();
   const doppelteZeilenGemeldet = new Set();
+  const schreibVariantenGemeldet = new Set();
   const besetztJeTag = new Map();
   let unsichereZellen = 0;
   let minDatum = null;
@@ -3610,6 +3688,11 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
       doppelteZeilenGemeldet.add(String(z.personId));
       unsichereZellen += 1;
       warnungen.push(`DOPPELTE_PERSONENZEILE:${z.personId}`);
+    }
+    if (z.personSchreibvariante === true && !schreibVariantenGemeldet.has(String(z.personId))) {
+      schreibVariantenGemeldet.add(String(z.personId));
+      unsichereZellen += 1;
+      warnungen.push(`PERSON_SCHREIBVARIANTE:${z.personId}`);
     }
   }
   for (const tag of (Array.isArray(entwurf.spalten) ? entwurf.spalten : [])) {
@@ -4219,12 +4302,16 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     quelle = "ocr_sidecar";
     format = ocrFormat;
     for (let i = hinweise.length - 1; i >= 0; i -= 1) {
-      if (hinweise[i].includes("Tesseract-Installation nötig")) hinweise.splice(i, 1);
+      if (hinweise[i].includes("Tesseract-Installation nötig") || hinweise[i].includes("nur lokaler ocr-lokal-Sidecar")) {
+        hinweise.splice(i, 1);
+      }
     }
     hinweise.push(
       erg.metadatenBereinigt === true
         ? "Bild lokal geprüft, Metadaten bereinigt und über den isolierten OCR-Sidecar ausgewertet."
-        : "Bild lokal strukturgeprüft und über den isolierten OCR-Sidecar ausgewertet.",
+        : (erg.metadatenGrund === "SIDECAR_KONVERTIERUNG"
+          ? "Bild lokal strukturgeprüft; Konvertierung, Metadaten-Verwerfung und Texterkennung erfolgten im isolierten lokalen OCR-Sidecar (tmpfs)."
+          : "Bild lokal strukturgeprüft und über den isolierten OCR-Sidecar ausgewertet."),
     );
   }
   if (extraNeutralisierteFormeln > 0) {
@@ -4392,6 +4479,7 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
         ...(z.zeitAbweichung === true ? { zeitAbweichung: true } : {}),
         ...(z.pausenAbweichung === true ? { pausenAbweichung: true } : {}),
         ...(z.doppeltePersonenZeile === true ? { doppeltePersonenZeile: true } : {}),
+        ...(z.personSchreibvariante === true ? { personSchreibvariante: true } : {}),
         ...(z.quellreferenz ? { quellreferenz: Object.freeze(z.quellreferenz) } : {}),
         ...(z.ocrVerwechslung === true ? { ocrVerwechslung: true } : {}),
         pruefungErforderlich: z.pruefungErforderlich === true,

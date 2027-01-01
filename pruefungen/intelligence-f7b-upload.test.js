@@ -343,22 +343,22 @@ describe("Löschen technisch erzwungen (U7)", () => {
     const f = await t.dienst.freigeben(LT, a.id);
     expect(f.ablauf).toBe(Date.UTC(2026, 11, 16, 8, 0, 10));
   });
-  it("Fristen über 7 Tage, 0, negativ oder keine ganze Zahl lassen den Dienst nicht entstehen", () => {
-    const tage7 = UPLOAD_GRENZEN.fristMaxMs;
-    for (const v of [tage7 + 1, 0, -1, 1.5, NaN, Infinity, "5"]) {
+  it("Fristen über 24 Stunden (originalFristMaxMs), 0, negativ oder keine ganze Zahl lassen den Dienst nicht entstehen", () => {
+    const std24 = UPLOAD_GRENZEN.originalFristMaxMs;
+    for (const v of [std24 + 1, 0, -1, 1.5, NaN, Infinity, "5"]) {
       expect(() => bauen({ fristen: { offenMs: v } }), String(v)).toThrow();
       expect(() => bauen({ fristen: { freigegebenMs: v } }), String(v)).toThrow();
     }
-    expect(() => bauen({ fristen: { offenMs: tage7, freigegebenMs: tage7 } })).not.toThrow();
+    expect(() => bauen({ fristen: { offenMs: std24, freigegebenMs: std24 } })).not.toThrow();
   });
-  it("der Aufräumlauf löscht abgelaufene Bytes und entfernt alte verworfene Einträge ganz", async () => {
+  it("der Aufräumlauf löscht abgelaufene Bytes und entfernt alte verworfene Einträge nach 7 Tagen (nachweisFristMaxMs) ganz", async () => {
     const t = bauen({ fristen: { offenMs: 1000 } });
     await t.dienst.hochladen(LT, PDF("a"));
     t.uhr.t += 1001;
     expect(await t.dienst.aufraeumen(LT)).toBe(1);
     expect(bytesWeg(t)).toBe(true);
     expect(t.speicher.groesse).toBe(1);
-    t.uhr.t += UPLOAD_GRENZEN.fristMaxMs + 10;
+    t.uhr.t += UPLOAD_GRENZEN.nachweisFristMaxMs + 10;
     await t.dienst.aufraeumen(LT);
     expect(t.speicher.groesse).toBe(0);
   });
