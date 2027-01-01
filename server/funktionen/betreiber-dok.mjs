@@ -449,7 +449,7 @@ export async function betreiberDokBehandeln(req, optionen = {}) {
 export default async (req) => betreiberDokBehandeln(req);
 
 export const config = {
-  path: [STATUS_PFAD, NOTSCHALTER_PFAD],
+  path: ["/api/betreiber/dokumentenverarbeitung", "/api/betreiber/dokumentenverarbeitung/notschalter"],
   lesegrenze: true,
   rumpfMax: 16 * 1024,
 };
