@@ -80,3 +80,34 @@
   margin: 0;
   white-space: pre-wrap;
 }
+
+.c15-nl-gruende {
+  margin-top: 8px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-mittel);
+  background-color: var(--v4-flaeche-still);
+}
+
+.c15-nl-gruende-summary {
+  min-height: var(--v4-ziel);
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v4-text);
+}
+
+.c15-nl-gruende-summary:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+.c15-nl-gruende-liste {
+  margin: 0;
+  padding: 0 16px 12px 32px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--v4-text);
+  line-height: 1.5;
+}

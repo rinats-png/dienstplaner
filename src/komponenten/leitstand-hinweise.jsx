@@ -18,6 +18,12 @@ export const NICHT_BEWERTET = {
   ueberstundengrenze: "Überstundengrenze", zuschlagszuordnung: "Zuschlagszuordnung",
   vormonatsabweichung: "Abweichung zum Vormonat", fehlende_zeiterfassung: "fehlende Zeiterfassung",
 };
+export const NICHT_BEWERTET_GRUENDE = Object.freeze({
+  ueberstundengrenze: "Im Betrieb ist keine verbindliche Überstundengrenze als Datenfeld hinterlegt.",
+  zuschlagszuordnung: "Die Zuschlagszuordnung ist fachlich nicht abschließend festgelegt und wird vorläufig nicht automatisch bewertet.",
+  vormonatsabweichung: "Für Abweichungen zum Vormonat ist keine verbindliche Schwellen- oder Vergleichsregel festgelegt.",
+  fehlende_zeiterfassung: "Es ist nicht festgelegt, welche fehlenden Zeiterfassungen gegenüber Plan oder Abwesenheit als Fehler zählen.",
+});
 
 const sitzGesperrt = (sitz) => !sitz || sitz.demo === true || sitz.nurSicherung === true
   || sitz.intelligence === true || sitz.platzhalter === true || sitz.support === true;
@@ -184,6 +190,7 @@ function Ergebnis({ e }) {
     .filter((p) => p && typeof p === "object" && typeof p.satz === "string" && p.satz.trim());
   const offen = (Array.isArray(e.nichtBewertet) ? e.nichtBewertet : [])
     .filter((x) => typeof x === "string" && x.trim());
+  const offenGruende = offen.filter((x) => Object.hasOwn(NICHT_BEWERTET_GRUENDE, x));
   const zeitraum = typeof e.von === "string" && typeof e.bis === "string" && ISO_TAG.test(e.von) && ISO_TAG.test(e.bis)
     ? ` ${fKurz(e.von)} bis ${fKurz(e.bis)}` : "";
   return (
@@ -192,6 +199,19 @@ function Ergebnis({ e }) {
       {punkte.length ? <ul>{punkte.map((p, idx) => <li key={p.id ?? idx}>{p.satz}</li>)}</ul> : <p>Keine Hinweise.</p>}
       {e.abgeschnitten && <p>Es werden nur die ersten Hinweise gezeigt.</p>}
       {offen.length > 0 && <p>{`Nicht bewertet: ${offen.map((x) => (Object.hasOwn(NICHT_BEWERTET, x) ? NICHT_BEWERTET[x] : x)).join(", ")}.`}</p>}
+      {offenGruende.length > 0 && (
+        <details className="c15-nl-gruende" data-nicht-bewertet-gruende>
+          <summary className="c15-nl-gruende-summary">Begründung zu nicht bewerteten Prüffeldern</summary>
+          <ul className="c15-nl-gruende-liste">
+            {offenGruende.map((x) => (
+              <li key={x}>
+                <strong>{`${Object.hasOwn(NICHT_BEWERTET, x) ? NICHT_BEWERTET[x] : x}:`}</strong>{" "}
+                {NICHT_BEWERTET_GRUENDE[x]}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {e.zusammenfassung && e.zusammenfassung.verfuegbar === true
         && typeof e.zusammenfassung.text === "string" && e.zusammenfassung.text.trim()
         && kennzeichnungGueltig(e.zusammenfassung.kennzeichnung) && (
