@@ -331,6 +331,16 @@ import { vierAugenAendern, vierAugenAnsicht, personName, standardWiederherstelle
 import { selbeIdentitaet, gleicheIdentitaet, eigenIdentitaeten, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
+import { hatSteuerzeichen } from "../lib/adressen.mjs";
+import { PILOT_FREITAGE } from "../lib/testbetrieb.mjs";
+import { pilotStartVerknuepfen } from "../lib/provisionierung.mjs";
+import {
+  FALL_PRAEFIX as DUBLETTEN_FALL_PRAEFIX,
+  faelleAuflisten,
+  fallLesen,
+  fallIdGueltig,
+  fallEntscheidungSpeichern,
+} from "../lib/dublettenpruefung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
 import { klaerraumPruefen, klaerListe, klaerBetriebOeffnen } from "../lib/klaerraeume.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
@@ -7853,6 +7863,151 @@ async function behandeln(req, context, ctx) {
         }
       }
       return antwort({ vergaben });
+    }
+
+    /* ------ BE-25 / BE-22: Pilot-Dublettenprüfung (nur Betreiber mit 2FA, kein QA-Raum) ------
+       Liste ohne personenbezogene Daten; Öffnen und Entscheiden mit frischem Einmalcode.
+       Kein automatisches Ablehnen; Ablehnung löscht niemals automatisch den Datenraum. */
+    if (pfad === "pilot-dubletten" && req.method === "GET") {
+      const kD = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kD, "abgewiesen", `Pilot-Dubletten Liste · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Pilot-Dublettenprüfung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      if (qaBetreiberRaum(s)) {
+        await protokoll("zugang", kD, "abgewiesen", "QA-Raum-Bindung: Pilot-Dubletten Liste verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const bD = await bremse("bestandlesen", kD);
+      if (!bD.frei) return zuVielAntwort(bD.wartet);
+      try {
+        const faelle = await faelleAuflisten(store);
+        return antwort({ faelle });
+      } catch {
+        await protokoll("zugang", kD, "fehler", "Pilot-Dubletten Liste: nicht lesbar", wer);
+        return antwort({ fehler: "Die Dublettenfälle lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
+      }
+    }
+
+    if (pfad === "pilot-dubletten-oeffnen" && req.method === "POST") {
+      const kDO = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kDO, "abgewiesen", `Pilot-Dubletten öffnen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Pilot-Dublettenprüfung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      if (qaBetreiberRaum(s)) {
+        await protokoll("zugang", kDO, "abgewiesen", "QA-Raum-Bindung: Pilot-Dubletten öffnen verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const bDO = await bremse("bestandlesen", kDO);
+      if (!bDO.frei) return zuVielAntwort(bDO.wartet);
+      const rDO = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (Object.keys(rDO).some((x) => !["fallId", "zweifaktor"].includes(x)) || !fallIdGueltig(rDO.fallId)) {
+        return antwort({ fehler: "Angaben: gültige fallId und ein frischer Code (zweifaktor). Keine weiteren Felder." }, 400);
+      }
+      const faktorDO = await betreiberFaktorFrisch({ store, k: kDO, sitzung: s0, code: rDO.zweifaktor });
+      if (faktorDO.antwort) return faktorDO.antwort;
+      if (faktorDO.aktiv !== true) {
+        await protokoll("zugang", kDO, "abgewiesen", "Pilot-Dubletten öffnen: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Das Öffnen braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      try {
+        const fall = await fallLesen(store, rDO.fallId);
+        if (!fall) return antwort({ fehler: "Prüffall nicht gefunden." }, 404);
+        await protokoll("zugang", kDO, "erfolg", `Pilot-Dublette geöffnet · ${fall.fallId}`, wer);
+        return antwort({ fall });
+      } catch {
+        await protokoll("zugang", kDO, "fehler", "Pilot-Dubletten öffnen: nicht lesbar", wer);
+        return antwort({ fehler: "Der Prüffall lässt sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
+      }
+    }
+
+    if (pfad === "pilot-dubletten-entscheiden" && req.method === "POST") {
+      const kDE = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kDE, "abgewiesen", `Pilot-Dubletten entscheiden · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Pilot-Dublettenfälle entscheidet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      if (qaBetreiberRaum(s)) {
+        await protokoll("zugang", kDE, "abgewiesen", "QA-Raum-Bindung: Pilot-Dubletten entscheiden verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const bDE = await bremse("schreiben", kDE);
+      if (!bDE.frei) return zuVielAntwort(bDE.wartet);
+      const rDE = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const erlaubtDE = ["fallId", "entscheidung", "grund", "pilotTage", "pilotNummer", "zweifaktor"];
+      const grundDE = typeof rDE.grund === "string" ? rDE.grund.trim() : "";
+      const hatPilotTage = rDE.pilotTage !== undefined && rDE.pilotTage !== null;
+      const hatPilotNummer = rDE.pilotNummer !== undefined && rDE.pilotNummer !== null;
+      if (Object.keys(rDE).some((x) => !erlaubtDE.includes(x))
+        || !fallIdGueltig(rDE.fallId)
+        || (rDE.entscheidung !== "genehmigen" && rDE.entscheidung !== "ablehnen")
+        || grundDE.length < 5 || grundDE.length > 200 || grundDE.includes("@") || hatSteuerzeichen(grundDE)
+        || (hatPilotTage && (!Number.isInteger(rDE.pilotTage) || rDE.pilotTage < 1 || rDE.pilotTage > 365))
+        || (hatPilotNummer && (!Number.isInteger(rDE.pilotNummer) || rDE.pilotNummer < 1 || rDE.pilotNummer > 10))) {
+        return antwort({ fehler: "Angaben: gültige fallId, entscheidung (genehmigen|ablehnen), grund (5–200 Zeichen ohne @/Steuerzeichen), "
+          + "optional pilotTage (1–365), pilotNummer (1–10) und ein frischer Code (zweifaktor)." }, 400);
+      }
+      const faktorDE = await betreiberFaktorFrisch({ store, k: kDE, sitzung: s0, code: rDE.zweifaktor });
+      if (faktorDE.antwort) return faktorDE.antwort;
+      if (faktorDE.aktiv !== true) {
+        await protokoll("zugang", kDE, "abgewiesen", "Pilot-Dubletten entscheiden: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Entscheidung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre(`${DUBLETTEN_FALL_PRAEFIX}${rDE.fallId}`, async () => {
+        try {
+          const fall = await fallLesen(store, rDE.fallId);
+          if (!fall) return antwort({ fehler: "Prüffall nicht gefunden." }, 404);
+          if (fall.status !== "offen") return antwort({ fehler: "Dieser Prüffall wurde bereits entschieden." }, 409);
+          const vonDE = betreiberKuerzel(s0);
+          let pilotStartDE = null;
+          if (rDE.entscheidung === "genehmigen") {
+            pilotStartDE = await pilotStartVerknuepfen(store, {
+              raum: fall.raum,
+              mandantId: fall.mandantId,
+              seit: betriebstag(),
+              von: vonDE,
+              grund: grundDE,
+              dubletteGeklaert: true,
+              einrichtungAbgeschlossen: true,
+              ...(hatPilotTage ? { pilotTage: rDE.pilotTage } : {}),
+              ...(hatPilotNummer ? { pilotNummer: rDE.pilotNummer } : {}),
+              durch: "Pilot-Dublettenpruefung",
+            });
+            if (!pilotStartDE || pilotStartDE.ok !== true) {
+              const gDE = pilotStartDE && pilotStartDE.grund ? String(pilotStartDE.grund) : "fehler";
+              const stDE = gDE === "bestand-nicht-lesbar" || gDE === "pilotnummern-nicht-pruefbar" ? 503
+                : gDE === "mandant-fehlt" ? 404
+                  : gDE === "pilot-tage-ungueltig" || gDE === "pilotnummer-ungueltig" || gDE === "angaben" ? 400 : 409;
+              await protokoll("zugang", kDE, "abgewiesen", `Pilot-Dublette genehmigen: ${gDE} · ${fall.fallId}`, wer);
+              return antwort({ fehler: `Pilotstart konnte nicht verknüpft werden (${gDE}).`, code: gDE }, stDE);
+            }
+          }
+          const ergDE = await fallEntscheidungSpeichern(store, {
+            fallId: fall.fallId,
+            entscheidung: rDE.entscheidung,
+            grund: grundDE,
+            von: vonDE,
+            pilotTage: rDE.entscheidung === "genehmigen" ? (pilotStartDE?.pilotTage ?? PILOT_FREITAGE) : null,
+            pilotNummer: rDE.entscheidung === "genehmigen" ? (pilotStartDE?.pilotNummer ?? null) : null,
+          });
+          if (!ergDE.ok) return antwort({ fehler: ergDE.fehler }, ergDE.status);
+          await protokoll("zugang", kDE, "erfolg", `Pilot-Dublette ${rDE.entscheidung === "genehmigen" ? "genehmigt" : "abgelehnt"} · ${fall.fallId}`, wer);
+          return antwort({
+            ok: true,
+            fall: ergDE.fall,
+            ...(rDE.entscheidung === "genehmigen" ? { pilotStart: pilotStartDE } : { raumGeloescht: false }),
+          });
+        } catch {
+          await protokoll("zugang", kDE, "fehler", "Pilot-Dubletten entscheiden: Ablage nicht lesbar oder schreibbar", wer);
+          return antwort({ fehler: "Die Entscheidung ließ sich gerade nicht speichern. Bitte erneut versuchen." }, 503);
+        }
+      });
     }
 
     /* ------ Identitätsklärung der Leitungspersonen (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A) ------

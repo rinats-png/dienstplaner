@@ -3750,6 +3750,19 @@ export async function personenTrennen(rumpf) {
     { gueltig: (d) => d.ok === true, vorgabe: "Die Trennung ließ sich nicht speichern.",
       offen: "Ob die Trennung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
 }
+/* BE-25 / BE-22: Pilot-Dublettenprüfung (nur Betreiber mit 2FA, Liste ohne personenbezogene Daten). */
+export async function pilotDubletten() {
+  return lohnfreigabeAntwort(await fetch("/api/pilot-dubletten", { headers: kopf(), cache: "no-store" }));
+}
+export async function pilotDubletteOeffnen(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/pilot-dubletten-oeffnen", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf), cache: "no-store" }));
+}
+export async function pilotDubletteEntscheiden(rumpf) {
+  return betreiberSenden("/api/pilot-dubletten-entscheiden", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Die Entscheidung ließ sich nicht speichern.",
+      offen: "Ob die Entscheidung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
+}
 
 /* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg — { mandantId, zu, zustimmung, ab,
    zweifaktor }; der Server prüft alles (Zustimmung, Folgemonat, Code). Fehler mit status und code wie bei der Lohnfreigabe. */

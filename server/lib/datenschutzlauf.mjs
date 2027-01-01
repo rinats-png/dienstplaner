@@ -83,6 +83,7 @@ import { registerLesen } from "./regelregister-ablage.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { testansprueche } from "./provisionierung.mjs";
+import { dublettenAufraeumen } from "./dublettenpruefung.mjs";
 import { personAnonymisiertBereinigen } from "./versand.mjs";
 import { standEntfernen } from "./aenderungsstand.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
@@ -486,6 +487,13 @@ async function lauf(store, {
     zurueckhalten: loeschen && !darf("testanspruch"), abbruch })) {
     vermerk.abgebrochen = true;
     return vermerk;
+  }
+
+  /* 3c-ii. BE-25: Abgelaufene Dubletten-Fingerabdrücke und Prüffälle nach 12 Monaten (nur bei loeschen === true). */
+  if (loeschen && !abbruch()) {
+    await dublettenAufraeumen(store, jetzt).catch((e) => {
+      vermerk.fehler.push({ raum: null, grund: `dubletten: ${String((e && e.message) || e).slice(0, 160)}` });
+    });
   }
 
   /* 3d. W23-08 (B-08 / Beschluss Nr. 83): 14-Tage-Prüfung individuell erzeugter Demoräume.
