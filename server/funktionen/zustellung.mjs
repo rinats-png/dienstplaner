@@ -15,6 +15,13 @@ import { demoSitzung, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifakto
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { pushBetriebBeobachten, TEXT_ANMELDUNG_GESPERRT } from "../lib/push-betrieb.mjs";
+import { vertragsdatenAn } from "../lib/schalter.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
+import {
+  VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV,
+  VERTRAGS_LOESCHLAUF_AKTIV,
+  vertragsBenachrichtigungenLesen,
+} from "../lib/vertrags-benachrichtigung.mjs";
 
 /* ==========================================================================
    ZUSTELLUNG
@@ -310,6 +317,35 @@ export default async (req) => {
       const m = bestand ? eigenerMandant(bestand, s) : null;
       if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       return antwort({ stand: await zustellStatusEigene(store(), s.bestand, m, s.person) });
+    }
+
+    /* ------ BE-18/19: Lesestatus der geplanten Vertragsbenachrichtigungen ------
+       Rein lesend (kein Versand, kein Löschlauf). Nur mit CENTRIC_VERTRAGSDATEN
+       und nur für einen Betreiber mit zweitem Faktor (ohne Demo). */
+    if (pfad === "vertragsbenachrichtigungen") {
+      if (!vertragsdatenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+      if (s.rolle !== "betreiber" || s.demo === true || s.zweifaktor !== true) {
+        return antwort({ fehler: "Nur der Betreiber mit zweitem Faktor sieht diesen Status." }, 403);
+      }
+      const raumVB = url.searchParams.get("raum");
+      const mandantVB = url.searchParams.get("mandantId");
+      const qaRaumVB = qaBetreiberRaum(s);
+      if (!raumVB || !mandantVB || !/^[A-Za-z0-9._-]{1,120}$/.test(raumVB) || !/^[A-Za-z0-9._-]{1,120}$/.test(mandantVB)) {
+        return antwort({ fehler: "Angaben: raum und mandantId (Kennungen)." }, 400);
+      }
+      if (qaRaumVB && raumVB !== qaRaumVB) {
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const standVB = await vertragsBenachrichtigungenLesen(store(), raumVB, mandantVB);
+      return antwort({
+        versandAktiv: VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV,
+        loeschlaufAktiv: VERTRAGS_LOESCHLAUF_AKTIV,
+        raum: raumVB,
+        mandantId: mandantVB,
+        eintraege: standVB.eintraege,
+        unzustellbar: standVB.betreiberMeldungen,
+      });
     }
 
     return antwort({ fehler: "Unbekannter Pfad." }, 404);

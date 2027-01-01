@@ -36,3 +36,31 @@ export function vertragsendeFristen(vertragsendeAm, heute) {
   const termine = VERTRAGSENDE_TERMINE.map((t) => ({ ...t, datum: new Date(ende + t.tag * 86400000).toISOString().slice(0, 10), erreicht: tageSeitEnde >= t.tag }));
   return { tageSeitEnde, lage, termine, hinweis: FRISTEN_HINWEIS };
 }
+
+/**
+ * BE18/19/21: Anzeige für den aktuellen Kündigungsvorgang (übernommen aus Codex W3 62ee1de1f).
+ * Die Fassung von Nr. 70 bleibt als historischer Vergleich erhalten. Keine Zugriffs- oder
+ * Versandentscheidung. Nur bereits bestätigte Verlängerungstage eines einzelnen Vorgangs
+ * übergeben, niemals die beantragte Dauer.
+ * @param {{vertragsendeAm: string, kuendigungAm?: string|null}} vertrag
+ * @param {number} [genehmigteTage]
+ */
+export function mitnahmeTermine(vertrag, genehmigteTage = 0) {
+  const ende = zeit(vertrag?.vertragsendeAm);
+  if (ende === null || !Number.isInteger(genehmigteTage) || genehmigteTage < 0 || genehmigteTage > 14) return null;
+  const tag = (n) => new Date(ende + n * 86400000).toISOString().slice(0, 10);
+  if (zeit(tag(60)) === null) return null;
+  const eingang = vertrag.kuendigungAm ? zeit(vertrag.kuendigungAm) : null;
+  if (vertrag.kuendigungAm && (eingang === null || eingang > ende)) return null;
+  const bis = EXPORT_BIS_TAG + genehmigteTage;
+  return {
+    eingang: eingang === null ? null : vertrag.kuendigungAm,
+    ende: tag(0),
+    erinnerung14: tag(bis - 14),
+    erinnerung3: tag(bis - 3),
+    exportEnde: tag(bis),
+    vorwarnung: tag(60 - 7),
+    loeschziel: tag(60),
+    // Eine erfolgte Löschung lässt sich aus keiner Frist ableiten.
+  };
+}

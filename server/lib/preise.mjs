@@ -2010,6 +2010,35 @@ export function pilotVertragsbeginn(versionId, pilotBeginn) {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * Leitet den kostenlosen 60-Tage-Pilotzeitraum und den Folgerabatt-Anspruch ausschließlich aus dem
+ * einmalig gesetzten `preisgestaltung.pilot.seit` ab (ID 63, BE-22..25, BE-29).
+ * Keine Zahlungsdatenpflicht, keine automatische Umwandlung, keine doppelte Rabattierung.
+ * @param {string} versionId @param {any} m Betrieb @param {string} monat JJJJ-MM
+ */
+export function pilotFolgerabattAusPilot(versionId, m, monat) {
+  const v = preisversion(versionId);
+  const pg = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object"
+    ? m.preisgestaltung : {};
+  const pilot = pg.pilot && typeof pg.pilot === "object" ? pg.pilot : null;
+  const pilotSeit = pilot && datumGueltig(pilot.seit) ? pilot.seit : null;
+  if (!pilotSeit) return null;
+  const vertragsbeginn = pilotVertragsbeginn(versionId, pilotSeit);
+  if (!vertragsbeginn) return null;
+  const pr = pg.pilotrabatt && typeof pg.pilotrabatt === "object" ? pg.pilotrabatt : null;
+  const pilotNummer = pr && pilotrabattZulaessig(pr.nummer, v) ? pr.nummer : null;
+  const rabatte = rabattEingaben(versionId, m, monat);
+  return {
+    pilotSeit,
+    vertragsbeginn,
+    pilotNummer,
+    zahlungsdatenPflicht: false,
+    automatischeUmwandlung: false,
+    doppelteRabattierung: false,
+    rabatte,
+  };
+}
+
 /* --------------------------------------------------------------------------
    TARIFZUORDNUNG DER FUNKTIONEN (Beschluss 11.12.2026 Nr. 55): Mindesttarif je Funktion, versioniert. `tarifHatFunktion`
    ist die serverseitig nutzbare Prüfung; ob ein Schreibweg sie anwendet, entscheidet der jeweilige Weg (heute sperrt

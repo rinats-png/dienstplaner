@@ -73,7 +73,7 @@ import { randomBytes } from "node:crypto";
 import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
+import { bestandSchreiben, bestandLesen, bestandLesenStreng, bestandKernLesenStreng, raumBelegt, voruebergehend } from "./bestand.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
 import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
@@ -88,6 +88,9 @@ import { ersteinrichtungscodeAnlegen } from "./zugangscode-ersteinrichtung.mjs";
 import { erstleitungRegimeVermerken } from "./erstleitung.mjs";
 import { istDemoStand } from "./einwilligung.mjs";
 import { BRANCHEN } from "./branchen.mjs";
+import { pilotAktiv, pilotNachServerregel } from "./paketstand.mjs";
+import { AKTUELLE_PREISVERSION, datumGueltig, pilotVertragsbeginn, pilotrabattZulaessig, preisversion } from "./preise.mjs";
+import { pilotNummernDoppeltGlobal } from "./intelligence-buchung.mjs";
 
 const TAG_MS = 86400000;
 
@@ -552,6 +555,119 @@ async function anspruchReservieren(store, konto, jetzt) {
 }
 
 /**
+ * Verknüpft eine erfolgreiche Unternehmensregistrierung einschließlich Einrichtung genau einmal nach
+ * Dublettenklärung mit `preisgestaltung.pilot.seit` (ID 63, BE-22..25, BE-29).
+ *
+ * - Startet bestehende oder bereits abgeschlossene Piloten NIEMALS neu (idempotent).
+ * - Prüft eine optionale Pilotnummer (1–10) fail-closed und raumübergreifend gegen Dubletten.
+ * - Keine Zahlungsdatenpflicht, keine automatische Umwandlung, keine doppelte Rabattierung.
+ *
+ * @param {any} store
+ * @param {{
+ *   raum: string, mandantId: string, seit: string, von: string, grund: string,
+ *   dubletteGeklaert: boolean, einrichtungAbgeschlossen: boolean,
+ *   pilotNummer?: number|null, versionId?: string, durch?: string
+ * }} opt
+ */
+export async function pilotStartVerknuepfen(store, opt) {
+  const {
+    raum, mandantId, seit, von, grund,
+    dubletteGeklaert, einrichtungAbgeschlossen,
+    pilotNummer = null, versionId = AKTUELLE_PREISVERSION, durch = "Pilotstart",
+  } = opt && typeof opt === "object" ? opt : {};
+  const textOk = (w, max) => typeof w === "string" && w.trim().length >= 1 && w.trim().length <= max
+    && ![...w].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+  if (typeof raum !== "string" || !raum.trim() || typeof mandantId !== "string" || !mandantId.trim()) {
+    return { ok: false, grund: "betrieb" };
+  }
+  if (raum.startsWith("demo-")) return { ok: false, grund: "demo-kein-pilot" };
+  if (dubletteGeklaert !== true) return { ok: false, grund: "dublette-ungeklaert" };
+  if (einrichtungAbgeschlossen !== true) return { ok: false, grund: "einrichtung-offen" };
+  if (!datumGueltig(seit)) return { ok: false, grund: "datum" };
+  if (!textOk(von, 120) || !textOk(grund, 200)) return { ok: false, grund: "angaben" };
+  let vObj;
+  try { vObj = preisversion(versionId); } catch { return { ok: false, grund: "preisversion" }; }
+  const mitNummer = pilotNummer !== null && pilotNummer !== undefined;
+  if (mitNummer && !pilotrabattZulaessig(pilotNummer, vObj)) {
+    return { ok: false, grund: "pilotnummer-ungueltig" };
+  }
+
+  const ausfuehren = () => unterRaumsperre(raum, async () => {
+    const gelesen = await bestandLesenStreng(store, raum);
+    if (!gelesen || !gelesen.bestand || !Array.isArray(gelesen.bestand.mandanten)) {
+      return { ok: false, grund: "bestand-nicht-lesbar" };
+    }
+    const idx = gelesen.bestand.mandanten.findIndex((x) => x && String(x.id) === String(mandantId));
+    if (idx < 0) return { ok: false, grund: "mandant-fehlt" };
+    const m = gelesen.bestand.mandanten[idx];
+    if (m.demo === true) return { ok: false, grund: "demo-kein-pilot" };
+    const pgAlt = m.preisgestaltung && typeof m.preisgestaltung === "object" && !Array.isArray(m.preisgestaltung)
+      ? m.preisgestaltung : {};
+    const histAlt = Array.isArray(pgAlt.pilotHistorie)
+      ? pgAlt.pilotHistorie.filter((h) => h && typeof h === "object" && datumGueltig(h.seit))
+      : [];
+    if (pilotAktiv(m) || histAlt.length > 0) {
+      const bestehendSeit = pilotAktiv(m) ? pgAlt.pilot.seit : [...histAlt].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1).seit;
+      return {
+        ok: true,
+        bereitsGestartet: true,
+        seit: bestehendSeit,
+        vertragsbeginn: pilotVertragsbeginn(versionId, bestehendSeit),
+        pilotNummer: pgAlt.pilotrabatt && Number.isInteger(pgAlt.pilotrabatt.nummer) ? pgAlt.pilotrabatt.nummer : null,
+        zahlungsdatenPflicht: false,
+        automatischeUmwandlung: false,
+        doppelteRabattierung: false,
+      };
+    }
+    if (mitNummer) {
+      const raeume = [{ raum, mandanten: gelesen.bestand.mandanten }];
+      try {
+        const eintraege = await store.list({ prefix: "kern:" });
+        for (const b of eintraege.blobs) {
+          const raumP = b.key.slice("kern:".length);
+          if (raumP === raum) continue;
+          const gP = await bestandKernLesenStreng(store, raumP);
+          if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) {
+            return { ok: false, grund: "pilotnummern-nicht-pruefbar" };
+          }
+          raeume.push({ raum: raumP, mandanten: gP.bestand.mandanten });
+        }
+      } catch {
+        return { ok: false, grund: "pilotnummern-nicht-pruefbar" };
+      }
+      if (pilotNummernDoppeltGlobal(raeume) !== null) {
+        return { ok: false, grund: "pilotnummer-doppelt" };
+      }
+    }
+    const vb = pilotVertragsbeginn(versionId, seit);
+    const pgMitPilot = pilotNachServerregel({
+      ...pgAlt,
+      pilot: { seit, von: von.trim(), grund: grund.trim() },
+    }, pgAlt, seit);
+    /* Bestehenden Pilotrabatt niemals überschreiben; keine Zahlungsdaten, keine automatische Umwandlung. */
+    if (mitNummer && vb && !pgMitPilot.pilotrabatt) {
+      pgMitPilot.pilotrabatt = { nummer: pilotNummer, seit: vb };
+    }
+    const neuMandanten = [...gelesen.bestand.mandanten];
+    neuMandanten[idx] = { ...m, preisgestaltung: pgMitPilot };
+    const neuBestand = { ...gelesen.bestand, mandanten: neuMandanten };
+    await bestandSchreiben(store, raum, neuBestand, { durch });
+    return {
+      ok: true,
+      bereitsGestartet: false,
+      seit,
+      vertragsbeginn: vb,
+      pilotNummer: pgMitPilot.pilotrabatt && Number.isInteger(pgMitPilot.pilotrabatt.nummer) ? pgMitPilot.pilotrabatt.nummer : null,
+      zahlungsdatenPflicht: false,
+      automatischeUmwandlung: false,
+      doppelteRabattierung: false,
+    };
+  });
+
+  return mitNummer ? unterRaumsperre("@pilotnummern", ausfuehren) : ausfuehren();
+}
+
+/**
  * Gibt dem Account seinen einen kostenlosen Testbetrieb.
  *
  * Kein HTTP, keine Bremse, keine Sitzung: Die Ebene darüber muss bremsen
@@ -568,13 +684,13 @@ async function anspruchReservieren(store, konto, jetzt) {
  * `branche` (B1, Demo-Registrierung): die gewählte Branche; nur eine bekannte Kennung gilt, sonst „sonstige“ wie bisher.
  * Das Ergebnis trägt `demo: true`, wenn die Zustimmung des Kontos den Demo-Stand betraf (einwilligung.mjs).
  *
- * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown, kiBereinigen?: (raum: string) => Promise<any>}} [o]
+ * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown, kiBereinigen?: (raum: string) => Promise<any>, pilotStart?: { von: string, grund: string, dubletteGeklaert: boolean, pilotNummer?: number|null, versionId?: string }|null}} [o]
  * @returns {Promise<{ok: boolean, grund?: string, raum?: string,
  *   mitgliedschaft?: object, person?: string, wiederaufgenommen?: boolean,
- *   rollback?: string, ersteinrichtung?: {code: string, bis: string}, demo?: boolean, branche?: string}>}
+ *   rollback?: string, ersteinrichtung?: {code: string, bis: string}, demo?: boolean, branche?: string, pilotStart?: any}>}
  */
 export async function testbetriebFuerAccountAnlegen(store, sitzungen,
-  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined, kiBereinigen = undefined } = {}) {
+  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined, kiBereinigen = undefined, pilotStart = null } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "konto" };
 
   /* Vor der Reihe: Wer offensichtlich nicht berechtigt ist, wartet nicht
@@ -598,11 +714,18 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     const profil = gepruef.profil;
     const wahl = typeof branche === "string" && BRANCHEN.some((b) => b.id === branche) ? branche : "sonstige";
     const demo = !!(konto.einwilligung && istDemoStand(konto.einwilligung.stand));
+    if (pilotStart !== null && pilotStart !== undefined) {
+      if (!pilotStart || typeof pilotStart !== "object" || Array.isArray(pilotStart)) {
+        return { ok: false, grund: "pilot-angaben" };
+      }
+      if (demo) return { ok: false, grund: "demo-kein-pilot" };
+      if (pilotStart.dubletteGeklaert !== true) return { ok: false, grund: "dublette-ungeklaert" };
+    }
 
     /* Ein begonnener Vorgang? Dann diesen zu Ende bringen, nicht einen
        zweiten anfangen. */
     if (konto.testbetriebRaum) {
-      const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt, kiBereinigen });
+      const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt, kiBereinigen, pilotStart });
       if (wieder) return wieder;
     }
 
@@ -713,11 +836,28 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
 
+    let pilotStartErgebnis = null;
+    if (pilotStart) {
+      pilotStartErgebnis = await pilotStartVerknuepfen(store, {
+        raum,
+        mandantId: erstellt.mandantId,
+        seit: betriebstag(new Date(jetzt())),
+        von: pilotStart.von,
+        grund: pilotStart.grund,
+        dubletteGeklaert: pilotStart.dubletteGeklaert,
+        einrichtungAbgeschlossen: true,
+        pilotNummer: pilotStart.pilotNummer ?? null,
+        versionId: pilotStart.versionId || AKTUELLE_PREISVERSION,
+        durch: "Selbstregistrierung",
+      });
+    }
+
     return { ok: true, raum, mitgliedschaft: nachgelesen, person: person.id,
       mandantId: erstellt.mandantId, betrieb: erstellt.betrieb,
       laeuftAb: erstellt.laeuftAb, branche: wahl,
       ...(demo ? { demo: true } : {}),
-      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
+      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}),
+      ...(pilotStartErgebnis ? { pilotStart: pilotStartErgebnis } : {}) };
   });
 }
 
@@ -725,7 +865,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
  * Bringt einen begonnenen Vorgang zu Ende — oder räumt ihn ab.
  * @returns {Promise<object|null>} ein Ergebnis, oder null für „neu beginnen"
  */
-async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now, kiBereinigen = undefined } = {}) {
+async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now, kiBereinigen = undefined, pilotStart = null } = {}) {
   const raum = konto.testbetriebRaum;
   /* Nur ein Raum, den es wirklich nicht gibt, wird abgeräumt. Ein
      vorübergehender Lesefehler hätte sonst den Vermerk gelöscht und einen
@@ -767,10 +907,26 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
     /* Alles da, nur der Verbrauch fehlt: nachziehen. */
     const verbraucht = await testbetriebVerbrauchen(store, konto.id);
     if (!verbraucht.ok) return { ok: false, grund: `verbrauch: ${grundVon(verbraucht)}` };
+    let pilotStartErgebnis = null;
+    if (pilotStart) {
+      pilotStartErgebnis = await pilotStartVerknuepfen(store, {
+        raum,
+        mandantId: String(m.mandantId),
+        seit: betriebstag(new Date(jetzt())),
+        von: pilotStart.von,
+        grund: pilotStart.grund,
+        dubletteGeklaert: pilotStart.dubletteGeklaert,
+        einrichtungAbgeschlossen: true,
+        pilotNummer: pilotStart.pilotNummer ?? null,
+        versionId: pilotStart.versionId || AKTUELLE_PREISVERSION,
+        durch: "Selbstregistrierung",
+      });
+    }
     return { ok: true, raum, mitgliedschaft: m, person: m.person, wiederaufgenommen: true,
       ...(laeuftAb ? { laeuftAb } : {}),
       ...(branche ? { branche } : {}),
-      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
+      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}),
+      ...(pilotStartErgebnis ? { pilotStart: pilotStartErgebnis } : {}) };
   }
 
   /* Etwas fehlt: Der Raum wird abgeräumt, der Anspruch bleibt offen. */
