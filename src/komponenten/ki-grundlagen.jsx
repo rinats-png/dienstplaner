@@ -37,7 +37,7 @@ export const KI_GRUNDLAGEN_TEXTE = Object.freeze({
   neinBestaetigen: "Erklärung abgeben: Nein",
   abbrechen: "Abbrechen",
   haupt: "Intelligence für diesen Betrieb",
-  hauptHinweis: "Gilt für den Planer. Funktionen mit Modellaufrufen sind derzeit nicht verfügbar; der Schalter schaltet keine davon ein.",
+  hauptHinweis: "Gilt für den Planer. Optionale Modellfunktionen arbeiten bei erfüllten Schutzbedingungen mit Klarnamen (kein Modelltraining, 7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg, Interactions-API-Speicherung aus, Missbrauchskontrolle ≤ 55 Tage nur bei Google). Gesundheitsdaten sind ausnahmslos ausgeschlossen.",
   hauptErstFrage: "Einschalten ist möglich, sobald die Frage nach der Vertretung beantwortet ist.",
   an: "an", aus: "aus",
   pause: "Pause der Intelligence-Funktionen",

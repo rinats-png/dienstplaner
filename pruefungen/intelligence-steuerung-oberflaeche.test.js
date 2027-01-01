@@ -241,8 +241,14 @@ describe("Transparenzdaten", () => {
     const pre = new Set(Object.keys(FELDER).map((k) => k.split(".")[0]));
     for (const p of pre) expect(Object.hasOwn(KATEGORIE_TEXT, p), p).toBe(true);
   });
-  it("keine Gesundheits- oder Namensbegriffe in den Kategorietexten", () => {
-    expect(JSON.stringify(KATEGORIE_TEXT)).not.toMatch(/krank|diagnose|gesundheit|schwanger|behinder|name\b|geburt/i);
+  it("keine ungeschützten Gesundheits- oder Namensbegriffe in den Kategorietexten (KN-1: nur expliziter Ausschluss)", () => {
+    const roh = JSON.stringify(KATEGORIE_TEXT);
+    expect(roh).not.toMatch(/krank|diagnose|schwanger|behinder|name\b|geburt/i);
+    expect(roh.replace(/keine Gesundheitsdaten/gi, "")).not.toMatch(/gesundheit/i);
+    expect(KATEGORIE_TEXT.person).toContain("Klarnamen");
+    expect(KATEGORIE_TEXT.person).toContain("keine Gesundheitsdaten");
+    expect(KATEGORIE_TEXT.kandidat).toContain("Klarnamen");
+    expect(KATEGORIE_TEXT.kandidat).toContain("keine Gesundheitsdaten");
   });
 });
 

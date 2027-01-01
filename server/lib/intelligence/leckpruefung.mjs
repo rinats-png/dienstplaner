@@ -158,6 +158,8 @@ function notfallNamenTexte(w, aus, tiefe = 0) {
  */
 export function sperrlisteBilden(betrieb, { raum }) {
   const namen = new Set();          // normalisiert, ein Eintrag je Namensteil und je Vollname
+  const eigenePersonenNamen = new Set(); // ausschließlich eigene Betriebspersonen (NAMENSFELDER + Vollname)
+  const notfallKandidaten = new Set();
   const bezeichnungen = new Set();  // Einheiten, Standorte, Objekte
   const raumTexte = new Set();      // Raum, Betrieb
   const kontakte = new Set();       // normalisiert-kompakt (E-Mail, Anschrift)
@@ -166,25 +168,30 @@ export function sperrlisteBilden(betrieb, { raum }) {
   const daten = new Set();          // Geburtsdaten (JJJJ-MM-TT)
   const personIds = new Set();
   const sonstIds = new Set();
+  const gesundheitsDienste = new Set(); // Dienstart-IDs/-Kürzel, die Krankheit/Schutz verraten
   /* Ein Eintrag, der nach der Normalisierung leer ist (nur Zeichen ohne
      Buchstabe/Ziffer), kann nichts schützen: Verdacht statt Lücke (Review F2). */
   let luecke = false;
   const leerVerdacht = (s, n) => { if (!n && String(s).trim()) luecke = true; };
   /* Beide Schreibweisen der Umlaute (Review F3): „Schäfer“ sperrt
      „schaefer“ und „schafer“. */
-  const nameDazu = (s) => {
+  const nameDazu = (s, istEigenPerson = false) => {
     const varianten = [normalisieren(s), normalisieren(s, { umlautKurz: true })];
     leerVerdacht(s, varianten[0]);
     for (const n of varianten) {
       if (!n) continue;
       namen.add(n);
-      for (const t of n.split(" ")) if (t) namen.add(t);
+      if (istEigenPerson) eigenePersonenNamen.add(n);
+      for (const t of n.split(" ")) if (t) {
+        namen.add(t);
+        if (istEigenPerson) eigenePersonenNamen.add(t);
+      }
     }
   };
   for (const p of liste(betrieb && betrieb.personen)) {
     if (!p || typeof p !== "object") continue;
-    for (const f of NAMENSFELDER) if (typeof p[f] === "string") nameDazu(p[f]);
-    if (typeof p.vorname === "string" && typeof p.nachname === "string") nameDazu(`${p.vorname} ${p.nachname}`);
+    for (const f of NAMENSFELDER) if (typeof p[f] === "string") nameDazu(p[f], true);
+    if (typeof p.vorname === "string" && typeof p.nachname === "string") nameDazu(`${p.vorname} ${p.nachname}`, true);
     for (const f of KONTAKTFELDER) {
       if (typeof p[f] !== "string" || !p[f]) continue;
       if (p[f].includes("@")) {
@@ -208,7 +215,10 @@ export function sperrlisteBilden(betrieb, { raum }) {
         for (const x of nt) {
           for (const n of [normalisieren(x), normalisieren(x, { umlautKurz: true })]) {
             for (const w of n.split(" ")) {
-              if (w.length >= 3 && !/\d/.test(w) && !GATTUNG.has(w) && !NOTFALL_STOPPWORT.has(w)) namen.add(w);
+              if (w.length >= 3 && !/\d/.test(w) && !GATTUNG.has(w) && !NOTFALL_STOPPWORT.has(w)) {
+                namen.add(w);
+                notfallKandidaten.add(w);
+              }
             }
           }
         }
@@ -220,6 +230,26 @@ export function sperrlisteBilden(betrieb, { raum }) {
     }
     for (const f of DATUMSFELDER) if (typeof p[f] === "string" && /^\d{4}-\d{2}-\d{2}/.test(p[f])) daten.add(p[f].slice(0, 10));
     if (p.id !== undefined && p.id !== null && String(p.id)) personIds.add(normalisieren(p.id));
+  }
+  const dritteNamen = new Set();
+  for (const w of notfallKandidaten) {
+    if (!eigenePersonenNamen.has(w)) dritteNamen.add(w);
+  }
+  for (const d of liste(betrieb && betrieb.dienstarten)) {
+    if (!d || typeof d !== "object") continue;
+    const dName = typeof d.name === "string" ? d.name : "";
+    const trifft = (d.id !== undefined && d.id !== null && istKrankheitsDienstartKuerzel(d.id, null, dName))
+      || (typeof d.kurz === "string" && istKrankheitsDienstartKuerzel(d.kurz, null, dName));
+    if (trifft) {
+      if (d.id !== undefined && d.id !== null) {
+        const nid = normalisieren(d.id);
+        if (nid) gesundheitsDienste.add(nid);
+      }
+      if (typeof d.kurz === "string") {
+        const nkurz = normalisieren(d.kurz);
+        if (nkurz) gesundheitsDienste.add(nkurz);
+      }
+    }
   }
   /* Bezeichnungen: der ganze Name und jedes markante Wort daraus („Lindenhof"
      aus „Wohnbereich Lindenhof"); Gattungswörter wie „Haus" oder „Station"
@@ -248,7 +278,9 @@ export function sperrlisteBilden(betrieb, { raum }) {
   for (const x of t) if (normalisieren(x).length >= 4) kontakte.add(kompakt(normalisieren(x)));
   const mitKompakt = (menge) => Object.freeze([...menge].filter(Boolean).map((e) => Object.freeze([e, kompakt(e)])));
   return Object.freeze({ [MARKE]: true, luecke, namen, bezeichnungen, raumTexte, kontakte, telefone, nummern, daten, personIds, sonstIds,
-    namenK: mitKompakt(namen), bezeichnungenK: mitKompakt(bezeichnungen), raumTexteK: mitKompakt(raumTexte) });
+    gesundheitsDienste,
+    namenK: mitKompakt(namen), bezeichnungenK: mitKompakt(bezeichnungen), raumTexteK: mitKompakt(raumTexte),
+    dritteNamenK: mitKompakt(dritteNamen) });
 }
 
 /* ------------------------------------------------------------------------
@@ -277,6 +309,56 @@ for (const w of ["reha", "kur", "chemo", "hiv", "aids", "dement"]) GESUNDHEIT_WO
    Person (Qualifikation „Gesundheits- und Krankenpfleger“). Sie werden vor
    dem Stammvergleich aus dem kompakten Text genommen — nur sie. */
 const BERUF_AUSNAHME = /(?:kinder)?krankenpfleg(?:er|erin|erinnen|ehelfer|ehelferin|ehilfe|e)?/g;
+
+/** Dienstart-Kürzel, die im Klarnamen-Modus Krankheit, Arbeitsunfähigkeit oder
+    Schutzmerkmale verraten (KN-1). Werden weder übermittelt noch durchgelassen. */
+export const KRANKHEITS_DIENSTART_KUERZEL = Object.freeze(new Set([
+  "K", "KK", "KG", "KR", "KRK", "KZH", "KKIND", "KINDK", "KGG",
+  "AU", "AUB", "BV", "MS", "MU", "MUSCHG", "MUTT",
+  "REHA", "KUR", "BEM", "ATT", "WIED", "WIEDER",
+  "KRANK", "KRANKHEIT", "KRANKMELDUNG", "SCHWANGER", "SCHWANGERSCHAFT",
+  "MUTTERSCHUTZ", "BESCHAEFTIGUNGSVERBOT", "ARBEITSUNFAEHIG", "ARBEITSUNFAEHIGKEIT",
+  "UNFALL", "BG", "SB", "GDB", "SGBIX",
+]));
+const DIENST_GESUNDHEIT_KONTEXT = /(?<![\p{L}])(?:dienst|schicht|dienstart|k[üu]rzel)\s*[:=-]?\s*(?:k|kk|kg|kr|krk|kzh|kkind|kindk|kgg|au|aub|bv|ms|mu|muschg|reha|kur|bem|att|wied)\b/iu;
+const DIENST_FELDER_WERT = new Set(["schicht.dienst", "zyklus.tag"]);
+const DIENST_FELDER_REF = new Set(["dienstart.beginn", "dienstart.ende", "dienstart.dauer", "besetzung.ist", "besetzung.soll",
+  "aenderung.art", "kandidat.zulaessig", "kandidat.spielraum", "kandidat.hinderung", "ruhezeit.ist"]);
+
+function textHatGesundheit(s) {
+  const n = normalisieren(s);
+  const k = kompakt(n);
+  const woerter = n ? n.split(" ") : [];
+  const kGesundheit = k.replace(BERUF_AUSNAHME, " ");
+  return woerter.some((w) => GESUNDHEIT_WORT.has(w))
+    || GESUNDHEIT_STAMM.some((st) => kGesundheit.includes(st))
+    || /\bsgb\s+ix\b/.test(n);
+}
+
+/**
+ * Prüft fail closed, ob eine Dienstart-Kennung, ein Kürzel oder eine
+ * Dienstart-Bezeichnung Krankheit, Arbeitsunfähigkeit oder Schutzmerkmale verrät.
+ * @param {unknown} wert
+ * @param {Set<string> | null} [gesundheitsDienste]
+ * @param {string} [dienstartName]
+ */
+export function istKrankheitsDienstartKuerzel(wert, gesundheitsDienste = null, dienstartName = "") {
+  const roh = String(wert ?? "").replace(/\p{Cf}+/gu, "").trim();
+  if (roh) {
+    const norm = normalisieren(roh);
+    if (KRANKHEITS_DIENSTART_KUERZEL.has(roh.toUpperCase()) || (norm && KRANKHEITS_DIENSTART_KUERZEL.has(norm.toUpperCase()))) {
+      return true;
+    }
+    if (gesundheitsDienste instanceof Set && norm && gesundheitsDienste.has(norm)) {
+      return true;
+    }
+    if (roh.length >= 4 && textHatGesundheit(roh)) return true;
+  }
+  if (typeof dienstartName === "string" && dienstartName.trim() && textHatGesundheit(dienstartName)) {
+    return true;
+  }
+  return false;
+}
 
 /* E-Mail (Review F9): vorher /[^\s@]+@[^\s@]+\.[a-z]{2,}/ — quadratische
    Laufzeit bei langen Läufen ohne Leerzeichen vor und nach „@“. Jetzt wird
@@ -428,10 +510,10 @@ function textBefunde(s, sp, befunde, pfad, opt = {}) {
   /* Dritte mit Anrede und Namen (Review F7) — Großschreibung zählt, weiche Trennzeichen vorher entfernt. */
   if (DRITTE.test(roh)) add("DRITTE");
 
-  /* Gesundheit und Schutzmerkmale. */
+  /* Gesundheit und Schutzmerkmale (inkl. Krankheits-Dienstartkürzel-Kontext im Klarnamen-Modus). */
   const kGesundheit = k.replace(BERUF_AUSNAHME, " ");
   if (woerter.some((w) => GESUNDHEIT_WORT.has(w)) || GESUNDHEIT_STAMM.some((st) => kGesundheit.includes(st))
-    || /\bsgb\s+ix\b/.test(n)) add("GESUNDHEIT");
+    || /\bsgb\s+ix\b/.test(n) || (opt.klarnamen === true && DIENST_GESUNDHEIT_KONTEXT.test(roh))) add("GESUNDHEIT");
 
   if (VOKABULAR.has(s)) return;
   /* Sperrliste. */
@@ -452,8 +534,15 @@ function textBefunde(s, sp, befunde, pfad, opt = {}) {
       }
     }
   };
-  treffer(sp.namenK, "KLARNAME");
-  treffer(sp.bezeichnungenK, "BEZEICHNUNG");
+  if (opt.klarnamen === true) {
+    /* KN-1: Eigene Betriebspersonen/-bezeichnungen sind im Klarnamen-Modus zulässig;
+       Dritte (inkl. Notfallkontakte), Raum, Kontakt, IBAN, Geburtsdatum, Personalnummer,
+       Zugang, Geo, Gesundheit und rohe Kennungen bleiben ausnahmslos gesperrt. */
+    if (sp.dritteNamenK && sp.dritteNamenK.length > 0) treffer(sp.dritteNamenK, "DRITTE");
+  } else {
+    treffer(sp.namenK, "KLARNAME");
+    treffer(sp.bezeichnungenK, "BEZEICHNUNG");
+  }
   treffer(sp.raumTexteK, "RAUM");
   for (const c of sp.kontakte) if (c.length >= 4 && k.includes(c)) { add("KONTAKT"); break; }
   const zf = ziffern(s);
@@ -531,11 +620,18 @@ function istFremdtextKapselBlock(w, pfad) {
  * Modell gehen soll. Fail closed.
  * @param {unknown} wert
  * @param {any} sperrliste aus sperrlisteBilden()
+ * @param {{ modus?: "alias" | "klarnamen" }} [opt]
  * @returns {{ ok: boolean, befunde: { kategorie: string, pfad: string }[] }}
  */
-export function leckPruefen(wert, sperrliste) {
+export function leckPruefen(wert, sperrliste, opt = undefined) {
   const befunde = [];
   try {
+    if (opt !== undefined && opt !== null && (typeof opt !== "object" || Array.isArray(opt)
+      || (opt.modus !== undefined && opt.modus !== "alias" && opt.modus !== "klarnamen"))) {
+      befunde.push({ kategorie: "STRUKTUR", pfad: "$" });
+      return { ok: false, befunde };
+    }
+    const klarnamen = !!(opt && opt.modus === "klarnamen");
     if (!sperrliste || sperrliste[MARKE] !== true) {
       befunde.push({ kategorie: "SPERRLISTE_FEHLT", pfad: "$" });
       return { ok: false, befunde };
@@ -553,13 +649,13 @@ export function leckPruefen(wert, sperrliste) {
       if (typeof w === "string") {
         if (f5SpracheHeader && pfad === "$.fremdtext[1].text") {
           const eigene = [];
-          textBefunde(w, sperrliste, eigene, "", { istF5SpracheHeader: true });
+          textBefunde(w, sperrliste, eigene, "", { istF5SpracheHeader: true, klarnamen });
           for (const b of eigene) befunde.push({ kategorie: b.kategorie, pfad });
           return;
         }
         if (!gemerkt.has(w)) {
           const eigene = [];
-          textBefunde(w, sperrliste, eigene, "");
+          textBefunde(w, sperrliste, eigene, "", { klarnamen });
           gemerkt.set(w, eigene.map((b) => b.kategorie));
         }
         for (const kategorie of gemerkt.get(w)) befunde.push({ kategorie, pfad });
@@ -578,6 +674,23 @@ export function leckPruefen(wert, sperrliste) {
       if (Array.isArray(w)) { w.forEach((x, i) => lauf(x, `${pfad}[${i}]`, tiefe + 1)); return; }
       const proto = Object.getPrototypeOf(w);
       if (proto !== Object.prototype && proto !== null) { befunde.push({ kategorie: "STRUKTUR", pfad }); return; }
+      if (klarnamen) {
+        const gDienste = sperrliste.gesundheitsDienste instanceof Set ? sperrliste.gesundheitsDienste : null;
+        if (typeof w.feld === "string") {
+          if (DIENST_FELDER_WERT.has(w.feld) && typeof w.wert === "string"
+            && istKrankheitsDienstartKuerzel(w.wert, gDienste)) {
+            befunde.push({ kategorie: "GESUNDHEIT", pfad: `${pfad}.wert` });
+          }
+          if (DIENST_FELDER_REF.has(w.feld) && typeof w.ref === "string"
+            && istKrankheitsDienstartKuerzel(w.ref, gDienste)) {
+            befunde.push({ kategorie: "GESUNDHEIT", pfad: `${pfad}.ref` });
+          }
+        }
+        if (pfad === "$.bezug" && typeof w.ref === "string"
+          && istKrankheitsDienstartKuerzel(w.ref, gDienste)) {
+          befunde.push({ kategorie: "GESUNDHEIT", pfad: `${pfad}.ref` });
+        }
+      }
       const kapselBlock = istFremdtextKapselBlock(w, pfad);
       for (const k of Object.keys(w)) {
         if (VERBOTENE_SCHLUESSEL.has(k.toLowerCase())) befunde.push({ kategorie: "FELD_VERBOTEN", pfad: `${pfad}.${k}` });
@@ -593,8 +706,8 @@ export function leckPruefen(wert, sperrliste) {
 }
 
 /** Prüft einen einzelnen Text (Fremdtext vor der Kapselung). */
-export function textPruefen(text, sperrliste) {
-  return leckPruefen({ text: String(text) }, sperrliste);
+export function textPruefen(text, sperrliste, opt = undefined) {
+  return leckPruefen({ text: String(text) }, sperrliste, opt);
 }
 
 const ALIAS_PLATZHALTER_MUSTER = /(?<![\p{L}\p{N}_])\{\{(person|einheit|objekt|dienst):([A-Za-z0-9_.:-]+)\}\}(?![\p{L}\p{N}_])/gu;

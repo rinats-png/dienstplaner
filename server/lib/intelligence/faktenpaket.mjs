@@ -37,10 +37,10 @@ import { planDienst } from "../fachpruefung.mjs";
 import { BEFUND_KATALOG } from "../bestaetigungen.mjs";
 import { FELDER, deepFreeze } from "./felder.mjs";
 import { funktionEintrag, rolleDarf, feldErlaubt, POSITIVLISTE_VERSION, FREISCHALTUNG_GESPERRT, FREMDTEXT_NUR_MASKIERT } from "./positivliste.mjs";
-import { SCHEMA_VERSION, pruefeEingabe, pruefeFaktenpaket, wertPasstZurArt, istDatum, KENNUNG_MUSTER_TEXT,
+import { SCHEMA_VERSION, pruefeEingabe, pruefeFaktenpaket, pruefeFaktenpaketKlarnamen, wertPasstZurArt, istDatum, KENNUNG_MUSTER_TEXT,
   ZEIT_MUSTER_TEXT } from "./schemas.mjs";
 import { AliasKarte, betriebIndexAusSitzung } from "./alias.mjs";
-import { sperrlisteBilden, leckPruefen } from "./leckpruefung.mjs";
+import { sperrlisteBilden, leckPruefen, istKrankheitsDienstartKuerzel } from "./leckpruefung.mjs";
 import { fremdtextBloecke } from "./kapsel.mjs";
 import { f7aPaketPruefen } from "./funktionen/altplan-maskierung.mjs";
 import { KiFehler } from "./fehler.mjs";
@@ -498,6 +498,41 @@ function versionenPruefen(v) {
 }
 
 const BEZUG_SCHLUESSEL = ["datum", "personId", "schichtId", "einheitId"];
+const textNorm = (w) => (typeof w === "string" ? w.normalize("NFC").replace(/\s+/g, " ").trim() : "");
+const personAnzeigename = (p) => {
+  if (!istObj(p)) return null;
+  const anz = textNorm(p.anzeigename);
+  if (anz) return anz;
+  const kombi = textNorm([textNorm(p.vorname), textNorm(p.nachname)].filter(Boolean).join(" "));
+  if (kombi) return kombi;
+  const name = textNorm(p.name);
+  return name || null;
+};
+const einheitAnzeigename = (e) => {
+  if (!istObj(e)) return null;
+  const name = textNorm(e.name);
+  return name || null;
+};
+function bauePersonenIndex({ raum, betriebId, betriebIndex, personen, einheiten, faktZuordnungen }) {
+  const index = {};
+  Object.defineProperties(index, {
+    raum: { value: raum, enumerable: true },
+    betriebId: { value: betriebId, enumerable: true },
+    betriebIndex: { value: betriebIndex, enumerable: true },
+    personen: { value: deepFreeze(personen), enumerable: true },
+    einheiten: { value: deepFreeze(einheiten), enumerable: true },
+    faktZuordnungen: { value: deepFreeze(faktZuordnungen), enumerable: true },
+    toJSON: {
+      value() {
+        throw new KiFehler("KI_INTERN", "Personenindex darf nicht serialisiert werden.");
+      },
+      enumerable: false,
+    },
+    toString: { value: () => "[PersonenIndex]", enumerable: false },
+    [Symbol.for("nodejs.util.inspect.custom")]: { value: () => "[PersonenIndex]", enumerable: false },
+  });
+  return Object.freeze(index);
+}
 
 /**
  * Bildet das Faktenpaket einer Funktion für die Sitzung.
@@ -509,20 +544,30 @@ const BEZUG_SCHLUESSEL = ["datum", "personId", "schichtId", "einheitId"];
  *   eingabe?: { zeitraum?: { von: string, bis: string }, fremdtext?: string[] },
  *   bezug?: { datum?: string, personId?: string, schichtId?: string, einheitId?: string },
  *   kontext: string,
- *   aliasSchluessel: Uint8Array,
+ *   aliasSchluessel?: Uint8Array,
  *   versionen: { engine: string, regelstand: string, tarifstand: string },
  *   faktenquelle?: (a: { funktion: string, sicht: any, zeitraum: any, eingabe: any }) => any[] | Promise<any[]>,
  *   audit?: (ereignis: Readonly<Record<string, any>>) => void,
  *   modellOrt?: "extern" | "lokal",
+ *   modus?: "alias" | "klarnamen",
  * }} o
  *   modellOrt: wohin das Paket geht. Vorgabe „extern“ (fail closed): ein
  *   Schutzbefund wird dann nicht an eine Person gekoppelt (Review F5).
- * @returns {Promise<{ paket: any, aliasKarte: AliasKarte }>}
+ *   modus: „alias“ (Vorgabe, bestehende HMAC-Aliase) oder „klarnamen“ (KN-1:
+ *   Anzeigename als `label`, interne `id` bleibt ausschließlich serverseitig in `personenIndex`).
+ * @returns {Promise<{ paket: any, aliasKarte: AliasKarte | null, modus?: "klarnamen", personenIndex?: any }>}
  */
 export async function faktenpaketBilden(o) {
   const { sitzung, ladeBestand, funktion, eingabe = {}, bezug, kontext, aliasSchluessel, versionen, faktenquelle, audit,
-    modellOrt } = o || /** @type {any} */ ({});
+    modellOrt, modus = "alias" } = o || /** @type {any} */ ({});
   const melden = (e) => { try { if (typeof audit === "function") audit(Object.freeze({ ...e })); } catch { /* Audit stört nie */ } };
+  if (modus !== "alias" && modus !== "klarnamen") throw new KiFehler("KI_EINGABE", "Namensmodus ungültig.");
+  const klarnamenModus = modus === "klarnamen";
+  const verwerfen = (kategorien) => {
+    melden({ art: "ki.faktenpaket.verworfen", funktion, rolle: sitzung?.rolle, kategorien: [...new Set(kategorien)].sort(),
+      anzahl: kategorien.length });
+    throw new KiFehler("KI_LECK", "Das Faktenpaket wurde verworfen (Datenschutzprüfung).");
+  };
 
   sitzungPruefen(sitzung);
   const eintrag = funktionEintrag(funktion);
@@ -574,12 +619,38 @@ export async function faktenpaketBilden(o) {
     if (!istObj(p) || p.id === undefined || p.id === null || !imZeitraum(p, zr)) continue;
     aktivePersonen.set(String(p.id), p);
   }
+  const aktiveEinheiten = new Map(
+    liste(sicht.einheiten).filter((e) => istObj(e) && e.id !== undefined).map((e) => [String(e.id), e]),
+  );
   const umfang = {
     personen: new Set(aktivePersonen.keys()),
-    einheiten: new Set(liste(sicht.einheiten).filter((e) => istObj(e) && e.id !== undefined).map((e) => String(e.id))),
+    einheiten: new Set(aktiveEinheiten.keys()),
     dienste: new Set(liste(sicht.dienstarten).filter((d) => istObj(d) && d.id !== undefined && d.id !== null).map((d) => String(d.id))),
   };
+  const sperrliste = sperrlisteBilden(roh, { raum });
+  const gesundheitsDienste = new Set();
+  if (klarnamenModus) {
+    for (const quelle of [liste(roh.dienstarten), liste(sicht.dienstarten)]) {
+      for (const d of quelle) {
+        if (!istObj(d)) continue;
+        const dName = typeof d.name === "string" ? d.name : "";
+        if ((d.id !== undefined && d.id !== null && istKrankheitsDienstartKuerzel(d.id, null, dName))
+          || (typeof d.kurz === "string" && istKrankheitsDienstartKuerzel(d.kurz, null, dName))) {
+          if (d.id !== undefined && d.id !== null) gesundheitsDienste.add(String(d.id));
+          if (typeof d.kurz === "string" && d.kurz.trim()) gesundheitsDienste.add(d.kurz.trim());
+        }
+      }
+    }
+  }
+  const istGesundheitsDienstWert = (w) => {
+    if (!klarnamenModus || typeof w !== "string") return false;
+    return gesundheitsDienste.has(w) || istKrankheitsDienstartKuerzel(w, sperrliste.gesundheitsDienste || null);
+  };
   const gepruefterBezug = bezug !== undefined ? bezugPruefen(bezug, eintrag, umfang) : undefined;
+  if (klarnamenModus && gepruefterBezug && gepruefterBezug.schichtId !== undefined
+    && istGesundheitsDienstWert(String(gepruefterBezug.schichtId))) {
+    verwerfen(["GESUNDHEIT"]);
+  }
   let verworfen = 0;
   let berechnetRoh = [];
   if (faktenquelle !== undefined) {
@@ -754,68 +825,171 @@ export async function faktenpaketBilden(o) {
   }
   if (erlaubt.length > FAKTEN_MAX) throw new KiFehler("KI_EINGABE", "Zu viele Fakten — Zeitraum oder Umfang verkleinern.");
 
-  /* Alias — auch für Dienstarten (Review F5: paketweit opak; ein Kürzel wie
-     „K“ oder „BV“ verriete sonst Krankheit oder Beschäftigungsverbot). Jede
-     Kennung, die eine Dienstart der Sicht ist, wird Alias — außer dem
-     Tagesindex der Schichtfolge. */
-  const karte = new AliasKarte({ schluessel: aliasSchluessel, raum, betriebId: String(roh.id), betriebIndex: idx, kontext });
-  const dienstAlias = (w) => karte.alias("dienst", String(w));
-  const fakten = erlaubt.map((f) => {
-    const def = FELDER[f.feld];
-    let wert = f.wert;
-    if (WERT_IST_DIENST.has(f.feld) || (def.art === "kennung" && typeof wert === "string" && umfang.dienste.has(wert))) wert = dienstAlias(wert);
-    const a = { feld: f.feld, art: def.art, wert };
-    if (def.einheit && def.art === "zahl") a.einheit = def.einheit;
-    if (f.person !== undefined) a.alias = karte.alias("person", f.person);
-    if (f.einheit !== undefined) {
-      if (def.subjekt === "einheit") a.alias = karte.alias("einheit", f.einheit);
-      else a.bezugAlias = karte.alias("einheit", f.einheit);
-    }
-    if (f.ref !== undefined) {
-      a.ref = REF_IST_DIENST.has(f.feld) || (f.feld !== "zyklus.tag" && umfang.dienste.has(String(f.ref))) ? dienstAlias(f.ref) : f.ref;
-    }
-    if (f.datum !== undefined) a.datum = f.datum;
-    if (f.bis !== undefined) a.bis = f.bis;
-    if (f.regel !== undefined) a.regel = f.regel;
-    return a;
-  });
-  const schl = (a) => [a.feld, a.ref || "", a.datum || "", a.alias || "", a.bezugAlias || "", String(a.wert)].join("\u0001");
-  const mitId = fakten.map((a) => [schl(a), a]).sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
-    .map(([, a], i) => ({ id: `f.${i}`, ...a }));
+  let paket;
+  let karte = null;
+  let personenIndex = null;
+  let mitId;
 
-  /* Bezug der Anfrage: nur, was die Rolle sieht (bereits durch bezugPruefen verifiziert). */
-  let paketBezug;
-  if (gepruefterBezug !== undefined) {
-    paketBezug = {};
-    if (gepruefterBezug.personId !== undefined) paketBezug.alias = karte.alias("person", gepruefterBezug.personId);
-    if (gepruefterBezug.einheitId !== undefined) paketBezug.bezugAlias = karte.alias("einheit", gepruefterBezug.einheitId);
-    if (gepruefterBezug.datum !== undefined) paketBezug.datum = gepruefterBezug.datum;
-    if (gepruefterBezug.schichtId !== undefined) paketBezug.ref = dienstAlias(gepruefterBezug.schichtId);
+  if (klarnamenModus) {
+    /* KN-1 Klarnamen-Modus: Anzeigename direkt als `label`/`bezugLabel`,
+       KEINE Aliase, KEINE synthetischen Mitarbeiterkennungen, KEINE interne `id` im Paket.
+       Krankheits-/Schutz-Dienstartkürzel (K, KK, BV …) werden ausnahmslos entfernt. */
+    const betriebId = String(roh.id);
+    const bereinigt = erlaubt.filter((f) => {
+      const def = FELDER[f.feld];
+      const wertIstDienst = WERT_IST_DIENST.has(f.feld)
+        || (def.art === "kennung" && typeof f.wert === "string" && umfang.dienste.has(f.wert));
+      if (wertIstDienst && typeof f.wert === "string" && istGesundheitsDienstWert(f.wert)) {
+        entkoppelt++;
+        return false;
+      }
+      const refIstDienst = f.ref !== undefined
+        && (REF_IST_DIENST.has(f.feld) || (f.feld !== "zyklus.tag" && umfang.dienste.has(String(f.ref))));
+      if (refIstDienst && istGesundheitsDienstWert(String(f.ref))) {
+        entkoppelt++;
+        return false;
+      }
+      return true;
+    });
+    const referenziertePersonen = new Map();
+    const referenzierteEinheiten = new Map();
+    const personLabelMerken = (pid) => {
+      const klarname = personAnzeigename(aktivePersonen.get(pid));
+      if (!klarname) verwerfen(["STRUKTUR"]);
+      if (!referenziertePersonen.has(pid)) {
+        referenziertePersonen.set(pid, { id: pid, raum, betriebId, klarname });
+      }
+      return klarname;
+    };
+    const einheitLabelMerken = (eid) => {
+      const eName = einheitAnzeigename(aktiveEinheiten.get(eid));
+      if (!eName) verwerfen(["STRUKTUR"]);
+      if (!referenzierteEinheiten.has(eid)) {
+        referenzierteEinheiten.set(eid, { id: eid, name: eName });
+      }
+      return eName;
+    };
+    const eintraege = bereinigt.map((f) => {
+      const def = FELDER[f.feld];
+      const a = { feld: f.feld, art: def.art, wert: f.wert };
+      const zuord = { raum, betriebId };
+      if (def.einheit && def.art === "zahl") a.einheit = def.einheit;
+      if (f.person !== undefined) {
+        const klarname = personLabelMerken(f.person);
+        a.label = klarname;
+        zuord.personId = f.person;
+        zuord.klarname = klarname;
+      }
+      if (f.einheit !== undefined) {
+        const eName = einheitLabelMerken(f.einheit);
+        if (def.subjekt === "einheit") a.label = eName;
+        else a.bezugLabel = eName;
+        zuord.einheitId = f.einheit;
+      }
+      if (f.ref !== undefined) {
+        a.ref = String(f.ref);
+        if (REF_IST_DIENST.has(f.feld) || (f.feld !== "zyklus.tag" && umfang.dienste.has(String(f.ref)))) {
+          zuord.dienstId = String(f.ref);
+        }
+      }
+      if (f.datum !== undefined) a.datum = f.datum;
+      if (f.bis !== undefined) a.bis = f.bis;
+      if (f.regel !== undefined) a.regel = f.regel;
+      /* Sortierschlüssel nutzt serverseitig auch die interne ID, damit Gleichnamige deterministisch getrennt bleiben. */
+      const sortKey = [
+        a.feld, a.ref || "", a.datum || "",
+        f.person || "", f.einheit || "",
+        a.label || "", a.bezugLabel || "", String(a.wert),
+      ].join("\u0001");
+      return { sortKey, a, zuord };
+    });
+    eintraege.sort((x, y) => (x.sortKey < y.sortKey ? -1 : x.sortKey > y.sortKey ? 1 : 0));
+    mitId = eintraege.map(({ a }, i) => ({ id: `f.${i}`, ...a }));
+    const faktZuordnungen = eintraege.map(({ zuord }, i) => ({ faktId: `f.${i}`, ...zuord }));
+
+    let paketBezug;
+    if (gepruefterBezug !== undefined) {
+      paketBezug = {};
+      if (gepruefterBezug.personId !== undefined) paketBezug.label = personLabelMerken(gepruefterBezug.personId);
+      if (gepruefterBezug.einheitId !== undefined) paketBezug.bezugLabel = einheitLabelMerken(gepruefterBezug.einheitId);
+      if (gepruefterBezug.datum !== undefined) paketBezug.datum = gepruefterBezug.datum;
+      if (gepruefterBezug.schichtId !== undefined) paketBezug.ref = String(gepruefterBezug.schichtId);
+    }
+
+    paket = { schemaVersion: SCHEMA_VERSION, namensModus: "klarnamen", funktion, versionen: vers, zeitraum: zr, fakten: mitId };
+    if (paketBezug && Object.keys(paketBezug).length) paket.bezug = paketBezug;
+    const bloecke = eintrag.fremdtext ? fremdtextBloecke(eingabe.fremdtext) : [];
+    if (bloecke.length) paket.fremdtext = bloecke;
+
+    personenIndex = bauePersonenIndex({
+      raum,
+      betriebId,
+      betriebIndex: idx,
+      personen: [...referenziertePersonen.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
+      einheiten: [...referenzierteEinheiten.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
+      faktZuordnungen,
+    });
+  } else {
+    /* Alias — auch für Dienstarten (Review F5: paketweit opak; ein Kürzel wie
+       „K“ oder „BV“ verriete sonst Krankheit oder Beschäftigungsverbot). Jede
+       Kennung, die eine Dienstart der Sicht ist, wird Alias — außer dem
+       Tagesindex der Schichtfolge. */
+    karte = new AliasKarte({ schluessel: aliasSchluessel, raum, betriebId: String(roh.id), betriebIndex: idx, kontext });
+    const dienstAlias = (w) => karte.alias("dienst", String(w));
+    const fakten = erlaubt.map((f) => {
+      const def = FELDER[f.feld];
+      let wert = f.wert;
+      if (WERT_IST_DIENST.has(f.feld) || (def.art === "kennung" && typeof wert === "string" && umfang.dienste.has(wert))) wert = dienstAlias(wert);
+      const a = { feld: f.feld, art: def.art, wert };
+      if (def.einheit && def.art === "zahl") a.einheit = def.einheit;
+      if (f.person !== undefined) a.alias = karte.alias("person", f.person);
+      if (f.einheit !== undefined) {
+        if (def.subjekt === "einheit") a.alias = karte.alias("einheit", f.einheit);
+        else a.bezugAlias = karte.alias("einheit", f.einheit);
+      }
+      if (f.ref !== undefined) {
+        a.ref = REF_IST_DIENST.has(f.feld) || (f.feld !== "zyklus.tag" && umfang.dienste.has(String(f.ref))) ? dienstAlias(f.ref) : f.ref;
+      }
+      if (f.datum !== undefined) a.datum = f.datum;
+      if (f.bis !== undefined) a.bis = f.bis;
+      if (f.regel !== undefined) a.regel = f.regel;
+      return a;
+    });
+    const schl = (a) => [a.feld, a.ref || "", a.datum || "", a.alias || "", a.bezugAlias || "", String(a.wert)].join("\u0001");
+    mitId = fakten.map((a) => [schl(a), a]).sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0))
+      .map(([, a], i) => ({ id: `f.${i}`, ...a }));
+
+    /* Bezug der Anfrage: nur, was die Rolle sieht (bereits durch bezugPruefen verifiziert). */
+    let paketBezug;
+    if (gepruefterBezug !== undefined) {
+      paketBezug = {};
+      if (gepruefterBezug.personId !== undefined) paketBezug.alias = karte.alias("person", gepruefterBezug.personId);
+      if (gepruefterBezug.einheitId !== undefined) paketBezug.bezugAlias = karte.alias("einheit", gepruefterBezug.einheitId);
+      if (gepruefterBezug.datum !== undefined) paketBezug.datum = gepruefterBezug.datum;
+      if (gepruefterBezug.schichtId !== undefined) paketBezug.ref = dienstAlias(gepruefterBezug.schichtId);
+    }
+
+    paket = { schemaVersion: SCHEMA_VERSION, funktion, versionen: vers, zeitraum: zr, fakten: mitId };
+    if (paketBezug && Object.keys(paketBezug).length) paket.bezug = paketBezug;
+    const bloecke = eintrag.fremdtext ? fremdtextBloecke(eingabe.fremdtext) : [];
+    if (bloecke.length) paket.fremdtext = bloecke;
   }
 
-  const paket = { schemaVersion: SCHEMA_VERSION, funktion, versionen: vers, zeitraum: zr, fakten: mitId };
-  if (paketBezug && Object.keys(paketBezug).length) paket.bezug = paketBezug;
-  const bloecke = eintrag.fremdtext ? fremdtextBloecke(eingabe.fremdtext) : [];
-  if (bloecke.length) paket.fremdtext = bloecke;
-
   /* Schema, dann Leck-Prüfung — beide fail closed. */
-  const verwerfen = (kategorien) => {
-    melden({ art: "ki.faktenpaket.verworfen", funktion, rolle: sitzung.rolle, kategorien: [...new Set(kategorien)].sort(),
-      anzahl: kategorien.length });
-    throw new KiFehler("KI_LECK", "Das Faktenpaket wurde verworfen (Datenschutzprüfung).");
-  };
+  const bloecke = Array.isArray(paket.fremdtext) ? paket.fremdtext : [];
   let schema;
-  try { schema = pruefeFaktenpaket(paket); } catch { schema = { ok: false, fehler: ["$"] }; }
+  try { schema = klarnamenModus ? pruefeFaktenpaketKlarnamen(paket) : pruefeFaktenpaket(paket); } catch { schema = { ok: false, fehler: ["$"] }; }
   if (!schema.ok) verwerfen(["STRUKTUR"]);
   let leck;
-  try { leck = leckPruefen(paket, sperrlisteBilden(roh, { raum })); } catch { leck = { ok: false, befunde: [{ kategorie: "STRUKTUR" }] }; }
+  try { leck = leckPruefen(paket, sperrliste, klarnamenModus ? { modus: "klarnamen" } : undefined); } catch { leck = { ok: false, befunde: [{ kategorie: "STRUKTUR" }] }; }
   if (!leck || leck.ok !== true) {
     const kategorien = liste(leck && leck.befunde).map((b) => String(b && b.kategorie));
     verwerfen(kategorien.length ? kategorien : ["STRUKTUR"]);
   }
 
   melden({ art: "ki.faktenpaket.gebildet", funktion, rolle: sitzung.rolle, fakten: mitId.length, verworfen,
-    nichtDarstellbar, entkoppelt, fremdtext: bloecke.length });
+    nichtDarstellbar, entkoppelt, fremdtext: bloecke.length, ...(klarnamenModus ? { namensModus: "klarnamen" } : {}) });
+  if (klarnamenModus) return { paket: deepFreeze(paket), aliasKarte: null, modus: "klarnamen", personenIndex };
   return { paket: deepFreeze(paket), aliasKarte: karte };
 }
 

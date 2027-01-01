@@ -111,7 +111,11 @@ describe("G3/G4 Inhalt der Blätter", () => {
 
     const bGlobal = governanceBlaetter(kiSteuerungLesen(EINSTELLUNGEN), "betriebsrat", RANGFOLGE, { env: envGlobal });
     expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("Google Gemini");
-    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("pseudonymisiert ohne Klarnamen");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("Klarnamen nur bei erfüllten Schutzbedingungen");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("Gesundheitsdaten ausnahmslos ausgeschlossen");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("Interactions-API-Speicherung aus");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("7-Tage-Löschfrist");
+    expect(bGlobal.erklaerblatt.grundsaetze[1]).toContain("55 Tage");
     expect(bGlobal.erklaerblatt.grundsaetze[1]).not.toContain("kein externer KI-Anbieter");
     expect(JSON.stringify(bGlobal)).not.toContain(synthKey);
 

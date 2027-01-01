@@ -87,6 +87,119 @@ const FREMDE_SCHRIFT = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]
 const MERKMAL = /krank|erkrank|gesundheit|diagnos|schwanger|mutterschutz|jugendschutz|schwerbehind|behinder|beschäftigungsverbot|beschaeftigungsverbot|stillzeit|psych|burn.?out|medikament|attest|\bkur\b|\breha|leistungs(?:schwach|stark|bewert|minder)|unzuverl|zuverlässig|zuverlaessig|fehlzeit|schmerz|\barzt|grippe|infekt|erkält|erkaelt|\bfaul|schlechte[rn]? mitarbeiter/i;
 
 const ALIAS_KANDIDAT = /\b[A-Z]_[A-Za-z0-9]{3,}\b/g;
+const KLARNAMEN_FACHWOERTER = new Set([
+  "aus", "bei", "bis", "das", "dem", "den", "der", "des", "die", "ein", "eine", "einem", "einen", "einer", "eines",
+  "es", "für", "fuer", "im", "in", "laut", "mit", "nach", "ohne", "pro", "über", "ueber", "um", "und", "oder",
+  "von", "vom", "vor", "zu", "zum", "zur", "am", "an", "auf", "als", "ab", "alle", "kein", "keine", "nicht",
+  "bitte", "beachten", "mehr", "weniger", "hoch", "hohe", "niedrig", "offen", "offene", "aktiv", "aktive",
+  "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+  "januar", "februar", "märz", "maerz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember",
+  "tag", "tage", "tagen", "woche", "wochen", "monat", "monate", "monaten", "jahr", "jahre", "jahren",
+  "stunde", "stunden", "minute", "minuten", "uhr", "uhrzeit", "datum", "zeitraum", "beginn", "ende", "dauer",
+  "prozent", "anzahl", "wert", "werte", "soll", "ist", "dienst", "dienste", "dienstart", "dienstarten",
+  "früh", "frueh", "spät", "spaet", "nacht", "tagdienst", "frühdienst", "fruehdienst", "spätdienst", "spaetdienst", "nachtdienst",
+  "schicht", "schichten", "frühschicht", "fruehschicht", "spätschicht", "spaetschicht", "nachtschicht", "tagschicht", "schichtdienst", "schichtmodell",
+  "plan", "dienstplan", "planvorschlag", "vorschlag", "entwurf", "hinweis", "ergebnis", "zusammenfassung",
+  "fakten", "regel", "regeln", "vorgabe", "vorgaben", "gesetz", "gesetzlich", "gesetzliche", "arbzg", "tvöd", "tvoed", "abs", "art",
+  "ruhezeit", "ruhezeiten", "besetzung", "unterbesetzt", "bedarf", "kapazität", "kapazitaet", "deckungsgrad", "personalansatz",
+  "bereich", "bereiche", "wohnbereich", "einheit", "einheiten", "station", "team", "pool", "springer", "springerpool",
+  "pflege", "pflegefachkraft", "fachkraft", "hilfskraft", "krankenpfleger", "krankenpflegerin",
+  "person", "personen", "mitarbeiter", "mitarbeitende", "leitung", "planung", "ersatz", "kandidat", "kandidaten", "vertretung", "ausfall",
+  "qualifikation", "qualifikationen", "teilzeit", "vollzeit", "wochenstunden", "stundenkonto", "abwesenheit", "abwesend", "urlaub", "frei",
+  "änderung", "aenderung", "änderungen", "aenderungen", "konflikt", "konflikte", "befund", "befunde", "stufe", "stufen",
+  "kennzahl", "kennzahlen", "stand", "grundlage", "liste", "übersicht", "uebersicht", "auswertung", "prüfung", "pruefung", "prüfliste", "pruefliste", "abschluss",
+  "betroffen", "statt", "durch",
+]);
+const PERSON_KONTEXT_WOERTER = new Set([
+  "person", "mitarbeiter", "mitarbeiterin", "kandidat", "kandidatin", "ersatz", "ersatzperson",
+  "vertretung", "statt", "für", "fuer", "bei", "durch",
+]);
+const PERSON_PARAM_NAMEN = new Set(["person", "von", "an", "kandidat", "mitarbeiter", "label"]);
+const normKlar = (s) => (typeof s === "string"
+  ? s.normalize("NFC").replace(/\s+/g, " ").trim().toLocaleLowerCase("de-DE")
+  : "");
+const WORT_TOKEN_RE = /\p{L}[\p{L}'’-]*/gu;
+const GROSS_ANFANG_RE = /^[\p{Lu}]/u;
+const DRITTE_ANREDE_PRUEFER = /(?:^|[^\p{L}])(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|Bewohner(?:in)?|Patient(?:in)?|Klient(?:in)?|Angehörige[rn]?)\s+(?:Dr\.\s+)?[A-ZÄÖÜ][\p{L}'’-]+/u;
+
+/**
+ * Prüft im Klarnamen-Modus, ob ein Text unbekannte Namen ohne exakten Bestandstreffer enthält.
+ * Gibt true zurück, wenn ein unbekannter Name oder eine Drittanrede gefunden wird (fail closed).
+ */
+export function unbekannteNamenVorhanden(text, erlaubt) {
+  if (typeof text !== "string" || !text.trim()) return false;
+  if (DRITTE_ANREDE_PRUEFER.test(text)) return true;
+  const labels = erlaubt && erlaubt.labels instanceof Set ? erlaubt.labels : new Set();
+  const spans = erlaubt && Array.isArray(erlaubt.labelSpans) ? erlaubt.labelSpans : [];
+  const fach = new Set(KLARNAMEN_FACHWOERTER);
+  if (erlaubt && erlaubt.kennungen instanceof Set) {
+    for (const k of erlaubt.kennungen) {
+      const nk = normKlar(k);
+      if (nk && !nk.includes(" ")) fach.add(nk);
+    }
+  }
+  const tokens = [];
+  for (const m of text.matchAll(WORT_TOKEN_RE)) {
+    const wort = m[0];
+    tokens.push({
+      wort,
+      klein: wort.toLocaleLowerCase("de-DE"),
+      gross: GROSS_ANFANG_RE.test(wort) && wort.length >= 2,
+      start: m.index,
+      ende: m.index + wort.length,
+    });
+  }
+  const nurHorizontal = (a, b) => {
+    const zwischen = text.slice(a.ende, b.start);
+    return /^[ \t]+$/.test(zwischen);
+  };
+  const spanPasst = (i) => {
+    for (const sp of spans) {
+      if (i + sp.length > tokens.length) continue;
+      let ok = true;
+      for (let j = 0; j < sp.length; j += 1) {
+        if (tokens[i + j].klein !== sp[j] || (j > 0 && !nurHorizontal(tokens[i + j - 1], tokens[i + j]))) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return sp.length;
+    }
+    return 0;
+  };
+  let i = 0;
+  while (i < tokens.length) {
+    const matchedLen = spanPasst(i);
+    if (matchedLen > 0) {
+      const nach = tokens[i + matchedLen];
+      const naechster = tokens[i + matchedLen + 1];
+      if (nach && naechster && (nach.klein === "und" || nach.klein === "oder")
+        && naechster.gross && nurHorizontal(tokens[i + matchedLen - 1], nach) && nurHorizontal(nach, naechster)) {
+        const len2 = spanPasst(i + matchedLen + 1);
+        if (len2 === 0 && !fach.has(naechster.klein)) return true;
+      }
+      i += matchedLen;
+      continue;
+    }
+    const tok = tokens[i];
+    const nachTok = tokens[i + 1];
+    if (nachTok && PERSON_KONTEXT_WOERTER.has(tok.klein) && nachTok.gross
+      && /^[ \t:=-]+$/.test(text.slice(tok.ende, nachTok.start))) {
+      const len = spanPasst(i + 1);
+      if (len === 0 && !fach.has(nachTok.klein) && !labels.has(nachTok.klein)) return true;
+    }
+    if (tok.klein === "betroffen" && nachTok && nachTok.klein === "ist" && tokens[i + 2] && tokens[i + 2].gross
+      && nurHorizontal(tok, nachTok) && nurHorizontal(nachTok, tokens[i + 2])) {
+      const len = spanPasst(i + 2);
+      if (len === 0 && !fach.has(tokens[i + 2].klein) && !labels.has(tokens[i + 2].klein)) return true;
+    }
+    if (tok.gross && nachTok && nachTok.gross && nurHorizontal(tok, nachTok)) {
+      if (!fach.has(tok.klein) && !fach.has(nachTok.klein)) return true;
+    }
+    i += 1;
+  }
+  return false;
+}
 const DATUM = /\b\d{4}-\d{2}-\d{2}\b/g;
 const DATUM_DE = /(?<!\d|\d\.)(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.(\d{4})(?!\d|\.\d)/g;
 const MONAT_ISO = /(?<![\d-])(\d{4}-(?:0[1-9]|1[0-2]))(?![\d-])/g;
@@ -277,6 +390,12 @@ export function erlaubtAusPaket(paket) {
   const kennzahlSegmente = new Set();
   const f16Folgewoerter = new Map();
   const f9BelegteZahlwoerter = new Set();
+  const klarnamen = !!(paket && paket.namensModus === "klarnamen");
+  const labels = new Set();
+  const labelDazu = (w) => {
+    const n = normKlar(w);
+    if (n) labels.add(n);
+  };
   const funktionId = paket && typeof paket.funktion === "string" && FUNKTION_ID_RE.test(paket.funktion)
     ? paket.funktion
     : null;
@@ -307,8 +426,16 @@ export function erlaubtAusPaket(paket) {
   if (paket && paket.bezug) {
     datum(paket.bezug.datum);
     for (const k of ["alias", "bezugAlias", "ref"]) alle(paket.bezug[k]);
+    if (klarnamen) {
+      labelDazu(paket.bezug.label);
+      labelDazu(paket.bezug.bezugLabel);
+    }
   }
   for (const f of (paket && paket.fakten) || []) {
+    if (klarnamen) {
+      labelDazu(f.label);
+      labelDazu(f.bezugLabel);
+    }
     paketSchluesselDazu(paketSchluessel, paketSchluesselMitZiffern, f.feld, true);
     /* Ziffern-Maskierung nur für echte Kennzahl-Refs (`kennzahl.wert`), nie für beliebige Admin-IDs (`regel.art`). */
     paketSchluesselDazu(paketSchluessel, paketSchluesselMitZiffern, f.ref, f.feld === "kennzahl.wert");
@@ -463,7 +590,11 @@ export function erlaubtAusPaket(paket) {
       }
     }
   }
-  return { zahlen, zahlenExakt, zeiten, daten, monate, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, paketFaktSchluessel, boolSchluessel, kennzahlSegmente, f16Folgewoerter, funktionId, f9EinmalErlaubt, f9BelegteZahlwoerter };
+  const labelSpans = [...labels]
+    .map((l) => l.split(" ").filter(Boolean))
+    .filter((sp) => sp.length > 0)
+    .sort((a, b) => b.length - a.length);
+  return { zahlen, zahlenExakt, zeiten, daten, monate, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter, paketSchluessel, paketSchluesselMitZiffern, paketFaktSchluessel, boolSchluessel, kennzahlSegmente, f16Folgewoerter, funktionId, f9EinmalErlaubt, f9BelegteZahlwoerter, klarnamen, labels, labelSpans };
 }
 
 /**
@@ -551,9 +682,15 @@ export function ausgabePruefen(o) {
           }
           if (typeof w === "string") {
             if (w.length > AUSGABE_GRENZEN.parameterWert) { codes.add("P-08"); continue; }
-            const ok = erlaubt.alias.has(w) || erlaubt.kennungen.has(w) || erlaubt.daten.has(w) || erlaubt.zeiten.has(normZeit(w));
+            if (erlaubt.klarnamen && istAlias(w)) { codes.add("P-04"); continue; }
+            const ok = erlaubt.klarnamen
+              ? (PERSON_PARAM_NAMEN.has(p.name)
+                ? erlaubt.labels.has(normKlar(w))
+                : (erlaubt.labels.has(normKlar(w)) || erlaubt.kennungen.has(w) || erlaubt.daten.has(w) || erlaubt.zeiten.has(normZeit(w))))
+              : (erlaubt.alias.has(w) || erlaubt.kennungen.has(w) || erlaubt.daten.has(w) || erlaubt.zeiten.has(normZeit(w)));
             if (!ok) {
               if (istAlias(w)) codes.add("P-04");
+              else if (erlaubt.klarnamen && PERSON_PARAM_NAMEN.has(p.name)) codes.add("P-06");
               else p02("unbekannt");
               continue;
             }
@@ -573,7 +710,7 @@ export function ausgabePruefen(o) {
 
     /* P-06 Leck-Prüfung des Betriebs (nur Zeichenketten; Schema-Feldnamen nur in Prüfkopie neutralisiert) */
     const leckStrings = schemaFelderFuerLeckpruefungNeutralisieren(strings, paket);
-    const leck = leckPruefen(leckStrings, sperrliste);
+    const leck = leckPruefen(leckStrings, sperrliste, erlaubt.klarnamen ? { modus: "klarnamen" } : undefined);
     if (!leck || leck.ok !== true) { codes.add("P-06"); return abbruch(); }
 
     /* P-10 Gegenrechnung durch den Rechenkern (WP-I12) — nur wenn eingehängt; synchron, fail closed. Die Funktion
@@ -716,9 +853,10 @@ function textPruefen(text, erlaubt, codes, p02) {
 
   let rest = sauber;
   for (const m of rest.matchAll(ALIAS_KANDIDAT)) {
-    if (!erlaubt.alias.has(m[0])) codes.add("P-04");
+    if (erlaubt.klarnamen || !erlaubt.alias.has(m[0])) codes.add("P-04");
   }
   rest = rest.replace(ALIAS_KANDIDAT, " ");
+  if (erlaubt.klarnamen && unbekannteNamenVorhanden(rest, erlaubt)) codes.add("P-06");
   for (const m of rest.matchAll(DATUM)) if (!erlaubt.daten.has(m[0])) p02("datum");
   rest = rest.replace(DATUM, " ");
   for (const m of rest.matchAll(DATUM_DE)) {
