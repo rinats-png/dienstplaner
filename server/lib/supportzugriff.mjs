@@ -177,6 +177,12 @@ export function akteurKennungKurz(roh) {
   return sha256Hex(`support-akteur:${s}`).slice(0, 16);
 }
 
+/** Ausschließlich das bereits akzeptierte Kurzformat zur Weitergabe an die Leitung. */
+export function supportZielkennung(sitzung) {
+  const konto = typeof sitzung?.konto === "string" ? sitzung.konto.trim() : "";
+  return sitzung?.rolle === "betreiber" && konto ? `betreiber:${sha256Hex(konto).slice(0, 16)}` : "";
+}
+
 /** Normalisierte Prüfung der Support-Berechtigung gegen eine authentifizierte Betreibersitzung. */
 export function betreiberBerechtigungPasst(berechtigung, sitzung) {
   if (typeof berechtigung !== "string" || !berechtigung.trim()) return false;
@@ -187,7 +193,7 @@ export function betreiberBerechtigungPasst(berechtigung, sitzung) {
     typeof sitzung.konto === "string" ? sitzung.konto.trim() : "",
     typeof sitzung.supportKennung === "string" ? sitzung.supportKennung.trim() : "",
     typeof sitzung.konto === "string" && sitzung.konto.trim() ? `betreiber:${sitzung.konto.trim()}` : "",
-    typeof sitzung.konto === "string" && sitzung.konto.trim() ? `betreiber:${sha256Hex(sitzung.konto.trim()).slice(0, 16)}` : "",
+    supportZielkennung(sitzung),
   ].filter(Boolean);
   return kandidaten.some((k) => gleichFest(ziel, k));
 }
@@ -934,6 +940,15 @@ export async function supportGrantWiderrufen({ store, raum, mandantId, grantId, 
     }, { verz });
     await grantSpeichern(store, neu);
     return grantAnsicht(neu);
+  });
+}
+
+/** Nur für die offene Momentaufnahme. Kein Zugriff auf Inhalte, kein Ausweichen auf andere Grants. */
+export async function supportEinsichtNochAktiv({ store, raum, mandantId, grantId, betreiberSitzung }) {
+  if (!GRANT_ID_MUSTER.test(grantId)) return false;
+  return unterRaumsperre(GRANT_LOCK_KEY(grantId), async () => {
+    const status = await supportGrantAktivPruefen({ store, raum, mandantId, grantId, betreiberSitzung });
+    return status.aktiv;
   });
 }
 

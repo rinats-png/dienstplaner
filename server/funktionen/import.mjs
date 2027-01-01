@@ -104,6 +104,36 @@ function auswahlBereinigt(roh, erlaubt) {
   return aus;
 }
 
+/** Sammelwahl nur für dieselbe Person mit unverändertem Namen und exakter Nummer.
+ * Hinweise, Klärfälle und doppelte Ziele bleiben ausdrücklich in der Einzelprüfung. */
+function eindeutigePersonalTreffer(mandant, datensaetze) {
+  const personen = new Map();
+  for (const p of Array.isArray(mandant.personen) ? mandant.personen : []) {
+    if (p?.id == null) continue;
+    const id = String(p.id);
+    personen.set(id, personen.has(id) ? null : p);
+  }
+  const ziele = new Set();
+  const mehrfach = new Set();
+  for (const d of datensaetze) {
+    if (d.dublette?.art !== "personalnummer") continue;
+    const id = d.dublette.personId;
+    if (ziele.has(id)) mehrfach.add(id);
+    ziele.add(id);
+  }
+  const treffer = new Map();
+  for (const d of datensaetze) {
+    if (d.dublette?.art !== "personalnummer" || mehrfach.has(d.dublette.personId) || d.nummerKonflikt
+      || d.hinweise.length || d.fehler.length || d.konflikte.length || !d.erlaubt.includes("aktualisieren")) continue;
+    const p = personen.get(d.dublette.personId);
+    if (p && ["personalnummer", "vorname", "nachname"].every((feld) =>
+      d.werte[feld] && String(p[feld] ?? "").trim().normalize("NFC") === d.werte[feld].normalize("NFC"))) {
+      treffer.set(d.datensatz, d.dublette.personId);
+    }
+  }
+  return treffer;
+}
+
 function vorschauAus(plan, analyse, mandant) {
   const nach = new Map(analyse.datensaetze.map((d) => [d.datensatz, d]));
   return {
@@ -266,10 +296,6 @@ async function behandeln(req, anteil) {
     const planRevision = rumpf.planRevision === undefined || rumpf.planRevision === null ? null : rumpf.planRevision;
     if (planRevision !== null && (typeof planRevision !== "string" || !planRevision.trim()))
       return fehlerAntwort(400, "RUMPF_UNGUELTIG", "Ungültige Planrevision.");
-    if (planRevision !== null && (schritt === "vorschau" || schritt === "uebernahme")
-      && (!gelesen || gelesen.stand === null || gelesen.stand === undefined || String(planRevision) !== String(gelesen.stand))) {
-      return fehlerAntwort(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
-    }
     const v = vorgangHolen(rumpf.vorgang, besitz);
     if (!v) return NICHT_GEFUNDEN();
 
@@ -282,6 +308,11 @@ async function behandeln(req, anteil) {
 
     if (v.zustand === "uebernommen")
       return fehlerAntwort(409, "BEREITS_UEBERNOMMEN", "Dieser Import wurde bereits übernommen.", { ergebnis: v.ergebnis });
+    /* Nach verlorener Antwort hat die bereits abgeschlossene Übernahme Vorrang vor ihrer eigenen Revisionsänderung. */
+    if (planRevision !== null && (schritt === "vorschau" || schritt === "uebernahme")
+      && (!gelesen || gelesen.stand === null || gelesen.stand === undefined || String(planRevision) !== String(gelesen.stand))) {
+      return fehlerAntwort(409, "VORSCHAU_VERALTET", "Der Planstand hat sich seit dem letzten Lesen geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
+    }
     /* Delta-Review 3a: Solange die Übernahme läuft, ändert keine Analyse oder Vorschau (zweiter Tab, Doppelklick)
        den Vorgang — sonst könnte unter der bestätigten Vorschau ein anderer Plan geschrieben werden. */
     if (v.laeuft && (schritt === "analyse" || schritt === "vorschau"))
@@ -332,10 +363,13 @@ async function behandeln(req, anteil) {
       }
       const a = analysieren({ mandant: eigener, zeilen, zuordnung: rumpf.zuordnung, heute });
       if (!a.ok) return fehlerAntwort(422, a.code, a.nachricht);
-      v.zeilen = zeilen; v.zuordnung = a.zuordnung; v.analyse = { art: v.art }; v.plan = null;
-      return antwort({ art: v.art, blatt, spalten: a.spalten, zuordnung: a.zuordnung, fehlendePflicht: a.fehlendePflicht,
+      const treffer = eindeutigePersonalTreffer(eigener, a.datensaetze);
+      const analyseNr = (v.analyse?.nr || 0) + 1;
+      v.zeilen = zeilen; v.zuordnung = a.zuordnung; v.plan = null;
+      v.analyse = { art: v.art, nr: analyseNr, revision: gelesen?.stand, treffer };
+      return antwort({ art: v.art, blatt, analyseNr, spalten: a.spalten, zuordnung: a.zuordnung, fehlendePflicht: a.fehlendePflicht,
         datensaetze: a.datensaetze.map((d) => ({ datensatz: d.datensatz, werte: d.werte, fehler: d.fehler, hinweise: d.hinweise,
-          konflikte: d.konflikte, dublette: d.dublette, erlaubt: d.erlaubt, vorgabe: d.vorgabe, qualifikationen: d.qualifikationenAnzeige })),
+          konflikte: d.konflikte, dublette: d.dublette, ...(treffer.has(d.datensatz) ? { eindeutig: true } : {}), erlaubt: d.erlaubt, vorgabe: d.vorgabe, qualifikationen: d.qualifikationenAnzeige })),
         zaehler: a.zaehler, planRevision: gelesen && gelesen.stand, ...datumHinweis(v) });
     }
 
@@ -435,6 +469,19 @@ async function behandeln(req, anteil) {
         return fehlerAntwort(422, "PFLICHTSPALTE_FEHLT", "Nicht alle Pflichtspalten sind zugeordnet.", { fehlendePflicht: a.fehlendePflicht });
       const entscheidungen = auswahlBereinigt(rumpf.entscheidungen, (x) => typeof x === "string");
       const bestaetigungen = auswahlBereinigt(rumpf.bestaetigungen, (x) => x === true);
+      if (rumpf.analyseNr !== undefined && (rumpf.analyseNr !== v.analyse.nr || !planRevision || planRevision !== v.analyse.revision)) {
+        return fehlerAntwort(409, "VORSCHAU_VERALTET", "Die Zuordnung hat sich geändert. Bitte die Datei erneut prüfen.");
+      }
+      if (rumpf.sammelZeilen !== undefined) {
+        const treffer = eindeutigePersonalTreffer(eigener, a.datensaetze);
+        if (!planRevision || !v.analyse.treffer || rumpf.analyseNr !== v.analyse.nr || !Array.isArray(rumpf.sammelZeilen)
+          || !rumpf.sammelZeilen.length || rumpf.sammelZeilen.length > treffer.size
+          || rumpf.sammelZeilen.some((nr) => !treffer.has(nr) || treffer.get(nr) !== v.analyse.treffer.get(nr)
+            || entscheidungen[nr] !== "aktualisieren")) {
+          return fehlerAntwort(409, "VORSCHAU_VERALTET", "Die Sammelauswahl ist nicht mehr eindeutig. Bitte die Datei erneut prüfen.");
+        }
+        for (const nr of rumpf.sammelZeilen) bestaetigungen[nr] = true;
+      }
       const einheitenAnlegen = rumpf.einheitenAnlegen === true;
       const p = planen({ mandant: eigener, analyse: a, entscheidungen, bestaetigungen, einheitenAnlegen, orgEdit });
       if (!p.ok) {
@@ -442,7 +489,7 @@ async function behandeln(req, anteil) {
         return fehlerAntwort(p.status, p.code, p.nachricht, p.datensaetze ? { datensaetze: p.datensaetze } : {});
       }
       v.entscheidungen = entscheidungen; v.bestaetigungen = bestaetigungen; v.einheitenAnlegen = einheitenAnlegen;
-      v.plan = { hash: p.hash, zaehler: p.zaehler };
+      v.plan = { hash: p.hash, zaehler: p.zaehler, revision: planRevision };
       return antwort({ art: v.art, vorschau: vorschauAus(p.plan, a, eigener), zaehler: p.zaehler,
         planRevision: gelesen && gelesen.stand,
         bereit: p.zaehler.neu + p.zaehler.aktualisiert > 0, bestaetigung: p.hash, ...datumHinweis(v) });
@@ -464,7 +511,7 @@ async function behandeln(req, anteil) {
         return fehlerAntwort(409, "BESTAETIGUNG_UNGUELTIG", "Die Übernahme braucht die Bestätigung der aktuellen Vorschau.");
       if (v.laeuft) return fehlerAntwort(409, "LAEUFT_BEREITS", "Diese Übernahme läuft bereits.");
       /* Delta-Review 3a: Eine Bestätigung einer älteren Vorschau (etwa aus einem zweiten Tab überholt) ist veraltet. */
-      if (rumpf.bestaetigung !== v.plan.hash)
+      if (rumpf.bestaetigung !== v.plan.hash || (v.plan.revision && v.plan.revision !== planRevision))
         return fehlerAntwort(409, "VORSCHAU_VERALTET", "Die Bestätigung gehört nicht zur aktuellen Vorschau. Bitte die Vorschau erneut prüfen. Es wurde nichts geändert.");
       /* Delta-Review 3a: Die Marke „läuft" wird VOR dem ersten await gesetzt (keine Lücke für einen Doppelklick), und
          die Übernahme arbeitet mit einer Momentaufnahme der Entscheidungen und der Bestätigung aus DIESER Anfrage —

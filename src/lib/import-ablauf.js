@@ -82,10 +82,23 @@ export function startEntscheidungen(datensaetze) {
 }
 
 /** Anfrage für /vorschau: Bestätigungen nur für Datensätze, die tatsächlich „aktualisieren“ sind. */
-export function vorschauAnfrage({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen }) {
+export function vorschauAnfrage({ vorgang, entscheidungen, bestaetigungen, einheitenAnlegen, planRevision, analyseNr, sammelZeilen = [] }) {
   const b = {};
   for (const [nr, aktion] of Object.entries(entscheidungen || {})) if (aktion === "aktualisieren" && bestaetigungen && bestaetigungen[nr] === true) b[nr] = true;
-  return { vorgang, entscheidungen: { ...entscheidungen }, bestaetigungen: b, einheitenAnlegen: einheitenAnlegen === true };
+  // Sammelwahl separat senden. Erst die erneute Zuordnung am Server bestätigt diese Zeilen.
+  const gemeinsam = sammelZeilen.filter((nr) => b[nr] === true);
+  for (const nr of gemeinsam) delete b[nr];
+  return { vorgang, entscheidungen: { ...entscheidungen }, bestaetigungen: b, einheitenAnlegen: einheitenAnlegen === true,
+    ...(planRevision ? { planRevision } : {}), ...(analyseNr ? { analyseNr } : {}),
+    ...(gemeinsam.length ? { sammelZeilen: gemeinsam } : {}) };
+}
+
+/** Nur vom Server eindeutig erkannte, einzeln zur Aktualisierung gewählte Personen. */
+export function eindeutigeAktualisierungen(z) {
+  if (!z.planRevision || !z.analyseNr || z.schritt !== "pruefen" || z.veraltet) return [];
+  return z.datensaetze.filter((d) => d.eindeutig === true && d.dublette?.art === "personalnummer"
+    && !d.fehler?.length && !d.hinweise?.length && !d.konflikte?.length && aktionenFuer(d).includes("aktualisieren")
+    && z.entscheidungen[d.datensatz] === "aktualisieren" && !z.bestaetigungen[d.datensatz]);
 }
 
 /** Datensätze, die „aktualisieren“ gewählt haben, aber noch nicht ausdrücklich bestätigt sind. */
@@ -149,7 +162,7 @@ const anfang = () => ({
   schritt: "wahl", laeuft: false, fehler: null, fehlercode: null,
   vorgang: null, art: "personal", format: null, blaetter: [], blatt: 0, dateiHinweise: [],
   spalten: [], zuordnung: {}, fehlendePflicht: [], datensaetze: [], zaehler: null,
-  entscheidungen: {}, bestaetigungen: {}, einheitenAnlegen: false,
+  entscheidungen: {}, bestaetigungen: {}, sammelZeilen: [], planRevision: null, analyseNr: null, veraltet: false, einheitenAnlegen: false,
   vorschau: null, bestaetigungscode: null, bereit: false, bestaetigt: false, ergebnis: null,
   uebernimmt: false, ausgangOffen: false,
 });
@@ -179,6 +192,9 @@ export function erzeugeAblauf(schnittstelle) {
   /* Jede inhaltliche Änderung nach der Vorschau macht Vorschau und Bestätigung ungültig. */
   const verwerfeVorschau = () => ({ vorschau: null, bestaetigungscode: null, bereit: false, bestaetigt: false, schritt: z.schritt === "vorschau" ? "pruefen" : z.schritt });
 
+  const standVeraltet = () => setze({ ...verwerfeVorschau(), schritt: "pruefen", veraltet: true,
+    entscheidungen: startEntscheidungen(z.datensaetze), bestaetigungen: {}, sammelZeilen: [], planRevision: null, analyseNr: null });
+
   const analysieren = async (blatt, zuordnung, g = gen) => {
     const r = await schnittstelle.analyse({ vorgang: z.vorgang, blatt, zuordnung });
     if (g !== gen) return false;
@@ -188,7 +204,8 @@ export function erzeugeAblauf(schnittstelle) {
     }
     const d = r.daten;
     setze({ blatt, spalten: d.spalten || [], zuordnung: d.zuordnung || {}, fehlendePflicht: d.fehlendePflicht || [],
-      datensaetze: d.datensaetze || [], zaehler: d.zaehler || null,
+      datensaetze: d.datensaetze || [], zaehler: d.zaehler || null, veraltet: false, fehlercode: null, sammelZeilen: [],
+      planRevision: d.planRevision || null, analyseNr: d.planRevision ? d.analyseNr || null : null,
       entscheidungen: startEntscheidungen(d.datensaetze), bestaetigungen: {}, ...verwerfeVorschau(), schritt: "pruefen" });
     return true;
   };
@@ -216,6 +233,7 @@ export function erzeugeAblauf(schnittstelle) {
     }),
 
     blattWaehlen: (blatt) => exklusiv((g) => analysieren(blatt, undefined, g)),
+    neuPruefen: () => exklusiv((g) => analysieren(z.blatt, z.zuordnung, g)),
 
     /** Spaltenzuordnung von Hand ändern; leer ("") entfernt die Zuordnung. */
     zuordnen: (feld, index) => exklusiv((g) => {
@@ -230,7 +248,8 @@ export function erzeugeAblauf(schnittstelle) {
       if (!d || z.laeuft || !aktionenFuer(d).includes(aktion)) return false;
       const b = { ...z.bestaetigungen };
       if (aktion !== "aktualisieren") delete b[String(nr)];
-      setze({ entscheidungen: { ...z.entscheidungen, [String(nr)]: aktion }, bestaetigungen: b, ...verwerfeVorschau() });
+      setze({ entscheidungen: { ...z.entscheidungen, [String(nr)]: aktion }, bestaetigungen: b,
+        sammelZeilen: aktion === "aktualisieren" ? z.sammelZeilen : z.sammelZeilen.filter((x) => x !== Number(nr)), ...verwerfeVorschau() });
       return true;
     },
     /** Ausdrückliche Bestätigung, dass genau diese Person überschrieben werden darf. */
@@ -238,16 +257,26 @@ export function erzeugeAblauf(schnittstelle) {
       if (z.laeuft || z.entscheidungen[String(nr)] !== "aktualisieren") return false;
       const b = { ...z.bestaetigungen };
       if (wert) b[String(nr)] = true; else delete b[String(nr)];
-      setze({ bestaetigungen: b, ...verwerfeVorschau() });
+      setze({ bestaetigungen: b, sammelZeilen: z.sammelZeilen.filter((x) => x !== Number(nr)), ...verwerfeVorschau() });
+      return true;
+    },
+    gemeinsamBestaetigen: (angezeigt) => {
+      if (z.laeuft || !Array.isArray(angezeigt)) return false;
+      const offen = eindeutigeAktualisierungen(z);
+      if (offen.length < 2 || angezeigt.length !== offen.length || offen.some((d, i) => d !== angezeigt[i])) return false;
+      const b = { ...z.bestaetigungen };
+      for (const d of offen) b[d.datensatz] = true;
+      setze({ bestaetigungen: b, sammelZeilen: [...z.sammelZeilen, ...offen.map((d) => d.datensatz)], ...verwerfeVorschau() });
       return true;
     },
     einheitenAnlegen: (wert) => { if (z.laeuft) return false; setze({ einheitenAnlegen: wert === true, ...verwerfeVorschau() }); return true; },
 
     vorschauErstellen: () => exklusiv(async (g) => {
+      if (z.veraltet) return false;
       const offen = unbestaetigteAktualisierungen(z.entscheidungen, z.bestaetigungen);
       if (offen.length) { setze({ fehler: fehlerText({ code: "AKTUALISIERUNG_OHNE_BESTAETIGUNG" }), fehlercode: "AKTUALISIERUNG_OHNE_BESTAETIGUNG" }); return false; }
-      const r = await schnittstelle.vorschau(vorschauAnfrage({ vorgang: z.vorgang, entscheidungen: z.entscheidungen,
-        bestaetigungen: z.bestaetigungen, einheitenAnlegen: z.einheitenAnlegen }));
+      const r = await schnittstelle.vorschau(vorschauAnfrage(z));
+      if (g === gen && !r.ok && r.code === "VORSCHAU_VERALTET") standVeraltet();
       if (g !== gen) return false;
       if (!r.ok) {
         setze({ fehler: fehlerText(r), fehlercode: r.code, ...(r.code === "NICHT_GEFUNDEN" ? { ...verwerfeVorschau(), schritt: "wahl", vorgang: null } : {}) });
@@ -267,7 +296,7 @@ export function erzeugeAblauf(schnittstelle) {
       if (z.schritt !== "vorschau" || !z.bereit || !z.bestaetigungscode || !z.bestaetigt) return false;
       setze({ uebernimmt: true });
       let r;
-      try { r = await schnittstelle.uebernahme({ vorgang: z.vorgang, bestaetigung: z.bestaetigungscode }); }
+      try { r = await schnittstelle.uebernahme({ vorgang: z.vorgang, bestaetigung: z.bestaetigungscode, ...(z.planRevision ? { planRevision: z.planRevision } : {}) }); }
       finally { if (g === gen) setze({ uebernimmt: false }); }
       if (g !== gen) return false;
       /* Antwort verloren (Netz, Proxy, unlesbarer Rumpf): Der Server kann schon geschrieben haben. */
@@ -279,7 +308,7 @@ export function erzeugeAblauf(schnittstelle) {
       if (!r.ok && r.code === "BEREITS_UEBERNOMMEN" && r.mehr?.ergebnis?.zaehler) r = { ok: true, daten: r.mehr.ergebnis };
       if (!r.ok) {
         if (r.code === "NICHT_GEFUNDEN") setze({ ...verwerfeVorschau(), schritt: "wahl", vorgang: null });
-        else if (r.code === "VORSCHAU_VERALTET") setze({ ...verwerfeVorschau(), schritt: "pruefen" });
+        else if (r.code === "VORSCHAU_VERALTET") standVeraltet();
         setze({ fehler: fehlerText(r), fehlercode: r.code });
         return false;
       }

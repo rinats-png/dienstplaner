@@ -26,6 +26,8 @@ import {
   SUPPORT_UHR_TOLERANZ_MS,
   SupportzugriffFehler,
   supportEinsichtLesen,
+  supportEinsichtNochAktiv,
+  supportZielkennung,
   supportGrantErstellen,
   supportGrantWiderrufen,
   supportGrantsAuflisten,
@@ -302,6 +304,12 @@ export default async function handler(req) {
     if (!auth.ok) return auth.antwort;
     const b = await bremse("lesen", kennungPerson(auth.sitzung));
     if (!b.frei) return zuVielAntwort(b.wartet);
+    const ansicht = url.searchParams.get("ansicht");
+    if (ansicht === "kennung") {
+      const kennung = supportZielkennung(auth.sitzung);
+      return kennung ? jsonAntwort({ ok: true, kennung })
+        : fehlerAntwort(403, "KEINE_KENNUNG", "Für diese Sitzung ist keine Support-Kennung verfügbar.");
+    }
     const raum = url.searchParams.get("raum") || "";
     const qaRaum = qaBetreiberRaum(auth.sitzung);
     if (qaRaum && raum.trim() !== qaRaum) {
@@ -310,6 +318,10 @@ export default async function handler(req) {
     const mandantId = url.searchParams.get("mandantId") || "";
     const grantId = url.searchParams.get("grantId") || "";
     try {
+      if (ansicht === "status") {
+        const aktiv = await supportEinsichtNochAktiv({ store, raum, mandantId, grantId, betreiberSitzung: auth.sitzung });
+        return jsonAntwort({ ok: true, aktiv });
+      }
       const erg = await supportEinsichtLesen({
         store,
         raum,

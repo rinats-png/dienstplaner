@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { C } from "../farben.js";
+import { Supporteinsicht } from "./supportzugriff.jsx";
 import { H1, Card, CardHead, Pill, Btn, Inp, Sel, Field, Leer, Laden, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { eur } from "../lib/format.js";
 import { NUM } from "../ui/thema.js";
@@ -120,6 +121,7 @@ function zeitAnzeige(iso) {
 
 export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false }) {
   const istBetreiber = modus === "betreiber";
+  const betreiberZugang = istBetreiber && typeof zugangsdaten === "function" ? zugangsdaten() : null;
   const istDemo = demo === true || !!(sitz && sitz.demo === true)
     || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const [liste, setListe] = useState([]);
@@ -287,6 +289,10 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db, demo = false })
         <Card role="status" aria-live="polite" still style={{ padding: "14px var(--pad-x, 20px)", borderLeft: `3px solid ${C.ok}`, background: C.okLight }}>
           <div style={{ fontSize: 13.5, color: C.ok, fontWeight: 600 }}>{meldung}</div>
         </Card>
+      )}
+
+      {!istDemo && betreiberZugang?.rolle === "betreiber" && (
+        <Supporteinsicht key={betreiberZugang.inhaber} zweifaktor={betreiberZugang.zweifaktor === true} />
       )}
 
       {/* Schrittanzeige 1–16 */}

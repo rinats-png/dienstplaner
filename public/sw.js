@@ -333,8 +333,9 @@ self.addEventListener("fetch", (e) => {
      schlimmer als gar keiner. */
   if (url.pathname === "/api/bestand") {
     e.respondWith((async () => {
-      const sitzung = await sitzungsmarke(req);
+      /* Auch während der asynchronen Sitzungsprüfung kann eine Abmeldung eintreffen. */
       const stand = datenLoeschStand;
+      const sitzung = await sitzungsmarke(req);
       const offlineWert = req.headers ? String(req.headers.get("x-centric-offline-erlaubt") || "").trim().toLowerCase() : "";
       const offlineGesperrt = offlineWert === "nein";
       try {
@@ -373,16 +374,20 @@ self.addEventListener("fetch", (e) => {
           await datenCachesLoeschen().catch(() => {});
           throw fehler;
         }
+        if (!sitzung || datenLoeschStand !== stand) throw fehler;
         const c = await caches.open(DATEN);
         const alt = await c.match("bestand");
         /* Der Stand gehört der Sitzung, mit der er geholt wurde. Wer sich mit
            einem anderen Zugang meldet (Rollenwechsel), bekommt ihn nie zu
            sehen — auch dann nicht, wenn das Aufräumen beim Abmelden ausblieb. */
-        if (!alt || !sitzung || alt.headers.get(SITZUNGSKOPF) !== sitzung) throw fehler;
+        if (datenLoeschStand !== stand || !alt || alt.headers.get(SITZUNGSKOPF) !== sitzung) throw fehler;
         const kopf = new Headers(alt.headers);
         kopf.delete(SITZUNGSKOPF);
         kopf.set("x-centric-offline", "ja");
-        return new Response(await alt.blob(), { status: 200, headers: kopf });
+        /* Ein bereits gelesener Cache-Treffer bleibt nach caches.delete verwendbar. */
+        const rumpf = await alt.blob();
+        if (datenLoeschStand !== stand) throw fehler;
+        return new Response(rumpf, { status: 200, headers: kopf });
       }
     })());
   }

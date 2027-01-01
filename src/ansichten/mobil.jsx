@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import * as SP from "../speicher.js";
 import { istUngeplant } from "../istdaten.js";
-import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from "../stempelvorgang.js";
+import { positionHolen, stempelVorgang, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from "../stempelvorgang.js";
 import { nachtschwelle, nachtAnteil, einheitAm, landFuerEinheit } from "../../server/lib/fachpruefung.mjs";
 import { verknuepfungAnwenden, reiterHoeren, mitteilungsSprung } from "../verknuepfung.js";
 import { meineMitteilungen, angezeigte } from "../lib/mitteilungsliste.js";
@@ -19,7 +19,7 @@ import { feiertag } from "../../server/lib/feiertage.mjs";
 import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
 import { EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
-import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
+import { AufgabeSymbol, GEO_HINWEIS, stempelOrtungNoetig, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { AenderungenKarte } from "./intelligence/Aenderungsuebersicht.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
@@ -352,7 +352,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
 export function MStempel({ sitz, akt, vorgang }) {
   const m = sitz.mandant, p = sitz.person;
   const { datum, st, vortag, veraltet, nachtEnde, abschnitt } = vorgang || stempelVorgang(m, p, heute());
-  const geoAn = geoPruefungAn(m);
+  const [ortung, setOrtung] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const [pause, setPause] = useState(() => pauseVorgabe(m, p, datum, abschnitt));
   const schluessel = `${p ? p.id : ""}|${datum || ""}|${abschnitt || 1}`;
@@ -364,15 +364,22 @@ export function MStempel({ sitz, akt, vorgang }) {
   }, [schluessel, m, p, datum, abschnitt]);
   const stempeln = (art, tag = datum) => {
     if (laeuft) return;
+    const geoAn = stempelOrtungNoetig(m, p, art, tag);
+    setOrtung(geoAn);
     setLaeuft(true);
     /* Gesperrt bis zum Ende, auch der Wiederholungen nach 429 (Review-Auflage N1). */
     const pz = pauseZumStempel(art, st, pause);
-    positionHolen(geoAn, (k, grund) => { const ort = koordMitGrund(k, grund); Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); });
+    positionHolen(geoAn, (k, grund) => {
+      const ort = koordMitGrund(k, grund);
+      setOrtung(false);
+      try { Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); }
+      catch { setLaeuft(false); }
+    });
   };
   const Flaeche = ({ kind, onClick, children }) => (
     <button onClick={onClick} disabled={laeuft} className={`btn btn-${kind}`}
       style={{ width: "100%", height: 56, fontSize: 16.5, fontWeight: 650, borderRadius: "var(--v4-r-gross)" }}>
-      {laeuft ? (geoAn ? "Standort wird geprüft …" : "Wird gespeichert …") : children}</button>);
+      {laeuft ? (ortung ? "Standort wird geprüft …" : "Wird gespeichert …") : children}</button>);
 
   /* Nachtdienst von gestern ohne Einstempeln (WP-17, F1/W3). */
   if (!st && nachtEnde) return (<>
@@ -383,7 +390,7 @@ export function MStempel({ sitz, akt, vorgang }) {
     <Flaeche kind="quiet" onClick={() => stempeln("start", heute())}>Einstempeln</Flaeche></>);
   if (!st) return (<>
     <Flaeche kind="primary" onClick={() => stempeln("start")}>Einstempeln</Flaeche>
-    {geoAn && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 9, lineHeight: 1.45 }}>{GEO_HINWEIS}</div>}</>);
+    {stempelOrtungNoetig(m, p, "start", datum) && <div style={{ fontSize: 12, color: C.dimmer, marginTop: 9, lineHeight: 1.45 }}>{GEO_HINWEIS}</div>}</>);
   /* Beginn über 20 Stunden alt: kein normaler Abschluss. Das Ende lässt sich
      trotzdem erfassen (der Server markiert es START_VERALTET), damit nichts
      verloren geht; die Arbeitszeit ergänzt die Leitung. */

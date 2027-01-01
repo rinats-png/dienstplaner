@@ -2,10 +2,14 @@
 import { personTag } from "../lib/fachlogik.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { GEO_DATENSCHUTZ_TEXT } from "../../server/lib/geo.mjs";
+import { geplanterDienst, heuteBerlin, stempelZiel } from "../../server/lib/zeiterfassung.mjs";
+import { geteilterPlanDienst } from "../../server/lib/modul-stempelabschnitt.mjs";
 import { C } from "../farben.js";
 import { Inp, Btn, Pill } from "../ui/bausteine.jsx";
-import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText, mitVorlaeufigen } from "../stempelvorgang.js";
+import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText, mitVorlaeufigen, einsatzortAnzeige } from "../stempelvorgang.js";
 import { vorlaeufige } from "../stempelpuffer.js";
+import { stempelInhaber } from "../speicher.js";
+import { addDays } from "../regelwerk.js";
 import { heute, uhrzeitText } from "../lib/datum.js";
 import { useEffect, useRef, useState } from "react";
 import { NUM } from "../ui/thema.js";
@@ -23,6 +27,31 @@ export const AufgabeSymbol = ({ art }) => AUFGABE_SYMBOL[art]
 /* ------------------------------- Stempeluhr ------------------------------ */
 /* Was bei eingeschalteter Geo-Prüfung gespeichert wird — und was nicht. */
 export const GEO_HINWEIS = GEO_DATENSCHUTZ_TEXT;
+
+/* Bei eingeschalteter Prüfung entfällt die Messung nur bei eindeutigem Außendienst.
+   Maßgeblich ist der Stempeltag wie auf dem Server, auch bei Nachtdiensten und
+   geteilten Diensten. Das Geo-Urteil selbst bleibt dem Server vorbehalten. */
+export function stempelOrtungNoetig(m, p, art, tag) {
+  if (!geoPruefungAn(m)) return false;
+  try {
+    const inhaber = stempelInhaber();
+    const eigene = inhaber ? vorlaeufige().filter((e) => e && e.inhaber === inhaber) : [];
+    const einstempeln = mitVorlaeufigen(m.einstempeln, p.id, eigene);
+    const jetzt = new Date();
+    const d = heuteBerlin(jetzt);
+    const zweiterAbschnittOffen = art === "start" && !einstempeln[`${p.id}|${d}`]
+      && !!geteilterPlanDienst(m, p, addDays(d, -1));
+    const ziel = stempelZiel({ ...m, einstempeln }, p, art, jetzt, tag, { zweiterAbschnittOffen });
+    if ("status" in ziel) return true;
+    const id = geplanterDienst(m, p, ziel.datum);
+    const da = id ? (m.dienstarten || []).find((x) => x && x.id === id) : null;
+    if (id && !da) return true;
+    return einsatzortAnzeige(m, p, ziel.datum, da).art !== "aussendienst";
+  } catch {
+    /* Bei unvollständigem Plan bleibt die betriebliche Prüfung erhalten. */
+    return true;
+  }
+}
 
 /**
  * Pause beim Ausstempeln (WP-16): vorbelegt mit der Pause der geplanten Dienstart, sonst leer.
@@ -64,7 +93,7 @@ export function PauseFeld({ wert, setWert, gross, tag = false }) {
 export function Stempeluhr({ sitz, akt, vorgang }) {
   const m = sitz && sitz.mandant, p = sitz && sitz.person;
   const { datum, st, vortag, veraltet, nachtEnde, abschnitt } = vorgang || (m && p ? stempelVorgang(m, p, heute()) : { datum: null, st: null, vortag: false, veraltet: false, nachtEnde: false });
-  const geoAn = m ? geoPruefungAn(m) : false;
+  const [ortung, setOrtung] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const [pause, setPause] = useState(() => (m && p ? pauseVorgabe(m, p, datum, abschnitt) : ""));
   const schluessel = `${p ? p.id : ""}|${datum || ""}|${abschnitt || 1}`;
@@ -79,17 +108,20 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
   /* Position nur bei eingeschalteter Geo-Prüfung; die Stempelzeit hängt nie davon ab. */
   const stempeln = (art, tag = datum) => {
     if (laeuft) return;
+    const geoAn = stempelOrtungNoetig(m, p, art, tag);
+    setOrtung(geoAn);
     setLaeuft(true);
     /* Gesperrt bis zum Ende — auch der Wiederholungen nach 429 (WP-47,
        Review-Auflage N1); sonst tippt man währenddessen ein zweites Mal. */
     const pz = pauseZumStempel(art, st, pause);
     positionHolen(geoAn, (koord, grund) => {
       const ort = koordMitGrund(koord, grund);
+      setOrtung(false);
       try { Promise.resolve(akt.stempeln(p.id, tag, art, ort, pz)).finally(() => setLaeuft(false)); }
       catch { setLaeuft(false); }
     });
   };
-  const wartet = geoAn ? "Standort wird geprüft …" : "Wird gespeichert …";
+  const wartet = ortung ? "Standort wird geprüft …" : "Wird gespeichert …";
 
   /* Nachtdienst von gestern ohne Einstempeln (F1): Dienstende anbieten. */
   if (!st && nachtEnde) return (
@@ -105,7 +137,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     <div style={{ textAlign: "right" }}>
       <Btn kind="primary" disabled={laeuft} onClick={() => stempeln("start")}>
         {laeuft ? wartet : "Einstempeln"}</Btn>
-      {geoAn && <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 7, maxWidth: 230, lineHeight: 1.4 }}>
+      {stempelOrtungNoetig(m, p, "start", datum) && <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 7, maxWidth: 230, lineHeight: 1.4 }}>
         {GEO_HINWEIS}</div>}
     </div>);
   /* Wie MStempel: ein veralteter Beginn ist kein normaler Abschluss. */

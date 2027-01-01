@@ -25,7 +25,7 @@ import { n1, sgnIst } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { RECHTE_GRUPPEN, rechteDerRolle, rollenName } from "../lib/rollen.js";
 import { einheitAm, eintrittFehlt, imDienst } from "../../server/lib/fachpruefung.mjs";
-import { kuenftigerBeginn } from "../../server/lib/beschaeftigung.mjs";
+import { ausgetretenAm, kommenderEintritt } from "../lib/personal-stichtag.js";
 import { useListenFenster, LISTEN_SCHWELLE } from "../lib/listenfenster.js";
 import "./tablet-kernansichten.css";
 
@@ -60,14 +60,14 @@ export function filterPersonen(mandant, personen, {
 
   return personen.filter((p) => {
     if (!p) return false;
-    const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
-    const refTag = kuenftig ? kuenftigerBeginn(p, d0) : d0;
+    const kuenftig = kommenderEintritt(p, d0);
+    const refTag = kuenftig || d0;
 
     if (mandant && !personAmStandort(mandant, p, standortId, refTag)) return false;
     if (einheitId !== "alle" && einheitAm(p, refTag) !== einheitId) return false;
 
     if (statusFilter === "aktiv" && (!imDienst(p, d0) && !kuenftig)) return false;
-    if (statusFilter === "aus" && !p.austritt) return false;
+    if (statusFilter === "aus" && !ausgetretenAm(p, d0)) return false;
     if (statusFilter === "abwesend") {
       const abw = mandant ? abwesenheitAm(mandant, p.id, d0) : null;
       if (!abw) return false;
@@ -213,7 +213,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
     if (!m || !Array.isArray(m.personen)) return [];
     return m.personen.filter((p) => {
       if (!p) return false;
-      const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
+      const kuenftig = kommenderEintritt(p, d0);
       return imDienst(p, d0) || Boolean(p.austritt) || eintrittFehlt(p) || kuenftig;
     });
   }, [m, d0]);
@@ -280,8 +280,8 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
       );
     }
 
-    const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
-    const refTag = kuenftig ? kuenftigerBeginn(p, d0) : d0;
+    const kuenftig = kommenderEintritt(p, d0);
+    const refTag = kuenftig || d0;
     const eh = einheitMap.get(String(einheitAm(p, refTag)));
     const st = eh && eh.standortId ? standortMap.get(String(eh.standortId)) : null;
     const abw = abwesenheitAm(m, p.id, d0);
@@ -319,7 +319,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
             <div className="tk-badge-zeile" style={{ marginTop: 8 }}>
               <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
               {p.austritt ? (
-                <Pill tone="danger" size="sm">Austritt {fDatum(p.austritt)}</Pill>
+                <Pill tone={ausgetretenAm(p, d0) ? "danger" : "info"} size="sm">Austritt {fDatum(p.austritt)}</Pill>
               ) : kuenftig ? (
                 <Pill tone="info" size="sm">Eintritt {fDatum(refTag)}</Pill>
               ) : abw ? (
@@ -478,7 +478,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
               </div>
               <div className="tps-dl-zeile">
                 <dt>Kontostatus</dt>
-                <dd>{p.status === "gesperrt" ? "Gesperrt" : p.austritt ? "Beendet" : "Regulär"}</dd>
+                <dd>{p.status === "gesperrt" ? "Gesperrt" : ausgetretenAm(p, d0) ? "Beendet" : kuenftig ? "Eintritt geplant" : "Regulär"}</dd>
               </div>
             </dl>
             {rechteGruppen.length > 0 && (
@@ -575,12 +575,12 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
                 <tbody>
                   {sichtbare.map((p) => {
                     const istAktiv = aktivPerson && String(aktivPerson.id) === String(p.id);
-                    const kuenftig = !eintrittFehlt(p) && Boolean(kuenftigerBeginn(p, d0)) && !p.austritt && p.status !== "gesperrt";
-                    const eh = einheitMap.get(String(einheitAm(p, kuenftig ? kuenftigerBeginn(p, d0) : d0)));
+                    const kuenftig = kommenderEintritt(p, d0);
+                    const eh = einheitMap.get(String(einheitAm(p, kuenftig || d0)));
                     const rolleVoll = rollenName(m, p.rolle);
                     const funktionText = typeof p.funktion === "string" ? p.funktion.trim() : "";
                     const austrittText = p.austritt
-                      ? (p.austritt < d0 ? "ausgetreten" : `Austritt ${fDatum(p.austritt)}`)
+                      ? (ausgetretenAm(p, d0) ? "ausgetreten" : `Austritt ${fDatum(p.austritt)}`)
                       : "";
                     const zeilenUntertitel = [
                       funktionText || (!eh || p.austritt ? rolleVoll : ""),
@@ -590,7 +590,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
                     return (
                       <tr
                         key={p.id}
-                        className={`row tps-row${istAktiv ? " tps-person--aktiv" : ""}${p.austritt ? " tps-person--aus" : ""}`}
+                        className={`row tps-row${istAktiv ? " tps-person--aktiv" : ""}${ausgetretenAm(p, d0) ? " tps-person--aus" : ""}`}
                       >
                         <td
                           {...klickbar(() => oeffneZeile(p.id))}
@@ -606,7 +606,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
                               <b>{p.nachname}, {p.vorname}</b>
                               <small title={zeilenUntertitel}>{zeilenUntertitel}</small>
                             </span>
-                            {p.austritt ? (
+                            {ausgetretenAm(p, d0) ? (
                               <Pill tone="danger" size="sm">Aus</Pill>
                             ) : (
                               <span className="tps-rolle" title={rolleVoll}>

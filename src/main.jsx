@@ -6,6 +6,7 @@ if (SP.angemeldet()) appLaden().catch(() => {});
 let appVorab = SP.angemeldet();
 const appVorladen = () => { if (!appVorab) { appVorab = true; appLaden().catch(() => {}); } };
 import * as SP from "./speicher.js";
+import { websiteEinstieg } from "./lib/website-einstieg.js";
 import "./schrift.css";
 import "./crystal15/index.js";
 import { C, dunkelAktiv } from "./farben.js";
@@ -973,7 +974,8 @@ function Einstieg() {
   const [aktiverDemoId, setAktiverDemoId] = useState(null);
   const [begruessung, setBegruessung] = useState(null);
   const [demos, setDemos] = useState(null);
-  const [demosOffen, setDemosOffen] = useState(false);
+  const [website] = useState(() => !an && !SITZUNGSENDE_BEIM_START ? websiteEinstieg(window.location) : null);
+  const [demosOffen, setDemosOffen] = useState(website?.demo === true);
   /* B-L4: nach dem Sitzungsende (src/app/sitzungsende.js) gleich die Anmeldung mit Code und dem Hinweis. */
   const [mitCode, setMitCode] = useState(!!SITZUNGSENDE_BEIM_START);
   /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */
@@ -1169,6 +1171,11 @@ function Einstieg() {
                 ? "Für die Verwaltung von Mandanten, Zugängen und Rechnungen. Die Sitzung läuft nach zwei Stunden ab."
                 : "Melde dich mit deinem Zugangscode oder einem bestehenden E-Mail-Konto an."}
             </p>
+            {!betreiber && !mitCode && website && (!website.demo || demos?.length > 0) && (
+              <p className="c16-selbst-ruhig">{website.text}{" "}
+                {!website.demo && <button type="button" className="c16-preise-link"
+                  onClick={(e) => { merkeAusloeser(e); setPreise(true); }}>Preise ansehen</button>}
+              </p>)}
             {SITZUNGSENDE_BEIM_START && (
               <p id="sitzungsende-hinweis" role="status" style={{ fontSize: 13.5, color: C.text, lineHeight: 1.55, margin: "-8px 0 16px" }}>
                 {SITZUNGSENDE_BEIM_START}</p>)}

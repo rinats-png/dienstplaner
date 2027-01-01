@@ -7,9 +7,9 @@
    Auskunft der eigenen Person der Sitzung und protokolliert sie. Kein neues Recht, keine neue Schnittstelle.
    Gibt der Browser die Datei nicht frei, steht der Text im Blatt zum Kopieren (am Telefon gibt es das Ausgabefenster der
    Rechneransicht nicht); lehnt der Server ab, nennt die Meldung den Grund und es gibt keine Datei.
-   Die Komponente ist eine reine Funktion ihrer Eigenschaften (kein Haken außer dem Zustand der Ersatzausgabe).
+   Die Ersatzausgabe bleibt auf den aktuellen Betrieb und die anfragende Person beschränkt.
    ========================================================================== */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { C } from "../farben.js";
 import { Btn } from "../ui/bausteine.jsx";
 import * as SP from "../speicher.js";
@@ -33,14 +33,25 @@ export async function meineAuskunft({ p, melde, lokal = null, erzeugen = auskunf
 /**
  * @param {{ p: any, melde: (t: string) => void, lokal?: (pid: string) => any, erzeugen?: typeof auskunftVomServer, angemeldet?: () => boolean }} props
  */
-export function MeineDaten({ p, melde, lokal = null, erzeugen = auskunftVomServer, angemeldet = SP.angemeldet }) {
+export function MeineDaten(props) {
+  if (props.p?.id === null || props.p?.id === undefined) return null;
+  const zugang = SP.zugangsdaten();
+  const key = JSON.stringify([zugang?.inhaber, zugang?.betrieb, zugang?.person, zugang?.rolle, props.p.id]);
+  return <AuskunftBlatt key={key} {...props} />;
+}
+
+function AuskunftBlatt({ p, melde, lokal = null, erzeugen = auskunftVomServer, angemeldet = SP.angemeldet }) {
+  const gesperrt = useRef(false);
   const [ausgabe, setAusgabe] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const absatz = { fontSize: 14, color: C.dim, lineHeight: 1.55, margin: "0 0 14px" };
   const los = async () => {
+    if (gesperrt.current) return;
+    gesperrt.current = true;
     setLaeuft(true); setAusgabe(null);
     try { setAusgabe(await meineAuskunft({ p, melde, lokal, erzeugen, angemeldet })); }
-    finally { setLaeuft(false); }
+    catch { melde("Die Auskunft konnte nicht ausgegeben werden. Bitte erneut versuchen."); }
+    finally { gesperrt.current = false; setLaeuft(false); }
   };
   return (
     <div>

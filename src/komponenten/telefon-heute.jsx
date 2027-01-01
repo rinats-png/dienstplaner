@@ -10,6 +10,7 @@
    ========================================================================== */
 import { addDays, dow, toMin, dauer } from "../regelwerk.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { einsatzortAnzeige } from "../stempelvorgang.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { DOW, fLang } from "../lib/datum.js";
 import { n1 } from "../lib/format.js";
@@ -31,13 +32,17 @@ export function TelefonKopf({ p, d0 }) {
 }
 
 /** Zeile unter der Uhrzeit der Dienstkarte (Referenz 43: „Wohnbereich 2 · in 2 Std. 40 Min.“): Bereich der Person an dem Tag,
- *  Ort der Dienstart, dann die Zeit bis Dienstbeginn — ab Beginn die Dauer des Dienstes. */
+ *  wirksamer Ort, dann die Zeit bis Dienstbeginn — ab Beginn die Dauer des Dienstes. */
 export function heldOrt(m, p, d, da, jetzt = new Date()) {
   const e = (m.einheiten || []).find((x) => x.id === einheitAm(p, d));
+  const ort = einsatzortAnzeige(m, p, d, da);
+  /* Tageszuordnungen haben Vorrang. Bei einem ungültigen Einsatzort keinen anderen Ort suggerieren. */
+  const ortText = ort.ungueltig ? "Einsatzort nicht nutzbar"
+    : ort.art === "standort" && ort.quelle === "dienstart" ? da.ort : ort.label;
   const rest = toMin(da.start) - (jetzt.getHours() * 60 + jetzt.getMinutes());
   const std = Math.floor(rest / 60), min = rest % 60;
   const zeit = rest > 0 ? `in ${[std ? `${std} Std.` : "", min ? `${min} Min.` : ""].filter(Boolean).join(" ")}` : `${n1(dauer(da))} h`;
-  return [e ? e.name : null, da.ort || null, zeit].filter(Boolean).join(" · ");
+  return [e ? e.name : null, ortText, zeit].filter(Boolean).join(" · ");
 }
 
 /** Abgezogene Pause der Dienstart, sonst leer — erklärt den Unterschied zwischen Uhrzeiten und Stunden. */

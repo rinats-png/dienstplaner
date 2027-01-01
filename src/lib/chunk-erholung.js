@@ -20,6 +20,8 @@
         Weiterreichen an die ErrorBoundary (AnsichtFehlerSchutz).
    ========================================================================== */
 
+import { fluechtigeStempelOffen } from "../stempelpuffer.js";
+
 export const CHUNK_NEULADEN_SCHLUESSEL = "centric_chunk_reload_v1";
 export const CHUNK_NEULADEN_SPERRE_MS = 60 * 1000;
 
@@ -86,7 +88,7 @@ export function chunkNeuladenVersuchen({
   swWartend,
 } = {}) {
   const ausstehend = typeof hatAusstehend === "function" ? !!hatAusstehend() : !!hatAusstehend;
-  if (!online || ausstehend) return false;
+  if (!online || ausstehend || fluechtigeStempelOffen()) return false;
   if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function") {
     return false;
   }

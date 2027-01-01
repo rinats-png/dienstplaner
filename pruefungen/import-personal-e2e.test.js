@@ -364,8 +364,8 @@ describe("E2E 5 UI-Schicht gegen Endpunkt: Pfade und Feldnamen", { timeout: 1200
     expect(aufrufe.every((x) => x.methode === "POST")).toBe(true);
     expect(aufrufe[0].typ).toBe("application/octet-stream");
     expect(aufrufe[1].rumpfSchluessel).toEqual(["blatt", "vorgang"]);                     // zuordnung: undefined wird nicht gesendet
-    expect(aufrufe[2].rumpfSchluessel).toEqual(["bestaetigungen", "einheitenAnlegen", "entscheidungen", "vorgang"]);
-    expect(aufrufe[3].rumpfSchluessel).toEqual(["bestaetigung", "vorgang"]);
+    expect(aufrufe[2].rumpfSchluessel).toEqual(["analyseNr", "bestaetigungen", "einheitenAnlegen", "entscheidungen", "planRevision", "vorgang"]);
+    expect(aufrufe[3].rumpfSchluessel).toEqual(["bestaetigung", "planRevision", "vorgang"]);
     /* Antwortfelder, die die UI liest, kommen vom Endpunkt in dieser Form an (bereits im Ablauf geprüft; hier die Schlüssel). */
     const z = a.zustand();
     expect(z.schritt).toBe("fertig");

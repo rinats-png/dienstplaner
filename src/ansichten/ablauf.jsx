@@ -9,6 +9,7 @@ import { n1, istPlatzhalterName } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { darf } from "../lib/berechtigung.js";
+import { oeffenbar } from "../komponenten/hilfe-regel.jsx";
 import { rolle, anzahlWort } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
@@ -101,9 +102,10 @@ export const ROLLE_KURZ = { leitung: "Organisationsleitung", planer: "Planung", 
 
 /** Ist diese Station Sache der angemeldeten Person? */
 export function meineStation(sitz, st) {
+  if (!oeffenbar(st.ziel, sitz)) return false;
   if (st.rolle === "alle") return true;
   if (st.rolle === "leitung") return darf(sitz, "org.edit");
-  if (st.rolle === "planer") return darf(sitz, "pattern.edit") || darf(sitz, "plan.publish");
+  if (st.rolle === "planer") return darf(sitz, st.ziel === "folge" ? "pattern.edit" : "plan.publish");
   if (st.rolle === "subplaner") return darf(sitz, "plan.edit.unit");
   return false;
 }
@@ -223,7 +225,7 @@ export const EINFUEHRUNG = {
       text: "Ein Zyklus und ein Startpunkt je Gruppe — daraus wird der Plan für jeden Tag berechnet. Der Einrichtungsassistent bietet geprüfte Modelle mit gerechneten Kennzahlen: Wochenstunden, längste Dienstserie, Deckungslücken." },
     { titel: "Planen und prüfen", ziel: "plan",
       text: "Der Monatsplan zeigt alle Gruppen. Die Prüfung meldet Unterbesetzung, Ruhezeitverstöße und fehlende Qualifikationen. Der Planungsassistent füllt offene Stellen automatisch — nichts wird ohne deine Freigabe übernommen." },
-    { titel: "Freigeben", ziel: "plan",
+    { titel: "Freigeben", ziel: "plan", recht: "plan.publish",
       text: "Mit der Freigabe wird der Monat verbindlich. Ab dann löst jede Änderung eine Mitteilung an die Betroffenen aus, und der Planstandvergleich zeigt, was sich seither geändert hat." },
     { titel: "Im laufenden Betrieb", ziel: "lage",
       text: "Das Lagebild zeigt die Besetzung von heute. Bei einer Lücke führt ein Klick zur Schnellbesetzung: Ersatz vorschlagen lassen, Folgen prüfen, eintragen — oder eine Anfrage versenden." },
@@ -280,7 +282,13 @@ export function Einfuehrung({ sitz, akt, gehZu, onClose }) {
   const ueberspringen = () => { akt.einfuehrungFertig(); onClose(); };
   const blatt = useRef(null);
   useDialogFokus(blatt, true, ueberspringen);
-  const springen = () => { if (s.ziel) { akt.einfuehrungSchritt(i); gehZu(s.ziel); onClose(); } };
+  const ziel = (!s.recht || darf(sitz, s.recht)) ? oeffenbar(s.ziel, sitz) : null;
+  const springen = (ansicht) => {
+    if (!oeffenbar(ansicht, sitz)) return;
+    akt.einfuehrungSchritt(i);
+    gehZu(ansicht);
+    onClose();
+  };
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 96, background: "var(--c-ueberlagerung)",
@@ -317,7 +325,7 @@ export function Einfuehrung({ sitz, akt, gehZu, onClose }) {
 
         {s.diagramm && (
           <div style={{ marginBottom: 22 }}>
-            <Ablaufdiagramm sitz={sitz} gehZu={gehZu} kompakt />
+            <Ablaufdiagramm sitz={sitz} gehZu={springen} kompakt />
           </div>)}
 
         <div style={{ display: "flex", gap: 10, justifyContent: "space-between", flexWrap: "wrap",
@@ -325,7 +333,7 @@ export function Einfuehrung({ sitz, akt, gehZu, onClose }) {
           <Btn kind="quiet" disabled={i === 0} onClick={() => { setI(i - 1); akt.einfuehrungSchritt(i - 1); }}>
             Zurück</Btn>
           <div style={{ display: "flex", gap: 10 }}>
-            {s.ziel && <Btn onClick={springen}>Dorthin wechseln</Btn>}
+            {ziel && <Btn onClick={() => springen(ziel)}>Dorthin wechseln</Btn>}
             <Btn kind="primary" onClick={weiter}>{letzter ? "Rundgang beenden" : "Weiter"}</Btn>
           </div>
         </div>

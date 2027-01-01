@@ -22,6 +22,7 @@
    ========================================================================== */
 import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js"; import { ohneImeNachtrag } from "./v4-rahmen-nachtrag.mjs";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
 import { describe, it, expect } from "vitest";
+import { ohneCodexIntegration } from "./codex-integration-nachtrag.mjs";   // Codex-Integration App #214, Kommentar dort
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,7 +60,7 @@ import { ohneW13Betreiber2fa } from "./w13-betreiber-sitz-nachtrag.mjs";   // Wa
 import { ohneW12DesktopUx } from "./w12-desktop-ux-nachtrag.mjs";   // W12-FIX-DESKTOP-UX / F-04: Betriebsauswahl min(420px, 100%)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => ohneW13Betreiber2fa(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
+const lies = (d) => ohneW13Betreiber2fa(d, ohneCodexIntegration(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")));
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan bis Telefonschale, #459). */
 const BASIS = "b9ab081a";

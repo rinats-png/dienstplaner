@@ -208,7 +208,7 @@ import { TarifbindungKarte } from "./komponenten/tarifbindung-karte.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
 import { darf, krankRolle } from "./lib/berechtigung.js";
 import { wartendeVergaben } from "./lib/offene-schichten.js";
-import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
+import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, matrixRechtFest, rechteDerRolle } from "./lib/rollen.js";
 import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
 import { ResturlaubBand, ResturlaubSchalter, BestandGroesseHinweis } from "./ansichten/resturlaub-hinweise.jsx";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
@@ -1069,7 +1069,7 @@ function Betrieb({ sitz, akt }) {
                   {ROLLEN.filter((r) => !r.extern).map((r) => {
                     /* RB-1: plan.publish ist fest (Leitung und Planung), die Zelle lässt sich nicht umschalten. */
                     const an = rechteDerRolle(m.matrix, r.id).includes(id), festesRecht = FESTE_RECHTE.includes(id),
-                      fest = r.id === "leitung" || festesRecht;
+                      fest = matrixRechtFest(r.id, id);
                     return (<td key={r.id} style={{ padding: "10px 8px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "center" }}>
                       {/* Gesetzt: gefüllte Fläche in der Rollenfarbe mit
                           weißem Haken. Nicht gesetzt: ein leerer Ring, kein
@@ -1082,7 +1082,7 @@ function Betrieb({ sitz, akt }) {
                         aria-disabled={fest ? "true" : undefined}
                         aria-label={`${label} — ${rollenName(m, r.id)}: ${an ? "erlaubt" : "nicht erlaubt"}`}
                         title={festesRecht ? "Verbindlich freigeben dürfen nur Leitung und Planung — nicht änderbar."
-                          : fest ? "Die Organisationsleitung hat immer alle Rechte."
+                          : fest ? "Dieses Recht ist für diese Rolle festgelegt."
                           : `${rollenName(m, r.id)}: ${an ? "erlaubt" : "nicht erlaubt"}`}
                         style={{ width: 25, height: 25, borderRadius: "var(--v4-r-klein)", cursor: fest ? "not-allowed" : "pointer",
                           display: "inline-flex", alignItems: "center", justifyContent: "center", padding: 0,

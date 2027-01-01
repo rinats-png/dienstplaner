@@ -18,6 +18,7 @@
    Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Am Ende die Karte „Identitätsklärung der Leitungen“ (ohne Schalter).
    ========================================================================== */
 import { useState, useEffect, useRef } from "react";
+import { PilotBerechtigte, personenLaden, personenSpeichern, personenBereit } from "../komponenten/pilot-berechtigte.jsx";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -589,8 +590,6 @@ function leerePilotEingabe(vorhanden, heuteTag) {
   const hk = pr && pr.hauptkontakt ? pr.hauptkontakt : {};
   const vt = pr && pr.vertretung ? pr.vertretung : {};
   const ve = pr && pr.vertragsempfaenger ? pr.vertragsempfaenger : {};
-  const ex = pr && Array.isArray(pr.exportberechtigte) && pr.exportberechtigte[0] ? pr.exportberechtigte[0] : {};
-  const lo = pr && Array.isArray(pr.loeschberechtigte) && pr.loeschberechtigte[0] ? pr.loeschberechtigte[0] : {};
   const ue = pr && pr.exportUebergabe ? pr.exportUebergabe : {};
   return {
     hkId: hk.id || "",
@@ -605,16 +604,8 @@ function leerePilotEingabe(vorhanden, heuteTag) {
     veBenanntDurch: ve.benanntDurch || "",
     veBenanntAm: ve.benanntAm || heuteTag,
     veGetrennt: ve.getrenntVonRechnungsempfaenger === true,
-    exId: ex.id || "",
-    exKanal: ex.kanal || "email",
-    exRef: ex.adresseRef || "",
-    exBenanntDurch: ex.benanntDurch || "",
-    exBenanntAm: ex.benanntAm || heuteTag,
-    loId: lo.id || "",
-    loKanal: lo.kanal || "email",
-    loRef: lo.adresseRef || "",
-    loBenanntDurch: lo.benanntDurch || "",
-    loBenanntAm: lo.benanntAm || heuteTag,
+    exportListe: personenLaden(pr?.exportberechtigte, heuteTag),
+    loeschListe: personenLaden(pr?.loeschberechtigte, heuteTag),
     zweiterKontaktwegKanal: (pr && pr.zweiterKontaktwegKanal) || "telefon",
     uebergabeModus: ue.modus || "centric_download",
     verschluesselung: ue.verschluesselung || "age",
@@ -687,22 +678,8 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
         benanntAm: pilot.veBenanntAm,
         benanntDurch: pilot.veBenanntDurch.trim(),
       },
-      exportberechtigte: [{
-        id: pilot.exId.trim(),
-        kanal: pilot.exKanal,
-        ...(pilot.exRef.trim() ? { adresseRef: pilot.exRef.trim() } : {}),
-        ausdruecklichBenannt: true,
-        benanntAm: pilot.exBenanntAm,
-        benanntDurch: pilot.exBenanntDurch.trim(),
-      }],
-      loeschberechtigte: [{
-        id: pilot.loId.trim(),
-        kanal: pilot.loKanal,
-        ...(pilot.loRef.trim() ? { adresseRef: pilot.loRef.trim() } : {}),
-        ausdruecklichBenannt: true,
-        benanntAm: pilot.loBenanntAm,
-        benanntDurch: pilot.loBenanntDurch.trim(),
-      }],
+      exportberechtigte: personenSpeichern(pilot.exportListe),
+      loeschberechtigte: personenSpeichern(pilot.loeschListe),
       zweiterKontaktwegKanal: pilot.zweiterKontaktwegKanal,
       exportUebergabe: pilot.uebergabeModus === "verschluesseltes_archiv"
         ? {
@@ -727,8 +704,8 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
     await laden();
   });
   const pilotBereit = pilot.hkId.trim() && pilot.vtId.trim() && pilot.veId.trim() && pilot.veGetrennt
-    && pilot.veBenanntDurch.trim() && pilot.exId.trim() && pilot.exBenanntDurch.trim()
-    && pilot.loId.trim() && pilot.loBenanntDurch.trim() && pilot.vermerk.trim().length >= 5
+    && pilot.veBenanntDurch.trim() && personenBereit(pilot.exportListe)
+    && personenBereit(pilot.loeschListe) && pilot.vermerk.trim().length >= 5
     && (pilot.uebergabeModus !== "verschluesseltes_archiv" || (pilot.passwortGetrennterWeg && pilot.archivKanal !== pilot.passwortKanal));
   const moeglich = detail ? FOLGE[detail.status] || [] : [];
   return (
@@ -803,16 +780,10 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
                   <Field label="Vertragsempfänger benannt durch"><Inp value={pilot.veBenanntDurch} maxLength={120} onChange={(e) => setPilot({ ...pilot, veBenanntDurch: e.target.value })} /></Field>
                   <Field label="Vertragsempfänger benannt am"><Inp type="date" value={pilot.veBenanntAm} onChange={(e) => setPilot({ ...pilot, veBenanntAm: e.target.value })} /></Field>
                   <label><input type="checkbox" checked={pilot.veGetrennt} onChange={(e) => setPilot({ ...pilot, veGetrennt: e.target.checked })} /> Vertragsempfänger ist ausdrücklich vom Rechnungsempfänger getrennt</label>
-                  <Field label="Exportberechtigte Person (Kennung)"><Inp value={pilot.exId} maxLength={120} onChange={(e) => setPilot({ ...pilot, exId: e.target.value })} /></Field>
-                  <Field label="Exportberechtigt (Kanal)"><Sel value={pilot.exKanal} onChange={(e) => setPilot({ ...pilot, exKanal: e.target.value })}>
-                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
-                  <Field label="Exportberechtigt benannt durch"><Inp value={pilot.exBenanntDurch} maxLength={120} onChange={(e) => setPilot({ ...pilot, exBenanntDurch: e.target.value })} /></Field>
-                  <Field label="Exportberechtigt benannt am"><Inp type="date" value={pilot.exBenanntAm} onChange={(e) => setPilot({ ...pilot, exBenanntAm: e.target.value })} /></Field>
-                  <Field label="Löschberechtigte Person (Kennung)"><Inp value={pilot.loId} maxLength={120} onChange={(e) => setPilot({ ...pilot, loId: e.target.value })} /></Field>
-                  <Field label="Löschberechtigt (Kanal)"><Sel value={pilot.loKanal} onChange={(e) => setPilot({ ...pilot, loKanal: e.target.value })}>
-                    {PILOT_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
-                  <Field label="Löschberechtigt benannt durch"><Inp value={pilot.loBenanntDurch} maxLength={120} onChange={(e) => setPilot({ ...pilot, loBenanntDurch: e.target.value })} /></Field>
-                  <Field label="Löschberechtigt benannt am"><Inp type="date" value={pilot.loBenanntAm} onChange={(e) => setPilot({ ...pilot, loBenanntAm: e.target.value })} /></Field>
+                  <PilotBerechtigte titel="Exportberechtigte Person" liste={pilot.exportListe} kanaele={PILOT_KANAELE}
+                    heute={heute} setzen={(exportListe) => setPilot({ ...pilot, exportListe })} />
+                  <PilotBerechtigte titel="Löschberechtigte Person" liste={pilot.loeschListe} kanaele={PILOT_KANAELE}
+                    heute={heute} setzen={(loeschListe) => setPilot({ ...pilot, loeschListe })} />
                   <Field label="Standard für 2. Kontaktweg"><Sel value={pilot.zweiterKontaktwegKanal} onChange={(e) => setPilot({ ...pilot, zweiterKontaktwegKanal: e.target.value })}>
                     {ZWEITER_WEG_KANAELE.map((k) => <option key={k} value={k}>{k}</option>)}</Sel></Field>
                   <Field label="Export-Übergabeweg"><Sel value={pilot.uebergabeModus} onChange={(e) => setPilot({ ...pilot, uebergabeModus: e.target.value })}>

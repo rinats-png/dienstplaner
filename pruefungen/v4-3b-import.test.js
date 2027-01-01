@@ -21,6 +21,7 @@
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
+import { ohneCodexIntegration } from "./codex-integration-nachtrag.mjs";   // Codex-Integration App #214, Kommentar dort
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +43,7 @@ import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   //
 import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-APP-FIX: C.dangerLight statt rgba(179,38,30,…)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
+const lies = (d) => ohneCodexIntegration(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"));
 
 /** Basis des Schnitts (origin/integration/release-v4 mit V4-3b Plan bis Betreiberkonsole, A11Y-2 und #456). */
 const BASIS = "5f1dc861";

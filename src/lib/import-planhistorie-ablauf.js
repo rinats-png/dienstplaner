@@ -29,19 +29,28 @@ const anfang = () => ({ schritt: "wahl", laeuft: false, fehler: null, vorgang: n
 
 export function erzeugePlanhistorieAblauf(schnittstelle) {
   let z = anfang();
+  // Ein geschlossenes Blatt darf weder die nächste Datei ersetzen noch deren Sperre lösen.
+  let generation = 0;
+  const aufraeumen = async (vorgang) => {
+    if (!vorgang || typeof schnittstelle.verwerfen !== "function") return;
+    try { await schnittstelle.verwerfen({ vorgang }); } catch { /* Bei Netzverlust greift die serverseitige Frist. */ }
+  };
   const hoerer = new Set();
   const setze = (teil) => { z = { ...z, ...teil }; for (const h of hoerer) h(z); };
   const exklusiv = async (fn) => {
     if (z.laeuft) return false;
+    const lauf = generation;
     setze({ laeuft: true, fehler: null });
-    try { return await fn(); } finally { setze({ laeuft: false }); }
+    try { return await fn(lauf); } finally { if (lauf === generation) setze({ laeuft: false }); }
   };
   const abgelehnt = (r) => {
     setze(r && r.code === "NICHT_GEFUNDEN" ? { ...anfang(), fehler: fehlerText(r) } : { fehler: fehlerText(r) });
     return false;
   };
   const analysieren = async (zuordnung) => {
+    const lauf = generation;
     const r = await schnittstelle.analyse({ vorgang: z.vorgang, blatt: zuordnung ? z.blatt : undefined, zuordnung });
+    if (lauf !== generation) return false;
     if (!r.ok) return abgelehnt(r);
     const d = r.daten;
     const ergebnis = d.zaehler ? d : null;
@@ -53,9 +62,13 @@ export function erzeugePlanhistorieAblauf(schnittstelle) {
   return {
     zustand: () => z,
     abonnieren: (f) => { hoerer.add(f); return () => hoerer.delete(f); },
-    hochladen: (datei) => exklusiv(async () => {
+    hochladen: (datei) => exklusiv(async (lauf) => {
       if (!datei) return false;
       const r = await schnittstelle.upload(datei, "planhistorie");
+      if (lauf !== generation) {
+        if (r.ok) await aufraeumen(r.daten.vorgang);
+        return false;
+      }
       if (!r.ok) return abgelehnt(r);
       setze({ vorgang: r.daten.vorgang });
       return analysieren(undefined);
@@ -66,18 +79,20 @@ export function erzeugePlanhistorieAblauf(schnittstelle) {
       return analysieren(neu);
     }),
     zeitraumSetzen: (von, bis) => { if (!z.laeuft) setze({ von, bis, fehler: null }); },
-    zeitraumAuswerten: () => exklusiv(async () => {
+    zeitraumAuswerten: () => exklusiv(async (lauf) => {
       if (!z.von || !z.bis || z.von > z.bis) { setze({ fehler: "Bitte einen Zeitraum wählen (von nicht nach bis)." }); return false; }
       const r = await schnittstelle.zeitraumVorschau({ vorgang: z.vorgang, von: z.von, bis: z.bis });
+      if (lauf !== generation) return false;
       if (!r.ok) return abgelehnt(r);
       setze({ ergebnis: r.daten, zeitraum: r.daten.zeitraum });
       return true;
     }),
     verwerfen: () => {
+      generation += 1;
       const v = z.vorgang;
       z = anfang();
       for (const h of hoerer) h(z);
-      if (v) void schnittstelle.verwerfen({ vorgang: v });
+      void aufraeumen(v);
     },
   };
 }
