@@ -1,7 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
-import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
+import { einheitAm, einheitDienst, imDienst, imDienstZeitraum, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../../lib/zugangstexte.js";
 import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, planstaendeBegrenzen, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid, zweiterZeiten } from "../../lib/format.js";
@@ -18,13 +18,13 @@ import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { planMitteilungFehlertext } from "../../ansichten/nachrichten.jsx";
 import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
 import { aktuellerBeginn } from "../../../server/lib/beschaeftigung.mjs";
-import { monatText } from "../../../server/lib/monatsabschluss.mjs";
+import { monatText, monatAbgeschlossen } from "../../../server/lib/monatsabschluss.mjs";
 import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
 import { PRUEFSTAND } from "../../../server/lib/pruefstand.mjs";
 import { rollenName } from "../../lib/rollen.js";
-import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
+import { krankSchrittErlaubt, KRANK_HINWEIS_TITEL, KRANK_HINWEIS_TEXT } from "../../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
@@ -222,9 +222,48 @@ export function aktionenPlan(k) {
         const abwId = uid("a");
         let mid = null;
         let geaendert = false;
+        let abbruch = null;
         mUpd((m) => {
           p = (m.personen || []).find((x) => x && gleichId(x.id, pid));
           if (!p) return m;
+          if (!von || !bis || typeof von !== "string" || typeof bis !== "string"
+            || !/^\d{4}-\d{2}-\d{2}$/.test(von) || !/^\d{4}-\d{2}-\d{2}$/.test(bis) || bis < von) {
+            abbruch = "Der Zeitraum der Krankmeldung ist ungültig.";
+            return m;
+          }
+          if (!imDienstZeitraum(p, von, bis)) {
+            abbruch = "Die Person ist in diesem Zeitraum nicht beschäftigt. Nichts eingetragen.";
+            return m;
+          }
+          let dPruef = von;
+          for (let tage = 0; dPruef <= bis && tage < 370; dPruef = addDays(dPruef, 1), tage += 1) {
+            if (!imDienst(p, dPruef)) {
+              abbruch = `Die Person ist am ${fKurz(dPruef)} nicht beschäftigt. Nichts eingetragen.`;
+              return m;
+            }
+          }
+          if (dPruef <= bis) {
+            abbruch = "Der Zeitraum der Krankmeldung ist zu lang. Nichts eingetragen.";
+            return m;
+          }
+          let mon = von.slice(0, 7);
+          for (let nr = 0; mon <= bis.slice(0, 7) && nr < 24; nr += 1) {
+            if (monatAbgeschlossen(m, mon)) {
+              abbruch = `Der Monat ${monatText(mon)} ist bereits abgeschlossen. Bitte im Klärungsweg bearbeiten.`;
+              return m;
+            }
+            const [jj, mm] = mon.split("-").map(Number);
+            mon = mm === 12 ? `${jj + 1}-01` : `${jj}-${String(mm + 1).padStart(2, "0")}`;
+          }
+          const hinweis = abwesenheitHinweis(m, { personId: pid, art: "krank", von, bis });
+          const ueber = (m.abwesenheiten || []).filter((x) => x && gleichId(x.personId, pid)
+            && typeof x.von === "string" && typeof x.bis === "string" && x.von <= bis && x.bis >= von);
+          if (ueber.length > 0) {
+            abbruch = hinweis
+              ? hinweis.replace(/\n\nTrotzdem genehmigen\?$/, "")
+              : "Für diese Person steht im Zeitraum schon eine andere Abwesenheit. Bitte im Plan klären.";
+            return m;
+          }
           mid = m.id;
           betroffen = [];
           for (let d = von; d <= bis; d = addDays(d, 1)) if (personTag(m, p, d).dienstId) betroffen.push(d);
@@ -233,15 +272,18 @@ export function aktionenPlan(k) {
           const plan = (m.personen || []).filter((x) => x && !gleichId(x.id, p.id) && imDienst(x, heute()) && !x.anonym
             && (["leitung", "planer"].includes(x.rolle)
               || (x.rolle === "subplaner" && subplanerZustaendigImZeitraum(m, x, p, von, bis))));
+          /* S2-14 / RB-4: Neutraler Wortlaut (kein Name, kein „Krankmeldung“, keine Freitext-notiz/Diagnose).
+             art bleibt „planGeaendert“, weil server/lib/mitteilungen.mjs (nurVomServer) clientseitige
+             „krankmeldungEingegangen“-Mitteilungen strikt verwirft. */
           const nachr = plan.map((x) => baueMitteilung(m, x.id, "planGeaendert",
-            `Krankmeldung: ${p.vorname} ${p.nachname}`,
-            `${fKurz(von)} bis ${fKurz(bis)} · ${betroffen.length} betroffene Dienste${notiz ? ` · ${notiz}` : ""}`,
+            KRANK_HINWEIS_TITEL,
+            KRANK_HINWEIS_TEXT,
             "lage")).filter(Boolean);
           geaendert = true;
           return { ...m, abwesenheiten: [...(m.abwesenheiten || []), { id: abwId, personId: pid, art: "krank", von, bis, notiz }],
             nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
         }, "Krankmeldung erfasst");
-        if (!geaendert) return Promise.resolve(false);
+        if (!geaendert) { if (abbruch) melde(abbruch); return Promise.resolve(false); }
         const erfolgText = `Krankmeldung erfasst · ${betroffen.length} betroffene Dienste.`;
         if (!SP.angemeldet()) {
           melde(erfolgText);
@@ -686,11 +728,48 @@ export function aktionenPlan(k) {
       setzeEinheitBedarf: (eid, bedarf) => mUpd((m) => ({ ...m, einheiten: (m.einheiten || []).map((e) => (e && e.id === eid ? { ...e, bedarf } : e)) }),
         "Bedarf je Einheit geändert"),
       loescheDienstart: (id) => mUpd((m) => {
-        const n = m.zyklus.tage.filter((t) => t === id).length + Object.values(m.abweichungen).filter((v) => v === id).length;
+        const zTreffer = (m.zyklus && Array.isArray(m.zyklus.tage) ? m.zyklus.tage : []).filter((t) => gleichId(t, id)).length;
+        const abwTreffer = Object.values(m.abweichungen || {}).filter((v) => gleichId(v, id)).length;
+        const n = zTreffer + abwTreffer;
+        const weitere = [];
+        const bedarfN = (Array.isArray(m.einheiten) ? m.einheiten : [])
+          .filter((e) => e && e.bedarf && typeof e.bedarf === "object" && !Array.isArray(e.bedarf)
+            && Object.keys(e.bedarf).some((k) => gleichId(k, id))).length;
+        if (bedarfN > 0) weitere.push(`${bedarfN}× Bedarf je Einheit`);
+        const ausschrN = (Array.isArray(m.ausschreibungen) ? m.ausschreibungen : [])
+          .filter((a) => a && a.status === "offen" && gleichId(a.dienstId, id)).length;
+        if (ausschrN > 0) weitere.push(`${ausschrN}× offene Ausschreibung`);
+        const selbstN = (Array.isArray(m.selbstplanung) ? m.selbstplanung : [])
+          .reduce((acc, r) => acc + (r && r.status === "offen" && Array.isArray(r.eintraege)
+            ? r.eintraege.filter((e) => e && gleichId(e.dienstId, id)).length : 0), 0);
+        if (selbstN > 0) weitere.push(`${selbstN}× offene Selbstplanung`);
+        const anfrN = (Array.isArray(m.anfragen) ? m.anfragen : [])
+          .filter((a) => a && a.status === "offen" && gleichId(a.dienstId, id)).length;
+        if (anfrN > 0) weitere.push(`${anfrN}× offene Anfrage`);
+        const ortN = m.einsatzortAm && typeof m.einsatzortAm === "object" && !Array.isArray(m.einsatzortAm)
+          ? Object.values(m.einsatzortAm).filter((e) => e && typeof e === "object" && gleichId(e.dienstId, id)).length : 0;
+        if (ortN > 0) weitere.push(`${ortN}× Tageszuordnung Einsatzort`);
+        const aufgN = (Array.isArray(m.aufgaben) ? m.aufgaben : [])
+          .filter((a) => a && Array.isArray(a.dienstarten) && a.dienstarten.some((dk) => gleichId(dk, id))).length;
+        if (aufgN > 0) weitere.push(`${aufgN}× Aufgabe`);
+        const kompN = (Array.isArray(m.kompetenzen) ? m.kompetenzen : [])
+          .filter((k2) => k2 && Array.isArray(k2.pflichtFuer) && k2.pflichtFuer.some((dk) => gleichId(dk, id))).length;
+        if (kompN > 0) weitere.push(`${kompN}× Kompetenz`);
         if (n > 0) {
           /* W189 (F31 a): Nur noch vergangene Dienste? Dann ist Archivieren der Weg (Server: DIENSTART_VERWENDET, archivierbar). */
-          melde(nurVergangenVerwendet(m, id, heute()) ? `Dienstart wird noch ${n}× in vergangenen Diensten verwendet. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`
-            : `Dienstart wird noch ${n}× verwendet.`); return m; }
+          if (!weitere.length && nurVergangenVerwendet(m, id, heute())) {
+            melde(`Dienstart wird noch ${n}× in vergangenen Diensten verwendet. Stattdessen archivieren: Dann wird sie für neue Einteilungen nicht mehr angeboten.`);
+          } else {
+            melde(weitere.length
+              ? `Dienstart wird noch ${n}× verwendet (${weitere.join(", ")}).`
+              : `Dienstart wird noch ${n}× verwendet.`);
+          }
+          return m;
+        }
+        if (weitere.length) {
+          melde(`Dienstart wird noch verwendet (${weitere.join(", ")}). Bitte zuerst dort ändern oder entfernen.`);
+          return m;
+        }
         /* IMP-6: Ein Schichtmodell, das die Dienstart nennt, sperrt das Löschen (Server: 403 DIENSTART_VERWENDET). */
         const sm = modelleMitDienstart(m, id);
         /* Review #423 H3: Den Weg nur nennen, wenn diese Sitzung ihn hat (Schalter an und Pflegerecht wie der Server). */

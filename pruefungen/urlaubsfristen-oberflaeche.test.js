@@ -135,3 +135,20 @@ describe("Verlauf der Anrechnung behauptet keine frühere Rechnung", () => {
     expect(html).not.toContain("eingestellt: gesetzlicher Urlaub zuerst");
   });
 });
+
+describe("S2-27: Hinweis zu abweichenden Mehrurlaubsregeln", () => {
+  it("weist im Einstellungsformular auf unveränderte Übernahme von tarif/vertrag hin und zeigt hinterlegte Regeln lesend", () => {
+    const ohne = uebersicht("leitung", betrieb([], null));
+    expect(ohne).toContain("Abweichende Mehrurlaubsregeln");
+    expect(ohne).toContain('role="note"');
+    expect(ohne).toContain("tarif/vertrag");
+    expect(ohne).toContain("unverändert übernommen");
+    expect(ohne).toContain("noch nicht über dieses Formular gepflegt");
+    const mit = uebersicht("leitung", betrieb([], {
+      ab: 2026,
+      regeln: { tarif: { verfallMonate: 3, mitwirkung: true, fundstelle: "TV § 12" } },
+    }));
+    expect(mit).toContain("tariflicher Mehrurlaub (tarif: 3 Monate, Fundstelle: TV § 12)");
+    expect(uebersicht("planer", betrieb([], { ab: 2026 }))).not.toContain("Abweichende Mehrurlaubsregeln");
+  });
+});

@@ -1,6 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { REGELSTAND } from "../../regelwerk.js";
+import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung, abwesenheitAm, abwesenheitTagAufheben, tauschEintraege } from "../../lib/fachlogik.js";
 import { fKurz, heute, fDatum } from "../../lib/datum.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
@@ -287,8 +287,39 @@ export function aktionenAssistenz(k) {
       oeffneRunde: () => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde, phase: "offen" } }), "Wunschphase geöffnet"),
       wunschEintragen: (w) => mUpd((m) => {
         if (!m.urlaubsrunde || m.urlaubsrunde.phase !== "offen") return m;
-        return { ...m, urlaubsrunde: { ...m.urlaubsrunde,
-          wuensche: [...(m.urlaubsrunde.wuensche || []), { id: uid("w"), personId: sitz.person.id, von: w.von, bis: w.bis,
+        const r = m.urlaubsrunde;
+        const von = w && typeof w.von === "string" ? w.von.trim() : "";
+        const bis = w && typeof w.bis === "string" ? w.bis.trim() : "";
+        const istTag = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s)
+          && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+          && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+        if (!istTag(von) || !istTag(bis) || bis < von) {
+          melde("Bitte einen gültigen Zeitraum (Beginn und Ende) angeben. Nichts eingetragen.");
+          return m;
+        }
+        if (r.jahr !== undefined && r.jahr !== null && r.jahr !== "") {
+          const jahr = String(r.jahr);
+          if (!/^\d{4}$/.test(jahr) || von.slice(0, 4) !== jahr || bis.slice(0, 4) !== jahr) {
+            melde(`Der Urlaubswunsch muss im Urlaubsjahr ${/^\d{4}$/.test(jahr) ? jahr : "der laufenden Runde"} liegen. Nichts eingetragen.`);
+            return m;
+          }
+        }
+        const pid = sitz && sitz.person ? sitz.person.id : null;
+        const p = pid !== null && pid !== undefined && Array.isArray(m.personen)
+          ? m.personen.find((x) => x && x.id === pid) || null
+          : null;
+        let beschaeftigt = !!(p && imDienstZeitraum(p, von, bis) && imDienst(p, von) && imDienst(p, bis));
+        if (beschaeftigt && von.slice(0, 4) === bis.slice(0, 4)) {
+          for (let d = von; d <= bis; d = addDays(d, 1)) {
+            if (!imDienst(p, d)) { beschaeftigt = false; break; }
+          }
+        }
+        if (!beschaeftigt) {
+          melde("Die Person ist in diesem Zeitraum nicht durchgehend beschäftigt. Nichts eingetragen.");
+          return m;
+        }
+        return { ...m, urlaubsrunde: { ...r,
+          wuensche: [...(r.wuensche || []), { id: uid("w"), personId: p.id, von, bis,
             prio: w.prio, status: "offen", erstellt: new Date().toISOString() }] } };
       }, "Urlaubswunsch eingetragen"),
       wunschLoeschen: (id) => mUpd((m) => {

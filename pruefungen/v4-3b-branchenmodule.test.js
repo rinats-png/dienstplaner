@@ -162,6 +162,16 @@ const WP191_RUECK = {
     ["   die Ausgabe (wachbuchAusgabe). Eintragen läuft über den eigenen Schreibweg\n   (WB-1, POST /api/wachbuch, Rechte in RECHTEMATRIX.md); das Formular steht in\n   wachbuch-eintrag.js, nicht hier. Keine feste Breite (360 px).",
       "   die Ausgabe (wachbuchAusgabe). Eintragen ist noch nicht freigeschaltet:\n   der Schreibweg und die Zeile in RECHTEMATRIX.md sind offen, deshalb steht\n   hier kein Formular. Keine feste Breite (360 px)."],
   ],
+  /* Bewusste Abweichung W41 SI-13 (2027-01-01): Kopfkommentare von bereitschaftsdienst.jsx und rotation.jsx nach Freischalten der
+     Pflegewege (bereitschaft-pflege.js, rotation-pflege.js) berichtigt. Nur Kommentar, Zeilenzahl unverändert; Basis-Fixture unverändert. */
+  [M("bereitschaftsdienst")]: [
+    ["   Eingetragen wird über src/module/bereitschaft-pflege.js (BereitschaftErgaenzung); diese Ansicht rechnet nur.",
+      "   Eingetragen wird über den Schreibweg (in Vorbereitung); diese Ansicht rechnet nur."],
+  ],
+  [M("rotation")]: [
+    ["   ersetzt keine Weiterbildungsbescheinigung. Eingetragen wird über\n   src/module/rotation-pflege.js (RotationErgaenzung); diese Ansicht rechnet nur. Keine feste Breite (360 px).",
+      "   ersetzt keine Weiterbildungsbescheinigung. Eingetragen wird über den\n   Schreibweg (in Vorbereitung). Keine feste Breite (360 px)."],
+  ],
   /* Bewusste Abweichung W-VIS-FIX-2 (2026-12-20): B4 Grammatik (Singular/Plural „es fehlt 1 Person“ / „es fehlen n Personen“)
      sowie kompaktere Geteilter-Dienst-Kennzahlen (maxWidth 420, tabular-nums, rechtsbündig). Keine Farb-/Formliterale, Basis-Fixture unverändert. */
   [M("bereichsplan")]: [

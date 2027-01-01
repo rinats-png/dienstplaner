@@ -17,14 +17,23 @@ describe("Postfach", () => {
     const kopie = (id, mehr) => ({ ...planung[0], id, ...mehr });
     m = { ...m, personen: [...m.personen, kopie("p_ausgeschieden", { austritt: addDays(heute(), -1) }), kopie("p_anonymisiert", { anonym: true })],
       nachrichten: [...Array.from({ length: 400 }, (_, i) => alt(i)), alt("offen", false), alt("gelesen")] };
-    const ma = m.personen.find((p) => p.rolle === "mitarbeiter");
+    const ma = m.personen.find((p) => p.rolle === "mitarbeiter"
+      && !(m.abwesenheiten || []).some((a) => a.personId === p.id && a.von <= heute() && a.bis >= heute()));
+    expect(ma).toBeTruthy();
     const akt = aktionenPlan({ sitz: { mandant: m, person: planung[0], rolle: "kunde" }, melde: () => {},
       mUpd: (f) => { m = f(m); }, ref: { current: null }, akt: {} });
-    akt.krankUnmittelbar(ma.id, heute(), heute(), "");
-    const an = m.nachrichten.filter((n) => String(n.titel || "").startsWith("Krankmeldung")).map((n) => n.personId);
+    akt.krankUnmittelbar(ma.id, heute(), heute(), "vertrauliche Notiz");
+    const neu = m.nachrichten.filter((n) => n.titel === "Neue Meldung zur Abwesenheit");
+    const an = neu.map((n) => n.personId);
     expect(an).toContain(planung[0].id);
     expect(an).not.toContain("p_ausgeschieden");
     expect(an).not.toContain("p_anonymisiert");
+    for (const n of neu) {
+      expect(n.titel).not.toMatch(/krank/i);
+      expect(n.text).not.toMatch(/krank/i);
+      expect(n.text).not.toContain(ma.nachname);
+      expect(n.text).not.toContain("vertrauliche Notiz");
+    }
     expect(m.nachrichten.some((n) => n.id === "aoffen")).toBe(true);
     expect(m.nachrichten.some((n) => n.id === "agelesen")).toBe(false);
   });

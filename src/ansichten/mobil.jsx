@@ -663,13 +663,13 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
       {boerse.length > 0 && (<>
         <Rubrik style={{ margin: "24px 0 11px" }}>Tauschbörse · {boerse.length} offen</Rubrik>
         {boerse.slice(0, 6).map((a) => {
-          const p = m.personen.find((x) => x.id === a.personId);
+          const p = m.personen.find((x) => String(x.id) === String(a.personId));
           const t = p && personTag(m, p, a.von);
           const da = t && map[t.dienstId];
-          const gemeldet = (a.interessenten || []).includes(ich.id);
+          const gemeldet = (a.interessenten || []).some((x) => String(x) === String(ich.id));
           const meinTag = personTag(m, ich, a.von);
           const meinDienst = map[meinTag.dienstId];
-          const abwesend = a.personId !== ich.id && meinTag.abwesenheit;
+          const abwesend = String(a.personId) !== String(ich.id) && meinTag.abwesenheit;
           /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
           const gleich = !!da && meinDienst === da;
           return (
@@ -685,10 +685,9 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
               {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}“</div>}
               {(meinDienst || abwesend) && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
                 <Icon n="warnung" size={15} />
-                <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)
-                  : <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</>}</span>
+                <span>{meinDienst && <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}{abwesend ? " " : ""}</>}{abwesend && abwesendHinweis(abwArt(abwesend.art).label)}</span>
               </div>}
-              {!gemeldet && !gleich && a.personId !== ich.id && <TauschVorwarnung m={m} ich={ich} oben={9}
+              {!gemeldet && !gleich && String(a.personId) !== String(ich.id) && <TauschVorwarnung m={m} ich={ich} oben={9}
                 a={{ typ: "tausch", personId: a.personId, partnerId: ich.id, von: a.von }} />}
               {(gemeldet || !gleich) && <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>

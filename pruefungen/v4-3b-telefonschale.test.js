@@ -517,7 +517,40 @@ const NACHTRAG_W11_14_MOBIL = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, ohneC16W03(MOBIL, lies(MOBIL))));
+  /* W40 S2-34: ID-Vergleiche mit String(...) & kombinierter Dienst-/Abwesenheitshinweis in mobil.jsx Z. 666–691 (1:1-Rückrechnung, SHA-256-Sperre bleibt voll aktiv). */
+  const NACHTRAG_W40_S234_TAUSCH = [
+    [
+      '          const p = m.personen.find((x) => String(x.id) === String(a.personId));\n'
+      + '          const t = p && personTag(m, p, a.von);\n'
+      + '          const da = t && map[t.dienstId];\n'
+      + '          const gemeldet = (a.interessenten || []).some((x) => String(x) === String(ich.id));\n'
+      + '          const meinTag = personTag(m, ich, a.von);\n'
+      + '          const meinDienst = map[meinTag.dienstId];\n'
+      + '          const abwesend = String(a.personId) !== String(ich.id) && meinTag.abwesenheit;',
+      '          const p = m.personen.find((x) => x.id === a.personId);\n'
+      + '          const t = p && personTag(m, p, a.von);\n'
+      + '          const da = t && map[t.dienstId];\n'
+      + '          const gemeldet = (a.interessenten || []).includes(ich.id);\n'
+      + '          const meinTag = personTag(m, ich, a.von);\n'
+      + '          const meinDienst = map[meinTag.dienstId];\n'
+      + '          const abwesend = a.personId !== ich.id && meinTag.abwesenheit;',
+    ],
+    [
+      '                <span>{meinDienst && <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}{abwesend ? " " : ""}</>}{abwesend && abwesendHinweis(abwArt(abwesend.art).label)}</span>\n'
+      + '              </div>}\n'
+      + '              {!gemeldet && !gleich && String(a.personId) !== String(ich.id) && <TauschVorwarnung m={m} ich={ich} oben={9}',
+      '                <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)\n'
+      + '                  : <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</>}</span>\n'
+      + '              </div>}\n'
+      + '              {!gemeldet && !gleich && a.personId !== ich.id && <TauschVorwarnung m={m} ich={ich} oben={9}',
+    ],
+  ];
+  let rohMobil = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_W40_S234_TAUSCH) {
+    if (rohMobil.split(neu).length !== 2) throw new Error("Nachtrag W40 S2-34 nicht genau einmal: " + neu.slice(0, 60));
+    rohMobil = rohMobil.replace(neu, () => alt);
+  }
+  let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, ohneC16W03(MOBIL, rohMobil)));
   for (const [neu, alt] of NACHTRAG_W11_14_MOBIL) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag W11-14 Mobil nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);
