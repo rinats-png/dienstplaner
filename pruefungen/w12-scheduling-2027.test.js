@@ -11,8 +11,7 @@ import {
   kalenderUmstellungAn,
   kalenderUmstellungBetriebe,
   kalenderUmstellungStichtag,
-  LOHN_FREIGABE_STANDARD_FRUEHESTENS,
-  lohnStichtagRoh,
+  berlinTagBeginnMs,
   lohnStandardFuer,
   lohnStandardJetzt,
   zweiteFreigabeFuer,
@@ -31,7 +30,7 @@ import { tagesanteile } from "../server/lib/isteinfrieren.mjs";
 import { kontoImJahr, startsaldoVerbraucht } from "../server/lib/stundenkonto-uebertrag.mjs";
 import { sollMonat } from "../server/lib/monatssoll.mjs";
 import { feiertage, feiertag, ostern } from "../server/lib/feiertage.mjs";
-import { fruehesterWirkungsmonat, standardEinfuehren } from "../server/lib/lohn-standard.mjs";
+import { vierAugenAendern } from "../server/lib/lohn-standard.mjs";
 import { betriebstag } from "../server/lib/betriebszeit.mjs";
 
 const ENV_KEYS = [
@@ -360,21 +359,9 @@ describe("5. Feiertage 2027 — alle 16 Bundesländer inkl. Neujahr & DST-Umstel
   });
 });
 
-describe("6. Lohnfreigabe-Standard (08.04) — LOHN_FREIGABE_STANDARD_FRUEHESTENS='2027-01'", () => {
-  it("prüft Schwellenwert, Berlin-Mitternacht, Vorankündigung und Rücknahme ohne Rückwirkung", () => {
-    expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2026-12";
-    expect(lohnStichtagRoh()).toBeNull();
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01 ";
-    expect(lohnStichtagRoh()).toBeNull();
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
-    expect(lohnStichtagRoh()).toBe("2027-01");
-
-    expect(fruehesterWirkungsmonat("2026-12-01")).toBe("2027-01");
-    expect(fruehesterWirkungsmonat("2026-12-02")).toBe("2027-02");
-    expect(fruehesterWirkungsmonat("2026-12-31")).toBe("2027-02");
-    expect(fruehesterWirkungsmonat("2027-01-01")).toBe("2027-02");
-    expect(fruehesterWirkungsmonat("2027-01-02")).toBe("2027-03");
+describe("6. Lohnfreigabe-Standard (08.04) — Variante C (Selbstverwaltung ohne Wartefrist)", () => {
+  it("prüft Berliner Mitternacht, keine Vorankündigungsfrist, Voraussetzung >=2 Personen, Vormerkung und Rücknahme", () => {
+    expect(new Date(berlinTagBeginnMs("2027-01-01")).toISOString()).toBe("2026-12-31T23:00:00.000Z");
 
     const betrieb = {
       id: "m1",
@@ -386,36 +373,33 @@ describe("6. Lohnfreigabe-Standard (08.04) — LOHN_FREIGABE_STANDARD_FRUEHESTEN
       nachrichten: [],
       einstellungen: {},
     };
-    const zuSpaet = standardEinfuehren(betrieb, { ab: "2027-01" }, new Date("2026-12-31T10:00:00.000Z"), "2026-12-31");
-    expect(zuSpaet).toMatchObject({ status: 409, code: "STANDARD_VORANKUENDIGUNG" });
+    const zuWenig = vierAugenAendern(betrieb, { aktiv: true, wirksam: "sofort" }, { personId: "l1", name: "L1" }, new Date("2026-12-31T10:00:00.000Z"), "2026-12-31", { verfuegbar: 1 });
+    expect(zuWenig).toMatchObject({ status: 409, code: "VIERAUGEN_VORAUSSETZUNG" });
 
-    const ok = standardEinfuehren(betrieb, { ab: "2027-01" }, new Date("2026-12-01T10:00:00.000Z"), "2026-12-01");
+    // Ohne Wartefrist auch am 31.12. für Januar vormerkbar (und sofort aktivierbar):
+    const ok = vierAugenAendern(betrieb, { aktiv: true, wirksam: "naechsterMonat" }, { personId: "l1", name: "L1" }, new Date("2026-12-31T10:00:00.000Z"), "2026-12-31", { verfuegbar: 2 });
     expect(ok.mitteilungen).toBe(1);
     const mStd = ok.mandant;
 
-    expect(lohnStandardFuer(mStd, "2026-12")).toBe(false);
+    // Umgebungswert erzeugt seit Variante C keine Wartefrist/Abschaltung mehr:
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-09";
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-31T22:59:59.999Z"));
+    expect(lohnStandardJetzt(mStd)).toBe(false);
+    expect(lohnStandardFuer(mStd, "2027-01")).toBe(false);
+    expect(zweiteFreigabeFuer(mStd, "2027-01")).toBe(false);
+    vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
+    expect(lohnStandardJetzt(mStd)).toBe(true);
     expect(lohnStandardFuer(mStd, "2027-01")).toBe(true);
     expect(zweiteFreigabeFuer(mStd, "2027-01")).toBe(true);
     expect(stornoFuer(mStd, "2027-01")).toBe(true);
     expect(folgemonateFuer(mStd, "2027-01")).toBe(true);
 
-    // Ein später verschobener Env-Stichtag verschiebt einen schon eingeführten Betrieb nicht rückwirkend.
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
-    expect(lohnStandardFuer(mStd, "2027-01")).toBe(true);
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
-
-    // Exakte Berliner Mitternacht für lohnStandardJetzt:
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-31T22:59:59.999Z"));
-    expect(lohnStandardJetzt(mStd)).toBe(false);
-    vi.setSystemTime(new Date("2026-12-31T23:00:00.000Z"));
-    expect(lohnStandardJetzt(mStd)).toBe(true);
-
-    // Rücknahme: am 31.12.2026 zulässig, ab 01.01.2027 gesperrt.
-    const rueckOk = standardEinfuehren(mStd, { zuruecknehmen: true }, new Date("2026-12-31T22:59:00.000Z"), "2026-12-31");
+    // Rücknahme einer Vormerkung: am 31.12.2026 zulässig, nach Wirksamwerden am 01.01.2027 gibt es keine Vormerkung mehr.
+    const rueckOk = vierAugenAendern(mStd, { zuruecknehmen: true }, { personId: "l1", name: "L1" }, new Date("2026-12-31T22:59:00.000Z"), "2026-12-31", { verfuegbar: 2 });
     expect(rueckOk.ereignis.aktion).toBe("zurueckgenommen");
-    expect(lohnStandardFuer(rueckOk.mandant, "2027-01")).toBe(false);
-    const rueckNein = standardEinfuehren(mStd, { zuruecknehmen: true }, new Date("2026-12-31T23:00:00.000Z"), "2027-01-01");
-    expect(rueckNein).toMatchObject({ status: 409, code: "STANDARD_WIRKT_SCHON" });
+    expect(lohnStandardFuer(rueckOk.mandant, "2027-01", new Date("2026-12-31T23:00:00.000Z"))).toBe(false);
+    const rueckNein = vierAugenAendern(mStd, { zuruecknehmen: true }, { personId: "l1", name: "L1" }, new Date("2026-12-31T23:00:00.000Z"), "2027-01-01", { verfuegbar: 2 });
+    expect(rueckNein).toMatchObject({ status: 409, code: "VIERAUGEN_KEINE_VORMERKUNG" });
   });
 });

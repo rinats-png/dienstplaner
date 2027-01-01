@@ -691,7 +691,7 @@ const freigabeTraegtNoch = (wer, opt) => !(wer && wer.einzelrecht === true)
  * Einen vergangenen Monat abschließen.
  * @param {any} m gespeicherter Betrieb
  * @param {{monat?: string, grund?: string, trotzPrueffaellen?: boolean, ohneZweiteFreigabe?: unknown, ohneZweiteFreigabeGrund?: unknown}} r
- * @param {{vorschau?: boolean, freigabeBerechtigte?: string[], folgemonate?: boolean, ausnahmeGesetzlich?: {berechtigte: string[]}, einzelrechtNoch?: (id: any) => boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
+ * @param {{vorschau?: boolean, regel?: {version: number, zweiteFreigabe: boolean, am?: string}, freigabeBerechtigte?: string[], folgemonate?: boolean, ausnahmeGesetzlich?: {berechtigte: string[]}, einzelrechtNoch?: (id: any) => boolean}} [opt]  NUR intern (korrekturFreigeben) — nie aus dem Rumpf einer Anfrage
  * @param {{personId: any, name?: string|null, rolle?: string|null}} wer
  * @param {Date} jetzt
  * @param {string} id Kennung des Verlaufseintrags
@@ -773,6 +773,15 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
      Ausnahmewegs „ohne zweite Freigabe“. Ohne Übergabe keine (auch keine alte) Liste. */
   if (Array.isArray(opt && opt.freigabeBerechtigte)) eintrag.freigabeBerechtigte = opt.freigabeBerechtigte.map(String);
   else delete eintrag.freigabeBerechtigte;
+  /* Variante C (01.01.2027): die beim Beginn dieses Abschlussvorgangs geltende Regel des Vier-Augen-Prinzips wird festgeschrieben.
+     Eine zweite Freigabe, die dieser Vorgang (auch in einem früheren Durchlauf nach dem Wiederöffnen) schon verlangte, entfällt
+     nie — auch nicht nach einer Deaktivierung. Ohne Übergabe (interne Vorschau) bleibt der bisherige Eintrag. */
+  if (objekt(opt) && objekt(opt.regel)) {
+    const vorher = objekt(alt) && objekt(alt.regel) ? alt.regel : null;
+    eintrag.regel = { version: Number.isInteger(opt.regel.version) ? opt.regel.version : 0,
+      zweiteFreigabe: opt.regel.zweiteFreigabe === true || (vorher !== null && vorher.zweiteFreigabe === true),
+      am: typeof opt.regel.am === "string" ? opt.regel.am : ereignis.am };
+  }
   const mandantNeu = { ...mitIst, [ABSCHLUSS_FELD]: { ...(objekt(m[ABSCHLUSS_FELD]) ? m[ABSCHLUSS_FELD] : {}), [monat]: eintrag } };
   /* Korrekturrevision (WP-16c): Differenz der Lohnzeilen zur exportierten Revision. Lohnrelevant (nicht leer) ⇒ der Abschluss
      braucht die Freigabe einer zweiten Person für genau diese Differenz und diesen Ist-Stand; ohne sie wird nichts geschlossen. */
@@ -1339,7 +1348,7 @@ const differenzKurz = (zeilen) => ({ abdruck: datevZeilenAbdruck(zeilen), n: zei
  * Korrekturen. Es gibt keine Frist: maßgeblich ist der Exportstatus.
  * @param {any} m
  * @param {{monat?: string, grund?: string, anlass?: string, exportform?: unknown}} r
- * @param {{storno?: boolean, konten?: boolean, freigabeBerechtigte?: string[]}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter); W9-Lohn 7: Kontostände
+ * @param {{storno?: boolean, regel?: {version: number, zweiteFreigabe: boolean, am?: string}, konten?: boolean, freigabeBerechtigte?: string[]}} [opt]  W9-Lohn 6: Storno und Neubuchung erlaubt (Schalter); W9-Lohn 7: Kontostände
  *   des Dezembers festhalten (Schalter CENTRIC_LOHN_FOLGEMONATE)
  * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, ereignis: object}}
  */
@@ -1414,6 +1423,8 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   const eintrag = { ...rest, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer, revision: revision + 1,
     revisionen: [...revisionen, snap],
     korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: revision, freigabe: null, ...formFeld,
+      /* Variante C: die beim Beginn dieser Korrektur geltende Regel (Protokoll; die zweite Person ist hier ohnehin immer nötig). */
+      ...(objekt(opt.regel) ? { regel: { version: Number.isInteger(opt.regel.version) ? opt.regel.version : 0, zweiteFreigabe: opt.regel.zweiteFreigabe === true, am: ereignis.am } } : {}),
       /* Nr. 8, Review-Befund 1b: Grundlage des Ausnahmewegs (nur mit Schalter übergeben). */
       ...(Array.isArray(opt.freigabeBerechtigte) ? { freigabeBerechtigte: opt.freigabeBerechtigte.map(String) } : {}) },
     verlauf: [...verlauf, ereignis] };
@@ -1451,6 +1462,8 @@ function korrekturNeuBeginnen(m, alt, { monat, grund, anlass, exportform }, wer,
     mitwirkende: ohneWirkung ? "zurueckgesetzt" : "uebernommen", ...formFeld };
   const eintrag = { ...alt, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer,
     korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: vorher.vonRevision, freigabe: null, ...formFeld,
+      ...(objekt(opt.regel) ? { regel: { version: Number.isInteger(opt.regel.version) ? opt.regel.version : 0,
+        zweiteFreigabe: opt.regel.zweiteFreigabe === true || (objekt(vorher.regel) && vorher.regel.zweiteFreigabe === true), am: ereignis.am } } : {}),
       ...(autoren.length ? { autoren } : {}), ...(!ohneWirkung && vorher.autorenVoll ? { autorenVoll: true } : {}),
       ...(berechtigte ? { freigabeBerechtigte: berechtigte } : {}) },
     verlauf: [...verlauf, ereignis] };

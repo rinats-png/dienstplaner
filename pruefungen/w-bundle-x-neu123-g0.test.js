@@ -30,10 +30,8 @@ import { scanAusfuehrenMitBefund } from "../server/lib/intelligence/upload/scan.
 import { erzeugeAltplanUploadHandler, ALTPLAN_UPLOAD_AN } from "../server/funktionen/altplan-upload.mjs";
 import {
   KALENDER_UMSTELLUNG_FRUEHESTENS,
-  LOHN_FREIGABE_STANDARD_FRUEHESTENS,
   SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
   kalenderUmstellungBetriebe,
-  lohnStichtagRoh,
 } from "../server/lib/schalter.mjs";
 import { WIRKUNG_FRUEHESTENS } from "../server/lib/schichtzuordnung.mjs";
 import { einsatzortAm, geoUrteil } from "../server/lib/geo.mjs";
@@ -257,9 +255,8 @@ describe("NEU-3B — Vorgezogene Stichtagsuntergrenzen (ohne Rückwirkung)", () 
     else process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = altLohn;
   });
 
-  it("Kalender ab 2026-12-25, Lohnstandard ab 2027-01, Schichtmodell bleibt 2027-01-01", () => {
+  it("Kalender ab 2026-12-25, Schichtmodell bleibt 2027-01-01 (Lohnstandard seit Variante C ohne Kundenfrist)", () => {
     expect(KALENDER_UMSTELLUNG_FRUEHESTENS).toBe("2026-12-25");
-    expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
     expect(SCHICHTMODELL_WIRKUNG_FRUEHESTENS).toBe("2027-01-01");
     expect(WIRKUNG_FRUEHESTENS).toBe("2027-01-01");
 
@@ -268,11 +265,6 @@ describe("NEU-3B — Vorgezogene Stichtagsuntergrenzen (ohne Rückwirkung)", () 
     expect(kal.zuFrueh).toBe(1);
     expect(kal.eintraege.get("raum1/a")).toBeUndefined();
     expect(kal.eintraege.get("raum1/b")).toBe("2026-12-25");
-
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2026-12";
-    expect(lohnStichtagRoh()).toBeNull();
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
-    expect(lohnStichtagRoh()).toBe("2027-01");
   });
 });
 

@@ -148,6 +148,25 @@ export async function personHatAltenZugang(store, wo, jetztMs) {
   } catch { return false; }
 }
 
+/**
+ * Variante C (Vier-Augen-Prinzip): Besteht für die Person ein tatsächlich verfügbarer persönlicher Zugang (Code oder Konto) — gebunden an
+ * Betrieb und Person, nicht gesperrt, kein Demo-/Platzhalterzugang? Ohne Altersgrenze. Lesefehler: nein (fail-closed).
+ * @param {any} store @param {{raum: string, person: any, mandantId?: any}} wo
+ */
+export async function personHatZugang(store, wo) {
+  try {
+    const zugaenge = [];
+    for (const [schluessel, k] of Object.entries(await alleKontenStreng(store)))
+      if (k && k.bestand === wo.raum && String(k.person) === String(wo.person)
+        && k.demo !== true && k.rolle !== "betreiber" && !(k.selbstAngelegt === true && k.rolle !== "leitung"))
+        zugaenge.push({ art: "code", roh: schluessel });
+    for (const mg of await mitgliedschaftenDesRaums(store, wo.raum, { nurAktive: true }))
+      if (String(mg.person) === String(wo.person)) zugaenge.push({ art: "konto", roh: mg.accountId });
+    for (const z of zugaenge) if ((await zugangPruefen(store, z, wo)).gebundenMs !== null) return true;
+    return false;
+  } catch { return false; }
+}
+
 /* --------------------------- Widerrufbuch (Zustand) --------------------------- */
 const BUCH = "lohnfreigabe-widerruf.json";
 let buch = /** @type {Set<string>|null} */ (null);

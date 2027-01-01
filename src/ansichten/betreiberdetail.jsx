@@ -19,8 +19,6 @@ import { paketVon } from "../stufen.js";
 import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
 
-const LOHN_MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
-
 function faktorFehlerText(e, fallback) {
   const status = e && e.status;
   const msg = e && typeof e.message === "string" ? e.message.trim() : "";
@@ -116,41 +114,46 @@ export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
     </div>);
 }
 
-/* FB6-10: Crystal-1.5-Steuerung für POST /api/lohnfreigabe-standard (dunkel hinter CENTRIC_LOHN_FREIGABE_STANDARD_AB). */
+/* Variante C (01.01.2027): Rein lesende Statusanzeige für das Vier-Augen-Prinzip bei der Lohnabrechnung + Wiederherstellung
+   aus einer signierten Quittung nach Hostverlust (POST /api/lohnfreigabe-standard { wiederherstellen }).
+   Einführung und Rücknahme gibt es für den Betreiber nicht mehr — der Betrieb verwaltet es selbst. */
 export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
   const std = m && typeof m.lohnFreigabeStandard === "object" && m.lohnFreigabeStandard && !Array.isArray(m.lohnFreigabeStandard)
     ? m.lohnFreigabeStandard : null;
-  const frueh = std && typeof std.fruehesterMonat === "string" && LOHN_MONAT.test(std.fruehesterMonat) ? std.fruehesterMonat : null;
-  const aktiv = !!(std && std.aktiv === true && typeof std.ab === "string" && LOHN_MONAT.test(std.ab));
-  const laufend = paketTag().slice(0, 7);
-  const ruecknehmbar = aktiv && laufend < std.ab;
-  const [offen, setOffen] = useState(offenVorgabe);
-  const [ab, setAb] = useState(frueh || "");
+  const aktiv = !!(std && std.aktiv === true);
+  const version = std && Number.isInteger(std.version) ? std.version : 0;
+  const seit = std && typeof std.seit === "string" && std.seit ? std.seit.slice(0, 10) : null;
+  const vorgemerkt = std && std.vorgemerkt && typeof std.vorgemerkt === "object" && typeof std.vorgemerkt.aktiv === "boolean"
+    && typeof std.vorgemerkt.wirksamAb === "string" ? std.vorgemerkt : null;
+  const wiederherstellbar = !aktiv && !(vorgemerkt && vorgemerkt.aktiv === true);
+  const [offen, setOffen] = useState(offenVorgabe === "wiederherstellen" ? "wiederherstellen" : null);
+  const [quittungEingabe, setQuittungEingabe] = useState("");
   const [code, setCode] = useState("");
   const [bestaetigt, setBestaetigt] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [bestaetigung, setBestaetigung] = useState(null);
-  const [quittung, setQuittung] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const sperreRef = useRef(false);
   const aktionVorhanden = typeof akt?.lohnfreigabeStandardSetzen === "function";
   if (!std) return null;
   const abbrechen = () => {
     setOffen(null);
-    setAb(frueh || "");
+    setQuittungEingabe("");
     setCode("");
     setBestaetigt(false);
     setFehler(null);
   };
-  const einfuehren = async () => {
+  const wiederherstellen = async () => {
     if (sperreRef.current) return;
     const faktor = code.trim();
-    if (!aktionVorhanden) {
-      setFehler("Die Änderung des Lohn-Standards ist gerade nicht verfügbar.");
+    if (!aktionVorhanden || !wiederherstellbar) {
+      setFehler("Eine Wiederherstellung ist nur möglich, wenn das Vier-Augen-Prinzip nicht aktiv oder vorgemerkt ist.");
       return;
     }
-    if (!LOHN_MONAT.test(ab) || (frueh && ab < frueh) || !bestaetigt) {
-      setFehler(`Bitte einen gültigen Wirkungsmonat (frühestens ${frueh || "—"}) wählen und bestätigen.`);
+    let q = null;
+    try { q = JSON.parse(quittungEingabe.trim()); } catch { q = null; }
+    if (!q || typeof q !== "object" || Array.isArray(q)) {
+      setFehler("Bitte die vollständige signierte Quittung im JSON-Format einfügen.");
       return;
     }
     if (!faktor) {
@@ -160,49 +163,16 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
     sperreRef.current = true;
     setFehler(null);
     setBestaetigung(null);
-    setQuittung(null);
     setLaeuft(true);
     try {
-      const d = await akt.lohnfreigabeStandardSetzen(m.id, { ab, zweifaktor: faktor });
+      const rumpf = { wiederherstellen: q, ...(bestaetigt ? { bestaetigt: true } : {}), zweifaktor: faktor };
+      const d = await akt.lohnfreigabeStandardSetzen(m.id, rumpf);
       setOffen(null);
+      setQuittungEingabe("");
       setBestaetigt(false);
-      setBestaetigung(`Lohn-Standard ab ${d.ereignis.ab} eingeführt. Vorankündigung in der App wurde erzeugt.`);
-      if (d.quittung) setQuittung(JSON.stringify(d.quittung));
+      setBestaetigung(`Vier-Augen-Prinzip aus Quittung wiederhergestellt (ab ${d.ereignis.ab}, Regelversion ${d.ereignis.version ?? version}).`);
     } catch (e) {
-      setFehler(faktorFehlerText(e, "Der Lohn-Standard ließ sich nicht einführen."));
-    } finally {
-      setCode("");
-      sperreRef.current = false;
-      setLaeuft(false);
-    }
-  };
-  const zuruecknehmen = async () => {
-    if (sperreRef.current) return;
-    const faktor = code.trim();
-    if (!aktionVorhanden || !ruecknehmbar) {
-      setFehler("Eine Rücknahme ist nur vor dem Wirkungsmonat möglich.");
-      return;
-    }
-    if (!bestaetigt) {
-      setFehler("Bitte die Rücknahme ausdrücklich bestätigen.");
-      return;
-    }
-    if (!faktor) {
-      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
-      return;
-    }
-    sperreRef.current = true;
-    setFehler(null);
-    setBestaetigung(null);
-    setQuittung(null);
-    setLaeuft(true);
-    try {
-      const d = await akt.lohnfreigabeStandardSetzen(m.id, { zuruecknehmen: true, zweifaktor: faktor });
-      setOffen(null);
-      setBestaetigt(false);
-      setBestaetigung(`Einführung ab ${d.ereignis.ab} wurde zurückgenommen.`);
-    } catch (e) {
-      setFehler(faktorFehlerText(e, "Die Rücknahme ließ sich nicht speichern."));
+      setFehler(faktorFehlerText(e, "Die Wiederherstellung aus der Quittung ließ sich nicht speichern."));
     } finally {
       setCode("");
       sperreRef.current = false;
@@ -211,66 +181,46 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
   };
   return (
     <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${C.lineSoft}`, display: "grid", gap: 9 }}>
-      <Lab>Lohn-Standard (zweite Freigabe)</Lab>
+      <Lab>Vier-Augen-Prinzip Lohnabrechnung (lesend)</Lab>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13.5, color: C.dim }}>
-        <span style={NUM}>{aktiv ? `Ab ${std.ab}` : "Nicht eingeführt"}</span>
-        <Pill size="sm" tone={aktiv ? (ruecknehmbar ? "warn" : "ok") : undefined}>
-          {aktiv ? (ruecknehmbar ? "angekündigt" : "aktiv") : "aus"}</Pill>
-        {!aktiv && !offen && (
-          <Btn size="sm" disabled={!frueh || !aktionVorhanden}
-            onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setBestaetigt(false); setAb(frueh || ""); setOffen("einfuehren"); }}>
-            Lohn-Standard einführen</Btn>)}
-        {ruecknehmbar && !offen && (
-          <Btn size="sm" kind="quiet" disabled={!aktionVorhanden}
-            onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setBestaetigt(false); setOffen("zuruecknehmen"); }}>
-            Einführung zurücknehmen</Btn>)}
+        <span style={NUM}>{aktiv ? (seit ? `Aktiv seit ${seit}` : "Aktiv") : "Deaktiviert"} · Version {version}</span>
+        <Pill size="sm" ton={aktiv ? "ok" : "neutral"}>{aktiv ? "aktiv" : "aus"}</Pill>
+        {vorgemerkt && (
+          <Pill size="sm" ton="warn">
+            {vorgemerkt.aktiv ? "Aktivierung vorgemerkt" : "Deaktivierung vorgemerkt"} ab {vorgemerkt.wirksamAb.slice(0, 10)}
+          </Pill>)}
       </div>
-      {aktiv && !ruecknehmbar && (
-        <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.45 }}>
-          Wirkt bereits — eine rückwirkende Rücknahme ist ausgeschlossen.</div>)}
-      {!aktiv && std.zurueckgenommenAm && (
-        <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.45 }}>
-          Zuletzt zurückgenommen am {String(std.zurueckgenommenAm).slice(0, 10)}.</div>)}
-      {bestaetigung && <div role="status" style={{ fontSize: 12.5, color: C.ok, lineHeight: 1.5 }}>{bestaetigung}</div>}
-      {quittung && (
-        <div role="status" style={{ fontSize: 12, color: C.dim, lineHeight: 1.45, overflowWrap: "anywhere" }}>
-          Einführungsquittung (für eine spätere Wiederherstellung aufbewahren): <code style={NUM}>{quittung}</code>
+      <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.45 }}>
+        Selbstverwaltung durch den Kundenbetrieb (Lohnabrechnung). Der Betreiber führt es nicht ein und nimmt es nicht zurück.
+      </div>
+      {wiederherstellbar && !offen && (
+        <div style={{ display: "flex", justifyContent: "flex-start" }}>
+          <Btn size="sm" kind="quiet" disabled={!aktionVorhanden}
+            onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setBestaetigt(false); setOffen("wiederherstellen"); }}>
+            Nach Datenverlust wiederherstellen</Btn>
         </div>)}
+      {bestaetigung && <div role="status" style={{ fontSize: 12.5, color: C.ok, lineHeight: 1.5 }}>{bestaetigung}</div>}
       {fehler && !offen && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
-      {offen === "einfuehren" && !aktiv && (
-        <section aria-label="Lohn-Standard einführen" style={{ display: "grid", gap: 10 }}>
-          <Field label="Wirkungsmonat (JJJJ-MM)"
-            hint={`Frühestens ${frueh || "—"} (mindestens ein voller Monat Vorankündigung, keine Rückwirkung).`}>
-            <Inp type="month" value={ab} min={frueh || undefined} onChange={(e) => setAb(e.target.value)} /></Field>
-          <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
-            <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
-          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
-            <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
-            <span>Einführung mit mindestens einem Monat Vorankündigung bestätigen. Frühere Monate bleiben unverändert; Leitungen erhalten einen Hinweis in der App.</span>
-          </label>
-          {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
-            <Btn size="sm" kind="primary"
-              disabled={laeuft || !aktionVorhanden || !LOHN_MONAT.test(ab) || (!!frueh && ab < frueh) || !bestaetigt || !code.trim()}
-              onClick={einfuehren}>Einführung bestätigen</Btn>
-          </div>
-        </section>)}
-      {offen === "zuruecknehmen" && ruecknehmbar && (
-        <section aria-label="Lohn-Standard zurücknehmen" style={{ display: "grid", gap: 10 }}>
+      {offen === "wiederherstellen" && wiederherstellbar && (
+        <section aria-label="Vier-Augen-Prinzip wiederherstellen" style={{ display: "grid", gap: 10 }}>
           <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
-            Die angekündigte Einführung ab {std.ab} wird zurückgenommen. Eine spätere Einführung erfordert erneut mindestens einen Monat Vorankündigung.</div>
+            Ausschließlich nach einem Hostverlust: Fügen Sie die signierte Quittung einer früheren Aktivierung ein.
+            Es wird ausschließlich Schutz wiederhergestellt; später widerrufene Aktivierungen bleiben gesperrt.</div>
+          <Field label="Signierte Quittung (JSON)">
+            <textarea className="inp" rows={3} value={quittungEingabe} onChange={(e) => setQuittungEingabe(e.target.value)}
+              placeholder='{"mandantId":"...","raum":"...","ab":"2027-01","eingefuehrtAm":"...","signatur":"..."}' />
+          </Field>
           <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
             <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
             <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
-            <span>Rücknahme der Einführung ab {std.ab} ausdrücklich bestätigen.</span>
+            <span>Falls das Widerrufbuch jünger als die Quittung ist: Abgleich mit dem Betriebsprotokoll bestätigt.</span>
           </label>
           {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
-            <Btn size="sm" kind="danger" disabled={laeuft || !aktionVorhanden || !bestaetigt || !code.trim()} onClick={zuruecknehmen}>
-              Rücknahme bestätigen</Btn>
+            <Btn size="sm" kind="primary" disabled={laeuft || !aktionVorhanden || !quittungEingabe.trim() || !code.trim()} onClick={wiederherstellen}>
+              Wiederherstellung bestätigen</Btn>
           </div>
         </section>)}
     </div>);

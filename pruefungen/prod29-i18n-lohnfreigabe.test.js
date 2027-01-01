@@ -310,10 +310,8 @@ describe("PROD-29 ID 08.04: 2027-02 Stichtag, UTC vs Europe/Berlin (2027-01-31T2
     expect(isoTag("2027-01-31T23:30:00.000Z")).toBe(berlinTag);
     expect(isoTag("2026-02-30T10:00:00.000Z")).toBeNull();
 
-    // 1. lohnStandardJetzt: 2027-01-31T23:30Z ist in Berlin bereits 2027-02
+    // 1. lohnStandardJetzt: 2027-01-31T23:30Z ist in Berlin bereits 2027-02 (Altformat wirkt seit Variante C unabhängig vom Umgebungswert)
     const mStd = testMandant("m-tz-std", "2027-02");
-    expect(lohnStandardJetzt(mStd)).toBe(false); // ohne CENTRIC_LOHN_FREIGABE_STANDARD_AB fail-closed
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
     expect(lohnStandardJetzt(mStd)).toBe(true);
     expect(lohnStandardFuer(mStd, "2027-01")).toBe(false);
     expect(lohnStandardFuer(mStd, "2027-02")).toBe(true);

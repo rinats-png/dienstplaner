@@ -48,7 +48,7 @@ import {
   trennungStand,
   trennungBestaetigen,
 } from "../server/lib/identitaetsklaerung.mjs";
-import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../server/lib/lohn-standard.mjs";
+import { vierAugenAendern, standardWiederherstellen, quittungAusstellen } from "../server/lib/lohn-standard.mjs";
 
 const JETZT = new Date("2026-12-20T10:00:00.000Z");
 const HEUTE = "2026-12-20";
@@ -159,8 +159,8 @@ describe("PB-32: Überstunden, Mehrarbeit, Ausgleich und Lohnart 1200", () => {
 
   it("härtet lohn-standard gegen ungültiges Datum, ungültigen Zeitpunkt und fehlenden Pfeffer", () => {
     const m = basisMandant();
-    expect(standardEinfuehren(m, { ab: "2027-03" }, new Date("invalid"), HEUTE).status).toBe(400);
-    expect(standardEinfuehren(m, { ab: "2027-03" }, JETZT, "2026-02-30").status).toBe(400);
+    expect(vierAugenAendern(m, { aktiv: true, wirksam: "monat", ab: "2027-03" }, { personId: "l1", name: "L1" }, new Date("invalid"), HEUTE, { verfuegbar: 2 }).status).toBe(400);
+    expect(vierAugenAendern(m, { aktiv: true, wirksam: "monat", ab: "2027-03" }, { personId: "l1", name: "L1" }, JETZT, "2026-02-30", { verfuegbar: 2 }).status).toBe(400);
     delete process.env.CENTRIC_PFEFFER;
     expect(() => quittungAusstellen({ mandantId: "m-p28", raum: "r1", ab: "2027-03", eingefuehrtAm: JETZT.toISOString() })).toThrow(/CENTRIC_PFEFFER/);
     process.env.CENTRIC_PFEFFER = ["test", "pfeffer", "synthetisch", "0123456789"].join("-");

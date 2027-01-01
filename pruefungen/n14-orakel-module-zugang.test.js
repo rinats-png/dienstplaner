@@ -278,7 +278,11 @@ const WEGE = {
     await recht(r); const kennung = await rechtKennung(r);
     return (z) => api("lohnfreigabe-freigabeansicht", z.token, { mandantId: "m1", kennung, zweifaktor: z.code() }); },
   "lohnfreigabe-wartend": lese("lohnfreigabe-wartend"),
-  "lohnfreigabe-standard": async () => (z) => api("lohnfreigabe-standard", z.token, { mandantId: "m1", ab: "2027-03", zweifaktor: z.code() }),
+  "lohnfreigabe-standard": async (r) => {
+    const { quittungAusstellen } = await import("../server/lib/lohn-standard.mjs");
+    const q = quittungAusstellen({ mandantId: "m1", raum: r.raum, ab: "2027-03", eingefuehrtAm: new Date().toISOString() });
+    return (z) => api("lohnfreigabe-standard", z.token, { mandantId: "m1", wiederherstellen: q, bestaetigt: true, zweifaktor: z.code() });
+  },
 };
 
 /* ------------------------------------------------------------ Erwartung
@@ -585,14 +589,17 @@ describe("N14 Module: fachliche 409-Konflikte schreiben nichts", () => {
       expect(a.status, JSON.stringify(a.d)).toBe(200);
     }, LIMIT);
   }
-  it("Wiederholung nach verlorenem Schreiben: Rücknahme des Lohn-Standards", async () => {
+  it("Wiederholung nach verlorenem Schreiben: Wiederherstellung des Lohn-Standards (Quittung) und Ablehnung von Einführen/Zurücknehmen", async () => {
+    const { quittungAusstellen } = await import("../server/lib/lohn-standard.mjs");
     const r = await raumNeu(ohneL2), z = await zugang(r.raum, "BT", "code");
-    await ok(api("lohnfreigabe-standard", z.token, { mandantId: "m1", ab: "2027-03", zweifaktor: z.code() }));
-    const zurueck = () => api("lohnfreigabe-standard", z.token, { mandantId: "m1", zuruecknehmen: true, zweifaktor: z.code() });
+    await abgewiesen(r, () => api("lohnfreigabe-standard", z.token, { mandantId: "m1", ab: "2027-03", zweifaktor: z.code() }), "STANDARD_KUNDENWEG");
+    await abgewiesen(r, () => api("lohnfreigabe-standard", z.token, { mandantId: "m1", zuruecknehmen: true, zweifaktor: z.code() }), "STANDARD_KUNDENWEG");
+    const q = quittungAusstellen({ mandantId: "m1", raum: r.raum, ab: "2027-03", eingefuehrtAm: new Date().toISOString() });
+    const wh = () => api("lohnfreigabe-standard", z.token, { mandantId: "m1", wiederherstellen: q, bestaetigt: true, zweifaktor: z.code() });
     stoer.konflikt = true;
-    expect((await zurueck()).status).toBe(409);
+    expect((await wh()).status).toBe(409);
     stoer.konflikt = false;
-    await ok(zurueck());
-    await abgewiesen(r, zurueck, "STANDARD_NICHT_EINGEFUEHRT");
+    await ok(wh());
+    await abgewiesen(r, wh, "STANDARD_SCHON_EINGEFUEHRT");
   }, LIMIT);
 });

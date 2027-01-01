@@ -17,6 +17,7 @@ import { UNGEPLANT_PRUEFUNG_TEXT, PRUEFUNG_OHNE_PLAN_TEXT, PAUSE_ANWESENHEIT_TEX
 import { Lohnausgabe } from "./lohnausgabe.jsx";
 import { StempelBefunde } from "./korrekturen.jsx";
 import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
+import { VierAugenKarte } from "../komponenten/vier-augen-karte.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { MonatsKnopf } from "../komponenten/monatsknopf.jsx";
 import { ZeitkontenUebersicht } from "../komponenten/zeitkonten.jsx";
@@ -209,6 +210,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
         <Hinweisband ton="warn" titel="Lohnart 1200 (Mehrarbeit, Kontostand, vorläufig)" style={{ marginBottom: 18 }}>
           {MEHRARBEIT_ANNAHMEN_HINWEIS}
         </Hinweisband>
+        {lohnSchalter("vierAugen") && darf(sitz, "org.edit") && <VierAugenKarte akt={akt} />}
         <Lohnausgabe sitz={sitz} ym={ym} akt={akt} onOeffneKlaerung={oeffneKlaerung} />
       </>)}
       {reiter === "stempel" && <StempelBefunde sitz={sitz} ym={ym} akt={akt} />}

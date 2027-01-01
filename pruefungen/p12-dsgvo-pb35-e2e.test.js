@@ -49,8 +49,7 @@ import {
 import { verfallAnwenden } from "../server/lib/lohnfreigabe-verfall.mjs";
 import { einzelrechtAendern } from "../server/lib/lohnfreigabe-vergabe.mjs";
 import { zugangAltGenug } from "../server/lib/lohnfreigabe-zugang.mjs";
-import { fruehesterWirkungsmonat } from "../server/lib/lohn-standard.mjs";
-import { LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "../server/lib/schalter.mjs";
+import { berlinTagBeginnMs, lohnStandardFuer } from "../server/lib/schalter.mjs";
 import {
   LOESCHWIRKUNG_FREIGEGEBEN,
   REGELREGISTER_WIRKSAM,
@@ -417,16 +416,15 @@ const erwarteNurLesenFlags = (obj, kontext) => {
 };
 
 describe("P12 E2E — 08.04 Lohnfreigabe (14d/30d & Standard >= 2027-02)", () => {
-  it("erzwingt 14-Tage-Karenz, 30-Tage-Mindestalter/-Verfall, Widerrufbuch und Standard-Stichtag >= 2027-02", async () => {
+  it("erzwingt 14-Tage-Karenz, 30-Tage-Mindestalter/-Verfall, Widerrufbuch und Variante-C-Selbstverwaltung (ohne Kundenfrist)", async () => {
     expect(KARENZ_TAGE).toBe(14);
     expect(MINDESTALTER_TAGE).toBe(30);
     expect(WARTEN_TAGE).toBe(30);
-    /* NEU-3B hat die technische Untergrenze auf 2027-01 vorgezogen; Vorankündigung und Env-Untergrenze getrennt prüfen. */
-    expect(LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
-    expect(fruehesterWirkungsmonat("2026-12-27")).toBe("2027-02");
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
-    expect(fruehesterWirkungsmonat("2026-12-01")).toBe("2027-02");
+    /* Variante C (01.01.2027): keine Kunden-Wartefrist mehr, CENTRIC_LOHN_FREIGABE_STANDARD_AB ist ohne Wirkung. */
+    expect(new Date(berlinTagBeginnMs("2027-02-01")).toISOString()).toBe("2027-01-31T23:00:00.000Z");
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-09";
+    expect(lohnStandardFuer({ einstellungen: { lohnFreigabeStandard: { ab: "2027-02" } } }, "2027-02")).toBe(true);
+    expect(lohnStandardFuer({ einstellungen: { lohnFreigabeStandard: { ab: "2027-02" } } }, "2027-01")).toBe(false);
 
     /* 30-Tage-Mindestalter Verhaltensgrenze (29 d vs 30 d) für Person und Zugang */
     const jetztTest = new Date("2026-12-27T09:00:00.000Z");
@@ -482,7 +480,7 @@ describe("P12 E2E — 08.04 Lohnfreigabe (14d/30d & Standard >= 2027-02)", () =>
     expect(einzelrechtStand(mPlaner, "p1", "2027-01-10")).toBe("fehlt");
     widerrufeSetzen(null, null);
 
-    /* HTTP POST /api/lohnfreigabe-standard */
+    /* HTTP POST /api/lohnfreigabe-vieraugen (Variante C) & POST /api/lohnfreigabe-standard (nur Wiederherstellung) */
     const raum = "p12-lohnstd";
     await B.bestandSchreiben(laden(), raum, {
       version: VERSION,
@@ -493,7 +491,7 @@ describe("P12 E2E — 08.04 Lohnfreigabe (14d/30d & Standard >= 2027-02)", () =>
         tarif: "pro",
         einheiten: [{ id: "e1" }],
         dienstarten: [{ id: "F", name: "Früh" }],
-        personen: [basisPerson("l1", "leitung")],
+        personen: [basisPerson("l1", "leitung"), basisPerson("l2", "leitung")],
         einstellungen: { ruhezeit: 11 },
         abweichungen: {},
         anfragen: [],
@@ -502,44 +500,33 @@ describe("P12 E2E — 08.04 Lohnfreigabe (14d/30d & Standard >= 2027-02)", () =>
       }],
     }, { durch: "P12" });
     const bt = await betreiberMitFaktor(raum);
+    const lt1 = await leitungMitFaktor(raum, "m-ls", "l1");
+    await leitungMitFaktor(raum, "m-ls", "l2");
 
-    /* Vorankündigung allein (Env = 2027-01, Stichtag = 2026-12-27) -> 2027-01 abgewiesen */
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-01";
-    const zuFruehFrist = await anfrage(daten, "/api/lohnfreigabe-standard", {
-      token: bt.token,
-      rumpf: { mandantId: "m-ls", ab: "2027-01", zweifaktor: bt.code() },
-    });
-    expect(zuFruehFrist.status).toBe(409);
-    expect(zuFruehFrist.json.code).toBe("STANDARD_VORANKUENDIGUNG");
-
-    /* Env-Untergrenze allein (Env = 2027-02, Stichtag = 2026-12-01 — 1 Monat Frist wäre erfüllt) -> 2027-01 abgewiesen */
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
-    const msVorher = Date.now();
-    vi.setSystemTime(new Date("2026-12-01T09:00:00.000Z"));
-    const btDez01 = await betreiberMitFaktor(raum);
-    const codeDez01 = btDez01.code();
-    expect(new Date().toISOString().slice(0, 10)).toBe("2026-12-01");
-    const zuFruehEnv = await anfrage(daten, "/api/lohnfreigabe-standard", {
-      token: btDez01.token,
-      rumpf: { mandantId: "m-ls", ab: "2027-01", zweifaktor: codeDez01 },
-    });
-    expect(zuFruehEnv.status).toBe(409);
-    expect(zuFruehEnv.json.code).toBe("STANDARD_VORANKUENDIGUNG");
-    vi.setSystemTime(new Date(msVorher));
-
-    const ein = await anfrage(daten, "/api/lohnfreigabe-standard", {
+    /* Betreiber darf weder einführen noch zurücknehmen (409 STANDARD_KUNDENWEG). */
+    const kundenweg = await anfrage(daten, "/api/lohnfreigabe-standard", {
       token: bt.token,
       rumpf: { mandantId: "m-ls", ab: "2027-02", zweifaktor: bt.code() },
+    });
+    expect(kundenweg.status).toBe(409);
+    expect(kundenweg.json.code).toBe("STANDARD_KUNDENWEG");
+
+    /* Betrieb selbst merkt Aktivierung ab nächstem Monat ohne Wartefrist vor (auch wenn Env-Wert höher steht). */
+    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-09";
+    const ein = await anfrage(daten, "/api/lohnfreigabe-vieraugen", {
+      token: lt1.token,
+      rumpf: { aktiv: true, wirksam: "naechsterMonat" },
     });
     expect(ein.status, ein.roh).toBe(200);
     expect(ein.json.quittung).toBeTruthy();
     const mNach = (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0];
-    expect(mNach.einstellungen.lohnFreigabeStandard.ab).toBe("2027-02");
+    expect(mNach.einstellungen.lohnFreigabeStandard.schema).toBe(2);
+    expect(mNach.einstellungen.lohnFreigabeStandard.regeln[0]).toMatchObject({ aktiv: true, wirksam: "naechsterMonat" });
     expect(mNach.nachrichten.some((n) => n.art === "lohnStandardAngekuendigt")).toBe(true);
 
-    const zurueck = await anfrage(daten, "/api/lohnfreigabe-standard", {
-      token: bt.token,
-      rumpf: { mandantId: "m-ls", zuruecknehmen: true, zweifaktor: bt.code() },
+    const zurueck = await anfrage(daten, "/api/lohnfreigabe-vieraugen", {
+      token: lt1.token,
+      rumpf: { zuruecknehmen: true },
     });
     expect(zurueck.status, zurueck.roh).toBe(200);
     const replay = await anfrage(daten, "/api/lohnfreigabe-standard", {

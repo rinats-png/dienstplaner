@@ -87,22 +87,29 @@ export function aktionenBetreiber(k) {
         melde(`${m ? m.name : id}: Preisversion auf ${d.preisversion} gewechselt (gilt ab dem Folgemonat).${nachgeladen ? "" : " Die Ansicht ist nicht aktuell — bitte neu laden."}`);
         return d;
       },
-      /* FB6-10: Lohn-Standard (zweite Freigabe) über POST /api/lohnfreigabe-standard einführen oder zurücknehmen. */
+      /* Variante C: Wiederherstellung des Vier-Augen-Prinzips aus signierter Quittung über POST /api/lohnfreigabe-standard. */
       lohnfreigabeStandardSetzen: async (id, rumpf) => {
         const d = await SP.lohnfreigabeStandard({ ...rumpf, mandantId: id });
-        const { aktion, ab, am } = d.ereignis;
+        const { ab, wirksamAb, version } = d.ereignis;
         const spiegeln = (s) => ({ ...s, mandanten: s.mandanten.map((x) => {
           if (x.id !== id) return x;
           const basis = x.lohnFreigabeStandard && typeof x.lohnFreigabeStandard === "object" ? x.lohnFreigabeStandard : {};
-          return { ...x, lohnFreigabeStandard: aktion === "zurueckgenommen"
-            ? { ...basis, aktiv: false, ab: null, eingefuehrtAm: null, zurueckgenommenAm: am || null }
-            : { ...basis, aktiv: true, ab, eingefuehrtAm: am || basis.eingefuehrtAm || null, zurueckgenommenAm: null } };
+          const jetztMs = Date.now();
+          const wirktMs = typeof wirksamAb === "string" ? Date.parse(wirksamAb) : NaN;
+          const sofort = Number.isFinite(wirktMs) && wirktMs <= jetztMs;
+          return { ...x, lohnFreigabeStandard: {
+            ...basis,
+            aktiv: sofort ? true : !!basis.aktiv,
+            version: Number.isInteger(version) ? version : (Number.isInteger(basis.version) ? basis.version : 0),
+            seit: sofort ? (wirksamAb || basis.seit || null) : (basis.seit || null),
+            vorgemerkt: !sofort && typeof wirksamAb === "string" ? { aktiv: true, wirksamAb } : null,
+          } };
         }) });
         let nachgeladen = true;
         try { if (typeof k.serverstandNachladen === "function") await k.serverstandNachladen(spiegeln); else upd(spiegeln); }
         catch { nachgeladen = false; }
         const m = db.mandanten.find((x) => x.id === id);
-        melde(`${m ? m.name : id}: Lohn-Standard ${aktion === "zurueckgenommen" ? `für ${ab} zurückgenommen` : `ab ${ab} eingeführt`}.${nachgeladen ? "" : " Die Ansicht ist nicht aktuell — bitte neu laden."}`);
+        melde(`${m ? m.name : id}: Vier-Augen-Prinzip ab ${ab} wiederhergestellt.${nachgeladen ? "" : " Die Ansicht ist nicht aktuell — bitte neu laden."}`);
         return d;
       },
       setzeMandantFeld: (id, k, v) => upd((s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, [k]: v } : x) })),

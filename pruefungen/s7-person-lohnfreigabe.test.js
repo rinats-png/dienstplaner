@@ -412,27 +412,18 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
   });
 });
 
-describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung durch den Betreiber", { timeout: 240000 }, () => {
-  it("frühester Monat 2027-01; der Umgebungswert allein stellt keinen Betrieb um", async () => {
-    expect(S.LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
-    for (const w of [undefined, "", "2026-12", "2026-11", "2027-13", "true"]) {
+describe("Nr. 1 (Variante C): Vier-Augen-Prinzip je Betrieb — Selbstverwaltung durch den Betrieb, Regel je Vorgang", { timeout: 240000 }, () => {
+  it("Variante C: der Umgebungswert erzeugt keine Frist; eine Einführung im Altformat (ab) gilt weiter nach Abrechnungsmonat", async () => {
+    expect(S.LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBeUndefined();
+    expect(S.lohnStichtagRoh).toBeUndefined();
+    for (const w of [undefined, "", "2026-12", "2027-13", "true", M1, "2027-09"]) {
       if (w === undefined) delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB; else process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = w;
-      expect(S.lohnStichtagRoh(), String(w)).toBe(null);
-      expect(S.zweiteFreigabeFuer(betrieb({ standard: M1 }), M1), String(w)).toBe(false);
+      expect(S.zweiteFreigabeFuer(betrieb(), M1), String(w)).toBe(false);                    // nicht eingeführt
+      expect(S.zweiteFreigabeFuer(betrieb({ standard: M2 }), M1), String(w)).toBe(false);    // vor dem Wirkungsmonat
+      expect([S.zweiteFreigabeFuer(betrieb({ standard: M2 }), M2), S.stornoFuer(betrieb({ standard: M2 }), M2),
+        S.folgemonateFuer(betrieb({ standard: M2 }), M2)], String(w)).toEqual([true, true, true]);   // unabhängig vom Umgebungswert
     }
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
-    expect(S.zweiteFreigabeFuer(betrieb(), M1)).toBe(false);                    // nicht eingeführt
-    expect(S.zweiteFreigabeFuer(betrieb({ standard: M2 }), M1)).toBe(false);    // vor dem Wirkungsmonat
-    expect([S.zweiteFreigabeFuer(betrieb({ standard: M2 }), M2), S.stornoFuer(betrieb({ standard: M2 }), M2),
-      S.folgemonateFuer(betrieb({ standard: M2 }), M2)]).toEqual([true, true, true]);
-    /* Ein später angehobener Umgebungswert ändert eingeführte Betriebe nicht rückwirkend. */
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-09";
-    expect(S.zweiteFreigabeFuer(betrieb({ standard: M2 }), M2)).toBe(true);
-    /* Notaus: ohne Umgebungswert wirkt keine Einführung. */
-    delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB;
-    expect(S.zweiteFreigabeFuer(betrieb({ standard: M2 }), M2)).toBe(false);
-    /* Über den Serverweg: Umgebungswert gesetzt, Betrieb nicht eingeführt — eine Leitung bestätigt allein wie bisher. */
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
+    /* Über den Serverweg: Betrieb nicht eingeführt — eine Leitung bestätigt allein wie bisher. */
     const raum = "s7p-nicht-eingefuehrt";
     await schreiben(raum, betrieb());
     const tL1 = await token("l1", raum);
@@ -441,73 +432,132 @@ describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung 
     expect(ex.status, ex.roh).toBe(200);
   });
 
-  it("frühester Wirkungsmonat: ein voller Monat Vorankündigung ab Einführung, nie vor dem Umgebungswert (hier M1=2027-02) und 2027-01", () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
-    expect(LSt.fruehesterWirkungsmonat("2027-04-10")).toBe("2027-06");
-    expect(LSt.fruehesterWirkungsmonat("2027-05-01")).toBe("2027-06");
-    expect(LSt.fruehesterWirkungsmonat("2027-01-31")).toBe("2027-03");
-    expect(LSt.fruehesterWirkungsmonat("2026-12-15")).toBe("2027-02");
-    expect(LSt.fruehesterWirkungsmonat("2026-11-01")).toBe("2027-02");
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-08";
-    expect(LSt.fruehesterWirkungsmonat("2027-04-10")).toBe("2027-08");
+  it("Wirksamkeit ohne Frist: Berliner Monatsbeginn (Winter-/Sommerzeit) und die Regel zu einem Zeitpunkt", () => {
+    expect(new Date(S.berlinTagBeginnMs("2027-03-01")).toISOString()).toBe("2027-02-28T23:00:00.000Z");
+    expect(new Date(S.berlinTagBeginnMs("2027-04-01")).toISOString()).toBe("2027-03-31T22:00:00.000Z");
+    expect(S.berlinTagBeginnMs("2027-02-30")).toBeNaN();
+    const m = { ...betrieb(), einstellungen: { lohnFreigabeStandard: { schema: 2, regeln: [
+      { version: 1, aktiv: true, wirksamAb: "2027-04-10T09:00:00.000Z" }, { version: 2, aktiv: false, wirksamAb: "2027-06-30T22:00:00.000Z" }] } } };
+    const z = (iso) => S.lohnRegelZu(m, Date.parse(iso));
+    expect(z("2027-04-10T08:59:59.999Z")).toMatchObject({ aktiv: false, version: 0 });
+    expect(z("2027-04-10T09:00:00.000Z")).toMatchObject({ aktiv: true, version: 1 });
+    expect(z("2027-06-30T21:59:59.000Z")).toMatchObject({ aktiv: true, version: 1 });
+    expect(z("2027-06-30T22:00:00.000Z")).toMatchObject({ aktiv: false, version: 2 });
+    /* keine Vorankündigungsfrist mehr: die Funktionen der alten Fristen gibt es nicht */
+    expect(LSt.fruehesterWirkungsmonat).toBeUndefined();
+    expect(LSt.standardEinfuehren).toBeUndefined();
   });
 
-  it("Einführung nur durch den Betreiber mit zweitem Faktor; Vorankündigung an die Leitungen in der App, ohne Mail; nie rückwirkend", async () => {
-    const raum = "s7p-einfuehrung";
+  it("Selbstverwaltung durch den Betrieb: Voraussetzungen, sofort, Vormerkung ändern/zurücknehmen, Protokoll, Mitteilung; der Betreiber führt nichts mehr ein", async () => {
+    const raum = "s7p-vieraugen";
     const m = betrieb();
-    await schreiben(raum, { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" },
-      { ...m.personen.find((p) => p.id === "l1"), id: "l3", nachname: "L3", personalnummer: "P7", austritt: "2027-01-31" }] });
-    const ein = (t, rumpf) => anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ...(BT_CODES.has(t) ? { zweifaktor: btCode(t) } : {}), ...rumpf } });
-    const [tB, tBohne, tL1] = [await betreiber(raum), await betreiber(raum, { zf: false }), await token("l1", raum)];
-    /* Ohne Umgebungswert: kein Weg. */
-    expect((await ein(tB, { ab: "2027-06" })).status).toBe(404);
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
-    expect((await ein(tL1, { ab: "2027-06" })).status).toBe(403);
-    expect((await ein(tBohne, { ab: "2027-06" })).status).toBe(403);
-    for (const ab of ["2027-6", "2027-13", 202706, undefined]) expect((await ein(tB, { ab })).status, String(ab)).toBe(400);
-    const tBm9 = await betreiber(raum);
-    expect((await anfrage("/api/lohnfreigabe-standard", { token: tBm9, rumpf: { mandantId: "m9", ab: "2027-06", zweifaktor: btCode(tBm9) } })).status).toBe(404);
-    for (const ab of ["2027-03", "2027-04", "2027-05"]) {
-      const tVor = await betreiber(raum);
-      const r = await ein(tVor, { ab });
-      expect([r.status, r.code], ab).toEqual([409, "STANDARD_VORANKUENDIGUNG"]);
+    await schreiben(raum, { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] });
+    const vier = (t, rumpf) => anfrage("/api/lohnfreigabe-vieraugen", { token: t, rumpf });
+    const lies = (t) => anfrage("/api/lohnfreigabe-vieraugen", { methode: "GET", token: t });
+    const tL1 = await token("l1", raum);
+    /* Berechtigung: nur Rollen mit org.edit, als Person, mit zweitem Faktor; Planung, Beschäftigte, Betreiber: 403. */
+    for (const [id, opt] of [["p1", {}], ["a1", {}]]) {
+      expect((await lies(await token(id, raum, opt))).status, id).toBe(403);
+      expect((await vier(await token(id, raum, opt), { aktiv: true, wirksam: "sofort" })).status, id).toBe(403);
     }
+    expect((await vier(await token("l1", raum, { zf: false }), { aktiv: true, wirksam: "sofort" })).status).toBe(403);
+    expect((await vier(await betreiber(raum), { aktiv: true, wirksam: "sofort" })).status).toBe(403);
+    /* Voraussetzung: zwei verschiedene, tatsächlich verfügbare Freigabeberechtigte — l2 hat keinen Zugang. */
+    const v0 = await lies(tL1);
+    expect(v0.status, v0.roh).toBe(200);
+    expect(v0).toMatchObject({ aktiv: false, version: 0, vormerkung: null, darfAendern: true, voraussetzungen: { erfuellt: false, verfuegbar: 1, benoetigt: 2 } });
+    expect(v0.voraussetzungen.fehlend[0]).toMatchObject({ code: "VIERAUGEN_ZU_WENIG", ziel: "berechtigungen" });
+    expect(v0.berechtigte.map((b) => [b.id, b.verfuegbar])).toEqual([["l1", true], ["l2", false]]);
+    const a0 = await vier(tL1, { aktiv: true, wirksam: "sofort" });
+    expect([a0.status, a0.code]).toEqual([409, "VIERAUGEN_VORAUSSETZUNG"]);
     expect((await mandant(raum)).einstellungen.lohnFreigabeStandard).toBeUndefined();
-    vi.setSystemTime(new Date(JETZT));
-    const tBein = await betreiber(raum);
-    const ok = await ein(tBein, { ab: "2027-06" });
-    expect(ok.status, ok.roh).toBe(200);
-    const nach = await mandant(raum);
-    expect(nach.einstellungen.lohnFreigabeStandard).toMatchObject({ ab: "2027-06", eingefuehrtAm: new Date(JETZT).toISOString(), von: "betreiber" });
-    expect(nach.einstellungen.lohnFreigabeStandard.verlauf).toEqual([{ aktion: "eingefuehrt", ab: "2027-06", am: new Date(JETZT).toISOString() }]);
-    /* Vorankündigung: je aktive Leitung eine Mitteilung in der App (nicht an Planung, Beschäftigte, Ausgetretene). */
-    const hinweise = nach.nachrichten.filter((n) => n.art === "lohnStandardAngekuendigt");
+    /* Ungültige Angaben. */
+    for (const r of [{}, { aktiv: "ja", wirksam: "sofort" }, { aktiv: true, wirksam: "morgen" }, { aktiv: true, wirksam: "sofort", ab: "2027-06" }, { zuruecknehmen: true, aktiv: true }])
+      expect((await vier(tL1, r)).status, JSON.stringify(r)).toBe(400);
+    /* Zweiter Zugang: jetzt geht die Aktivierung sofort — ohne Frist, am Tag der Änderung, an einem beliebigen Tag. */
+    await zugangAnlegen("l2", raum, { rolle: "leitung" });
+    vi.setSystemTime(new Date("2027-04-10T09:01:00Z"));
+    const an = await vier(tL1, { aktiv: true, wirksam: "sofort", begruendung: "Vier-Augen-Prinzip gewünscht" });
+    expect(an.status, an.roh).toBe(200);
+    expect(an.ansicht).toMatchObject({ aktiv: true, version: 1, vormerkung: null, voraussetzungen: { erfuellt: true, verfuegbar: 2 } });
+    expect(an.quittung).toMatchObject({ mandantId: "m1", raum, ab: "2027-04" });
+    const s1 = (await mandant(raum)).einstellungen.lohnFreigabeStandard;
+    expect(s1.schema).toBe(2);
+    expect(s1.regeln).toEqual([expect.objectContaining({ version: 1, aktiv: true, wirksam: "sofort", wirksamAb: "2027-04-10T09:01:00.000Z" })]);
+    expect(s1.protokoll).toEqual([expect.objectContaining({ aktion: "wirksam", alt: false, neu: true, version: 1, begruendung: "Vier-Augen-Prinzip gewünscht",
+      von: expect.objectContaining({ personId: "l1", name: "V L1" }), wirksamAb: "2027-04-10T09:01:00.000Z" })]);
+    const hinweise = (await mandant(raum)).nachrichten.filter((n) => n.art === "lohnStandardAngekuendigt");
     expect(hinweise.map((n) => n.personId).sort()).toEqual(["l1", "l2"]);
-    for (const n of hinweise) {
-      expect(n.id).toMatch(/^n-lohnstd-/);
-      expect(n.text).toMatch(/Juni 2027/);
+    expect((await vier(tL1, { aktiv: true, wirksam: "sofort" })).code).toBe("VIERAUGEN_UNVERAENDERT");
+    /* Vormerkung der Deaktivierung: wirkt erst später, ist änderbar und rücknehmbar; keine Änderung an Vergangenem. */
+    vi.setSystemTime(new Date("2027-04-10T09:02:00Z"));
+    const vm = await vier(tL1, { aktiv: false, wirksam: "naechsterMonat" });
+    expect(vm.status, vm.roh).toBe(200);
+    expect(vm.ansicht).toMatchObject({ aktiv: true, vormerkung: { aktiv: false, wirksam: "naechsterMonat", ab: "2027-05", wirksamAb: "2027-04-30T22:00:00.000Z", version: 2 } });
+    for (const ab of ["2027-04", "2027-03", "2030-01", "2027-6"]) {
+      const r = await vier(tL1, { aktiv: false, wirksam: "monat", ab });
+      expect([r.status, r.code], ab).toEqual([409, "VIERAUGEN_MONAT"]);
     }
-    /* Keine E-Mail, kein Push — auch nicht, wenn eine Person beides für alle Arten eingeschaltet hätte. */
-    const { gewuenscht } = await import("../server/lib/versand.mjs");
-    expect(gewuenscht({ zustellung: { lohnStandardAngekuendigt: { mail: true, push: true } } }, "lohnStandardAngekuendigt")).toEqual({ mail: false, push: false });
-    const { nurVomServer } = await import("../server/lib/mitteilungen.mjs");
-    expect(nurVomServer(hinweise[0])).toBe(true);
-    /* Zweite Einführung: nein. Rücknahme vor dem Wirkungsmonat: ja; danach (oder rückwirkend) nein. */
-    expect((await ein(tB, { ab: "2027-07" })).code).toBe("STANDARD_SCHON_EINGEFUEHRT");
-    vi.setSystemTime(new Date("2027-06-02T09:00:00Z"));
-    const tB2 = await betreiber(raum);
-    const spaet = await ein(tB2, { zuruecknehmen: true });
-    expect([spaet.status, spaet.code]).toEqual([409, "STANDARD_WIRKT_SCHON"]);
-    vi.setSystemTime(new Date(JETZT));
-    const tB3 = await betreiber(raum);
-    const zur = await ein(tB3, { zuruecknehmen: true });
+    const geaendert = await vier(tL1, { aktiv: false, wirksam: "monat", ab: "2027-07" });
+    expect(geaendert.ansicht.vormerkung).toMatchObject({ aktiv: false, ab: "2027-07", wirksamAb: "2027-06-30T22:00:00.000Z", version: 3 });
+    expect((await mandant(raum)).einstellungen.lohnFreigabeStandard.regeln.map((r) => r.version)).toEqual([1, 3]);
+    const zur = await vier(tL1, { zuruecknehmen: true });
     expect(zur.status, zur.roh).toBe(200);
-    const z = (await mandant(raum)).einstellungen.lohnFreigabeStandard;
-    expect(z.zurueckgenommen).toMatchObject({ am: new Date(JETZT).toISOString() });
-    expect(z.verlauf.map((x) => x.aktion)).toEqual(["eingefuehrt", "zurueckgenommen"]);
-    expect(S.zweiteFreigabeFuer(await mandant(raum), "2027-06")).toBe(false);
-    /* Nach der Rücknahme wieder einführbar, wieder mit Vorankündigung. */
-    expect((await ein(tB3, { ab: "2027-06" })).status).toBe(200);
+    expect(zur.ansicht).toMatchObject({ aktiv: true, vormerkung: null });
+    expect((await mandant(raum)).einstellungen.lohnFreigabeStandard.regeln.map((r) => r.version)).toEqual([1]);
+    expect((await vier(tL1, { zuruecknehmen: true })).code).toBe("VIERAUGEN_KEINE_VORMERKUNG");
+    const prot = (await lies(tL1)).protokoll.map((p) => p.aktion);
+    expect(prot).toEqual(["wirksam", "vorgemerkt", "geaendert", "zurueckgenommen"]);
+    /* Kein Betreiberweg im Kundenprozess: Einführen und Zurücknehmen gibt es nicht mehr. */
+    const ein = (t, rumpf) => anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ...(BT_CODES.has(t) ? { zweifaktor: btCode(t) } : {}), ...rumpf } });
+    for (const rumpf of [{ ab: "2027-06" }, { zuruecknehmen: true }]) {
+      const r = await ein(await betreiber(raum), rumpf);
+      expect([r.status, r.code], JSON.stringify(rumpf)).toEqual([409, "STANDARD_KUNDENWEG"]);
+    }
+    expect((await ein(tL1, { ab: "2027-06" })).status).toBe(403);
+    /* Kein stilles Absenken: ein Austritt danach lässt die Regel bestehen; die Ansicht zeigt die fehlende Voraussetzung. */
+    const mx = await mandant(raum);
+    await schreiben(raum, { ...mx, personen: mx.personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2027-04-11" } : p)) });
+    vi.setSystemTime(new Date("2027-04-12T09:00:00Z"));
+    const nachAustritt = await lies(await token("l1", raum));
+    expect(nachAustritt).toMatchObject({ aktiv: true, voraussetzungen: { erfuellt: false, verfuegbar: 1 } });
+    expect(nachAustritt.auswirkung.some((t) => /weniger als zwei/.test(t))).toBe(true);
+  });
+
+  it("Regel je Vorgang: eine Deaktivierung nimmt einem laufenden Vorgang die zweite Freigabe nie, eine Aktivierung legt sie ihm nie nachträglich auf", async () => {
+    const raum = "s7p-vorgang-regel";
+    await schreiben(raum, (() => { const m = betrieb(); return { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] }; })());
+    await zugangAnlegen("l2", raum, { rolle: "leitung" });
+    const vier = (t, rumpf) => anfrage("/api/lohnfreigabe-vieraugen", { token: t, rumpf });
+    const tL1 = await token("l1", raum);
+    const schritt = (min) => vi.setSystemTime(new Date(Date.parse(JETZT) + min * 60000));
+    /* Februar wird ohne Regel abgeschlossen; danach wird aktiviert: Februar behält „ohne zweite Freigabe“. */
+    expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[M1].regel).toMatchObject({ version: 0, zweiteFreigabe: false });
+    schritt(1);
+    expect((await vier(tL1, { aktiv: true, wirksam: "sofort" })).status).toBe(200);
+    /* März beginnt nach der Aktivierung: zweite Freigabe festgeschrieben — auch im laufenden Monat. */
+    schritt(2);
+    expect((await post(tL1, M2, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[M2].regel).toMatchObject({ version: 1, zweiteFreigabe: true });
+    /* Jetzt sofort deaktivieren: März behält die zweite Freigabe, Februar bleibt ohne. */
+    schritt(3);
+    expect((await vier(tL1, { aktiv: false, wirksam: "sofort" })).status).toBe(200);
+    schritt(4);
+    const maerz = await post(tL1, M2, { aktion: "lohnexport", ...(await stand(tL1, M2)), ...TROTZ });
+    expect([maerz.status, maerz.code], maerz.roh).toEqual([409, "ZWEITE_FREIGABE_FEHLT"]);
+    const feb = await post(tL1, M1, { aktion: "lohnexport", ...(await stand(tL1, M1)), ...TROTZ });
+    expect(feb.status, feb.roh).toBe(200);
+    /* Wiederöffnen und erneutes Abschließen desselben Monats senkt die festgeschriebene Regel nicht (keine Umgehung). */
+    expect((await post(tL1, M2, { aktion: "wiederoeffnen", grund: "Prüfung vor dem Export, Korrektur nötig" })).status).toBe(200);
+    schritt(5);
+    expect((await post(tL1, M2, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
+    expect((await mandant(raum)).monatsabschluss[M2].regel).toMatchObject({ zweiteFreigabe: true });
+    const nochmal = await post(tL1, M2, { aktion: "lohnexport", ...(await stand(tL1, M2)), ...TROTZ });
+    expect([nochmal.status, nochmal.code]).toEqual([409, "ZWEITE_FREIGABE_FEHLT"]);
+    /* Der Rangschutz fällt nicht, solange ein Vorgang die zweite Freigabe verlangt (Rollenwechsel-Umgehung). */
+    expect(S.zweiteFreigabeLaeuft(await mandant(raum))).toBe(true);
+    expect(S.lohnStandardJetzt(await mandant(raum))).toBe(true);
   });
 
   it("eingeführter Betrieb: ab dem Wirkungsmonat zweite Freigabe Pflicht; ein anderer Betrieb bleibt unverändert", async () => {
@@ -788,16 +838,18 @@ describe("W52 Nacharbeit 2: Zugangsalter bei der Vergabe, Personenstempel, Hostv
     await schreiben(raum, betrieb({ standard: M1 }));
     await vergeben(raum, "p1");
     expect(LP.einzelrechtGueltig(await mandant(raum), "p1", "2027-04-10")).toBe(true);
-    /* Zweiter Betrieb ohne Einführung: der Betreiber führt den Standard ein (Quittung), die Sicherung liegt davor. */
+    /* Zweiter Betrieb ohne Einführung: der Betrieb aktiviert selbst (zwei Leitungen, Quittung), die Sicherung liegt davor. */
     const raum2 = "s7n-hostverlust-quittung";
-    await schreiben(raum2, betrieb());
+    await schreiben(raum2, (() => { const m = betrieb(); return { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] }; })());
+    await zugangAnlegen("l2", raum2, { rolle: "leitung" });
     const vorher2 = await mandant(raum2);
+    const tL1r2 = await token("l1", raum2);
+    const e = await anfrage("/api/lohnfreigabe-vieraugen", { token: tL1r2, rumpf: { aktiv: true, wirksam: "monat", ab: "2027-06" } });
+    expect(e.status, e.roh).toBe(200);
     const ein = async (rumpf) => {
       const t = await betreiber(raum2);
       return anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), ...rumpf } });
     };
-    const e = await ein({ ab: "2027-06" });
-    expect(e.status, e.roh).toBe(200);
     /* Einen Tag später: der Zustand ist weg (neuer Host); der Datenbestand kommt aus der Sicherung. */
     vi.setSystemTime(tagePlus(1));
     const LB = await import("../server/lib/lohnfreigabe-zugang.mjs");
@@ -886,22 +938,23 @@ describe("W52-Review MITTEL: Entzug nach der Freigabe, Rücksicherung des Datenb
     expect((await person(raum, "p1")).lohnfreigabe.am).toBe(new Date(JETZT).toISOString());
   });
 
-  it("Rücksicherung vor die Einführung: der Betreiber stellt sie mit Quittung und ursprünglichem Wirkungsmonat wieder her", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
+  it("Rücksicherung vor die Aktivierung: der Betreiber stellt sie mit Quittung und ursprünglichem Wirkungsmonat wieder her", async () => {
     const raum = "s7r-quittung";
-    await schreiben(raum, betrieb());
+    await schreiben(raum, (() => { const m = betrieb(); return { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] }; })());
+    await zugangAnlegen("l2", raum, { rolle: "leitung" });
     const vorher = await mandant(raum);
+    const tL1 = await token("l1", raum);
+    const e = await anfrage("/api/lohnfreigabe-vieraugen", { token: tL1, rumpf: { aktiv: true, wirksam: "monat", ab: "2027-06" } });
+    expect(e.status, e.roh).toBe(200);
+    expect(e.quittung).toMatchObject({ mandantId: "m1", raum, ab: "2027-06", eingefuehrtAm: new Date(JETZT).toISOString() });
+    expect(typeof e.quittung.signatur).toBe("string");
     const ein = async (rumpf) => {
       const t = await betreiber(raum);
       return anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), ...rumpf } });
     };
-    const e = await ein({ ab: "2027-06" });
-    expect(e.status, e.roh).toBe(200);
-    expect(e.quittung).toMatchObject({ mandantId: "m1", raum, ab: "2027-06", eingefuehrtAm: new Date(JETZT).toISOString() });
-    expect(typeof e.quittung.signatur).toBe("string");
     await schreiben(raum, vorher);
     vi.setSystemTime(new Date("2027-05-20T09:00:00Z"));
-    expect((await ein({ ab: "2027-06" })).code).toBe("STANDARD_VORANKUENDIGUNG");   // neu wäre zu spät
+    expect((await ein({ ab: "2027-06" })).code).toBe("STANDARD_KUNDENWEG");   // Betreiber führt nicht mehr ein
     for (const falsch of [{ ...e.quittung, ab: "2027-05" }, { ...e.quittung, signatur: "0".repeat(64) }, { ...e.quittung, mandantId: "m9" }, "x"]) {
       const r = await ein({ wiederherstellen: falsch });
       expect([r.status, r.code], JSON.stringify(falsch)).toEqual([409, "STANDARD_QUITTUNG"]);
@@ -910,24 +963,24 @@ describe("W52-Review MITTEL: Entzug nach der Freigabe, Rücksicherung des Datenb
     const w = await ein({ wiederherstellen: e.quittung });
     expect(w.status, w.roh).toBe(200);
     const st = (await mandant(raum)).einstellungen.lohnFreigabeStandard;
-    expect(st).toMatchObject({ ab: "2027-06", eingefuehrtAm: new Date(JETZT).toISOString() });
-    expect(st.verlauf.at(-1)).toMatchObject({ aktion: "wiederhergestellt", ab: "2027-06" });
+    expect(st.schema).toBe(2);
+    expect(st.regeln.at(-1)).toMatchObject({ aktiv: true, wirksam: "wiederhergestellt", ab: "2027-06", am: new Date(JETZT).toISOString() });
+    expect(st.protokoll.at(-1)).toMatchObject({ aktion: "eingefuehrt", wirksam: "wiederhergestellt", ab: "2027-06" });
     expect((await ein({ wiederherstellen: e.quittung })).code).toBe("STANDARD_SCHON_EINGEFUEHRT");
   });
 
-  it("eine vor der Rücksicherung zurückgenommene Einführung lässt sich mit der alten Quittung nicht wiederherstellen", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = M1;
+  it("eine vor der Rücksicherung zurückgenommene Aktivierung lässt sich mit der alten Quittung nicht wiederherstellen", async () => {
     const raum = "s7r-quittung-zurueck";
-    await schreiben(raum, betrieb());
+    await schreiben(raum, (() => { const m = betrieb(); return { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] }; })());
+    await zugangAnlegen("l2", raum, { rolle: "leitung" });
     const vorher = await mandant(raum);
-    const ein = async (rumpf) => {
-      const t = await betreiber(raum);
-      return anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), ...rumpf } });
-    };
-    const e = await ein({ ab: "2027-06" });
-    expect((await ein({ zuruecknehmen: true })).status).toBe(200);
+    const tL1 = await token("l1", raum);
+    const e = await anfrage("/api/lohnfreigabe-vieraugen", { token: tL1, rumpf: { aktiv: true, wirksam: "monat", ab: "2027-06" } });
+    expect(e.status, e.roh).toBe(200);
+    expect((await anfrage("/api/lohnfreigabe-vieraugen", { token: tL1, rumpf: { zuruecknehmen: true } })).status).toBe(200);
     await schreiben(raum, vorher);
-    const r = await ein({ wiederherstellen: e.quittung });
+    const t = await betreiber(raum);
+    const r = await anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), wiederherstellen: e.quittung } });
     expect([r.status, r.code], r.roh).toEqual([409, "STANDARD_ZURUECKGENOMMEN"]);
   });
 });
@@ -961,18 +1014,18 @@ describe("W52-Review NIEDRIG", { timeout: 240000 }, () => {
     expect((await mandant(raum)).monatsabschluss[M1].exportFreigabe).toBeUndefined();
   });
 
-  it("Wiederherstellung über /api/wiederherstellen: Rechte, Verlauf und Einführung bleiben, wie sie heute sind", async () => {
+  it("Wiederherstellung über /api/wiederherstellen: Rechte, Verlauf und Aktivierung bleiben, wie sie heute sind", async () => {
     an();
     const raum = "s7r-wiederherstellen";
-    await schreiben(raum, betrieb());
+    await schreiben(raum, (() => { const m = betrieb(); return { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" }] }; })());
+    await zugangAnlegen("l2", raum, { rolle: "leitung" });
     await vergeben(raum, "p1");
     const tL1 = await token("l1", raum);
     const sich = await anfrage("/api/sicherung", { token: tL1 });
     expect(sich.status, sich.roh).toBe(200);
     expect((await recht(tL1, "p1", false)).status).toBe(200);
     await vergeben(raum, "p2");
-    const tBein = await betreiber(raum);
-    const ein = await anfrage("/api/lohnfreigabe-standard", { token: tBein, rumpf: { mandantId: "m1", ab: "2027-06", zweifaktor: btCode(tBein) } });
+    const ein = await anfrage("/api/lohnfreigabe-vieraugen", { token: tL1, rumpf: { aktiv: true, wirksam: "monat", ab: "2027-06" } });
     expect(ein.status, ein.roh).toBe(200);
     const heute = await mandant(raum);
     const g = await anfrage("bestand", { methode: "GET", token: tL1 });
@@ -985,10 +1038,11 @@ describe("W52-Review NIEDRIG", { timeout: 240000 }, () => {
     expect(nach.einstellungen.lohnFreigabeStandard).toEqual(heute.einstellungen.lohnFreigabeStandard);
   });
 
-  it("Betriebshandbuch: Warnhinweis zum Notaus (Wert entfernen und wieder setzen); Betreiberfreigabe bei einer Leitung entschieden (W59)", async () => {
+  it("Betriebshandbuch: Variante C dokumentiert (ohne Frist/Betreiber-Einführung); Betreiberfreigabe bei einer Leitung entschieden (W59)", async () => {
     const { readFile } = await import("node:fs/promises");
     const hb = await readFile(new URL("../docs/BETRIEBSHANDBUCH.md", import.meta.url), "utf8");
-    expect(hb).toMatch(/Achtung beim Wiedersetzen/);
+    expect(hb).toMatch(/STANDARD_KUNDENWEG/);
+    expect(hb).toMatch(/Variante C/);
     /* Nacharbeit 2: ehrliche Grenze (Gerät). W59: die frühere offene Entscheidung (e) zum Betrieb mit einer Leitung ist
        entschieden (Betreiberentscheidung 04.12.2026 11:00 Nr. 1) und so beschrieben — kein „Vorschlag“, keine offene Entscheidung mehr. */
     expect(hb).toMatch(/technisch nicht unterscheidbar/);

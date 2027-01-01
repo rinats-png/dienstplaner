@@ -35,6 +35,14 @@ export function aktionenBetrieb(k) {
     }
   };
   return {
+      /* Variante C: Vier-Augen-Prinzip (Server entscheidet; Ansicht kommt frisch vom Server) und Sprung in eine Ansicht. */
+      vierAugenLaden: () => SP.vierAugenLaden(),
+      vierAugenSetzen: async (rumpf) => {
+        const erg = await SP.vierAugenSetzen(rumpf);
+        if (typeof serverstandNachladen === "function") { try { await serverstandNachladen(); } catch { /* Anzeige folgt beim nächsten Laden */ } }
+        return erg;
+      },
+      ansichtOeffnen: (id) => { if (typeof k.setView === "function") k.setView(id); },
       /* W9-Lohn 2 (Schalter CENTRIC_LOHNARTEN_EDITOR): Lohnarten über den Server; übernommen wird, was er gespeichert hat
          (samt Verlauf). Rückgabe: die Antwort oder null. */
       lohnartenSpeichern: async (entwurf) => {

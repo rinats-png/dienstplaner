@@ -20,6 +20,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { BetreiberDetail, PreisversionSteuerung, LohnfreigabeStandardSteuerung } from "../src/ansichten/betreiberdetail.jsx";
+import { quittungAusstellen } from "../server/lib/lohn-standard.mjs";
 import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import * as SP from "../src/speicher.js";
 import { bestandSichtBetreiber } from "../server/lib/sicht.mjs";
@@ -180,35 +181,32 @@ describe("FB6-10 Server: 2FA-Flag-Gate und Sonderflags", () => {
   });
 
   it("POST /api/preisversion & POST /api/lohnfreigabe-standard: Sonderflags werden fail-closed abgewiesen", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
     for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter"]) {
       const erwarteterStatus = flag === "nurSicherung" ? 401 : 403;
       const t = await anlegen({ zweifaktor: true, [flag]: true });
       const rp = await anfrage("/api/preisversion", { token: t, rumpf: { mandantId: "m1", von: "Leitung" } });
       expect(rp.status, `preisversion ${flag}`).toBe(erwarteterStatus);
-      const rl = await anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ab: "2027-03" } });
+      const rl = await anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", wiederherstellen: { mandantId: "m1" } } });
       expect(rl.status, `lohnfreigabe-standard ${flag}`).toBe(erwarteterStatus);
     }
   });
 
   it("POST /api/lohnfreigabe-standard: unter Pflicht ohne 2FA → 401 & Sitzung beendet; ohne Pflicht → 403", async () => {
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
     process.env.NODE_ENV = "production";
     const tPflicht = await anlegen({ zweifaktor: false });
-    const r401 = await anfrage("/api/lohnfreigabe-standard", { token: tPflicht, rumpf: { mandantId: "m1", ab: "2027-03" } });
+    const r401 = await anfrage("/api/lohnfreigabe-standard", { token: tPflicht, rumpf: { mandantId: "m1", wiederherstellen: { mandantId: "m1" } } });
     expect(r401.status, r401.roh).toBe(401);
     expect((await anfrage("/api/bestand", { methode: "GET", token: tPflicht })).status).toBe(401);
     expect(await S.sitzungLesen(new Request(`http://${WIRT}/api/bestand`, { headers: { authorization: `Bearer ${tPflicht}` } }))).toBeNull();
 
     process.env.NODE_ENV = "test";
     const tTestOhne = await anlegen({ zweifaktor: false });
-    const r403 = await anfrage("/api/lohnfreigabe-standard", { token: tTestOhne, rumpf: { mandantId: "m1", ab: "2027-03" } });
+    const r403 = await anfrage("/api/lohnfreigabe-standard", { token: tTestOhne, rumpf: { mandantId: "m1", wiederherstellen: { mandantId: "m1" } } });
     expect(r403.status, r403.roh).toBe(403);
   });
 
-  it("POST /api/preisversion & POST /api/lohnfreigabe-standard: mit zweifaktor: true und frischem TOTP unter Pflicht 200, Rechnungen unberührt", async () => {
+  it("POST /api/preisversion & POST /api/lohnfreigabe-standard: unter Pflicht mit 2FA; Einführen/Rücknahme 409 STANDARD_KUNDENWEG, Quittungs-Wiederherstellung 200", async () => {
     process.env.NODE_ENV = "production";
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
     const bMit = await betreiberMitFaktor();
 
     const pv = await anfrage("/api/preisversion", {
@@ -224,36 +222,42 @@ describe("FB6-10 Server: 2FA-Flag-Gate und Sonderflags", () => {
       zu_version: AKTUELLE_PREISVERSION,
     }]);
 
-    const ls = await anfrage("/api/lohnfreigabe-standard", { token: bMit.token, rumpf: { mandantId: "m1", ab: "2027-03", zweifaktor: bMit.code() } });
-    expect(ls.status, ls.roh).toBe(200);
-    expect(ls.ereignis).toMatchObject({ aktion: "eingefuehrt", ab: "2027-03" });
-    expect(ls.quittung).toBeTruthy();
-
+    const ein = await anfrage("/api/lohnfreigabe-standard", { token: bMit.token, rumpf: { mandantId: "m1", ab: "2027-03", zweifaktor: bMit.code() } });
+    expect([ein.status, ein.code]).toEqual([409, "STANDARD_KUNDENWEG"]);
     const zur = await anfrage("/api/lohnfreigabe-standard", { token: bMit.token, rumpf: { mandantId: "m1", zuruecknehmen: true, zweifaktor: bMit.code() } });
-    expect(zur.status, zur.roh).toBe(200);
-    expect(zur.ereignis).toMatchObject({ aktion: "zurueckgenommen", ab: "2027-03" });
+    expect([zur.status, zur.code]).toEqual([409, "STANDARD_KUNDENWEG"]);
+
+    const q = quittungAusstellen({ mandantId: "m1", raum: RAUM, ab: "2027-03", eingefuehrtAm: new Date().toISOString() });
+    const wh = await anfrage("/api/lohnfreigabe-standard", { token: bMit.token, rumpf: { mandantId: "m1", wiederherstellen: q, bestaetigt: true, zweifaktor: bMit.code() } });
+    expect(wh.status, wh.roh).toBe(200);
+    expect(wh.ereignis).toMatchObject({ aktion: "eingefuehrt", wirksam: "wiederhergestellt", ab: "2027-03" });
 
     const g = await B.bestandLesen(laden(), RAUM);
     expect(g.bestand.rechnungen).toEqual([RECHNUNG_ALT]);
   });
 });
 
-describe("FB6-10 Server-Sicht: lohnFreigabeStandard", () => {
-  it("ohne Schalter fehlt das Feld; mit Schalter nur nicht-personenbezogener Stand", () => {
+describe("FB6-10 Server-Sicht: lohnFreigabeStandard (Variante C, lesend)", () => {
+  it("immer rein lesender Stand ohne einstellungen/Personenbezug — Altformat ab/eingefuehrtAm wird kompatibel gelesen", () => {
     const roh = { ...grundstand().mandanten[0], einstellungen: { ruhezeit: 11, lohnFreigabeStandard: { ab: "2027-04", eingefuehrtAm: "2026-12-20T10:00:00.000Z", von: "betreiber" } } };
-    expect(bestandSichtBetreiber({ version: 9, mandanten: [roh] }).mandanten[0]).not.toHaveProperty("lohnFreigabeStandard");
-
-    process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
     const sicht = bestandSichtBetreiber({ version: 9, mandanten: [roh] }).mandanten[0];
     expect(sicht).not.toHaveProperty("einstellungen");
-    expect(sicht.lohnFreigabeStandard).toEqual({
-      fruehesterMonat: "2027-02",
-      aktiv: true,
-      ab: "2027-04",
-      eingefuehrtAm: "2026-12-20T10:00:00.000Z",
-      zurueckgenommenAm: null,
-    });
+    expect(sicht.lohnFreigabeStandard).toMatchObject({ version: 0 });
+    expect(typeof sicht.lohnFreigabeStandard.aktiv).toBe("boolean");
     expect(JSON.stringify(sicht)).not.toContain("Geheim");
+
+    const rohV2 = { ...grundstand().mandanten[0], einstellungen: { ruhezeit: 11, lohnFreigabeStandard: { schema: 2, regeln: [
+      { version: 1, aktiv: true, wirksam: "sofort", wirksamAb: "2026-01-01T00:00:00.000Z", am: "2026-01-01T00:00:00.000Z", von: { personId: "l1", name: "Geheim Name" } },
+      { version: 2, aktiv: false, wirksam: "monat", ab: "2099-03", wirksamAb: "2099-02-28T23:00:00.000Z", am: "2026-01-02T00:00:00.000Z" },
+    ] } } };
+    const sichtV2 = bestandSichtBetreiber({ version: 9, mandanten: [rohV2] }).mandanten[0];
+    expect(sichtV2.lohnFreigabeStandard).toEqual({
+      aktiv: true,
+      version: 1,
+      seit: "2026-01-01T00:00:00.000Z",
+      vorgemerkt: { aktiv: false, wirksamAb: "2099-02-28T23:00:00.000Z" },
+    });
+    expect(JSON.stringify(sichtV2)).not.toContain("Geheim");
   });
 });
 
@@ -284,7 +288,7 @@ describe("FB6-10 Client-Transport & Aktionen (fail-closed)", () => {
   });
 
   it("aktionenBetreiber: Erfolg lädt Serverstand nach; Fehler spiegelt nichts", async () => {
-    const db = { mandanten: [{ id: "m1", name: "Synth", preisversion: ALTE_PREISVERSION, lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: false, ab: null } }] };
+    const db = { mandanten: [{ id: "m1", name: "Synth", preisversion: ALTE_PREISVERSION, lohnFreigabeStandard: { aktiv: false, version: 0, seit: null, vorgemerkt: null } }] };
     let nachgeladen = null;
     const meldungen = [];
     const gesendet = [];
@@ -293,27 +297,27 @@ describe("FB6-10 Client-Transport & Aktionen (fail-closed)", () => {
       if (url === "/api/preisversion") {
         return new Response(JSON.stringify({ ok: true, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [{ von: "Leitung", datum: "2026-12-20", von_version: ALTE_PREISVERSION, zu_version: AKTUELLE_PREISVERSION }] }), { status: 200 });
       }
-      return new Response(JSON.stringify({ ok: true, ereignis: { aktion: "eingefuehrt", ab: "2027-03", am: "2026-12-20T10:00:00.000Z" } }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, ereignis: { aktion: "eingefuehrt", ab: "2027-03", version: 1, wirksamAb: "2026-12-20T10:00:00.000Z", am: "2026-12-20T10:00:00.000Z" } }), { status: 200 });
     }));
     const a = aktionenBetreiber({ db, melde: (t) => meldungen.push(t), upd: () => { throw new Error("nicht lokal"); }, bLog: (s) => s,
       serverstandNachladen: async (f) => { nachgeladen = f(db); } });
     await a.preisversionWechseln("m1", "Leitung");
     expect(nachgeladen.mandanten[0].preisversion).toBe(AKTUELLE_PREISVERSION);
     await a.preisversionWechseln("m1", "Leitung", "123456");
-    await a.lohnfreigabeStandardSetzen("m1", { ab: "2027-03", zweifaktor: "654321" });
-    expect(nachgeladen.mandanten[0].lohnFreigabeStandard).toMatchObject({ aktiv: true, ab: "2027-03" });
+    await a.lohnfreigabeStandardSetzen("m1", { wiederherstellen: { mandantId: "m1", ab: "2027-03" }, zweifaktor: "654321" });
+    expect(nachgeladen.mandanten[0].lohnFreigabeStandard).toMatchObject({ aktiv: true, version: 1, seit: "2026-12-20T10:00:00.000Z" });
     expect(gesendet).toEqual([
       ["/api/preisversion", { mandantId: "m1", von: "Leitung" }],
       ["/api/preisversion", { mandantId: "m1", von: "Leitung", zweifaktor: "123456" }],
-      ["/api/lohnfreigabe-standard", { ab: "2027-03", zweifaktor: "654321", mandantId: "m1" }],
+      ["/api/lohnfreigabe-standard", { wiederherstellen: { mandantId: "m1", ab: "2027-03" }, zweifaktor: "654321", mandantId: "m1" }],
     ]);
     expect(meldungen).toHaveLength(3);
 
     let gespiegelt = false;
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ fehler: "Vorankündigung fehlt.", code: "STANDARD_VORANKUENDIGUNG" }), { status: 409 })));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ fehler: "Selbstverwaltung durch den Betrieb.", code: "STANDARD_KUNDENWEG" }), { status: 409 })));
     const aFehler = aktionenBetreiber({ db, melde() {}, upd: () => { gespiegelt = true; }, bLog: (s) => s,
       serverstandNachladen: async () => { gespiegelt = true; } });
-    await expect(aFehler.lohnfreigabeStandardSetzen("m1", { ab: "2027-01" })).rejects.toMatchObject({ status: 409, code: "STANDARD_VORANKUENDIGUNG" });
+    await expect(aFehler.lohnfreigabeStandardSetzen("m1", { ab: "2027-01" })).rejects.toMatchObject({ status: 409, code: "STANDARD_KUNDENWEG" });
     expect(gespiegelt).toBe(false);
   });
 });
@@ -349,31 +353,33 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
     expect(ohneAktion).toMatch(/<button[^>]*disabled=""[^>]*>Preisversion wechseln<\/button>/);
   });
 
-  it("LohnfreigabeStandardSteuerung: verborgen ohne Serverstand; Einführen, Rücknahme und Sperre bei aktivem Monat", () => {
+  it("LohnfreigabeStandardSteuerung: verborgen ohne Serverstand; lesender Status (aktiv/version/seit/vorgemerkt) & Quittungs-Wiederherstellung", () => {
     expect(renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: { id: "m1" }, akt: {} }))).toBe("");
 
-    const mAus = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: false, ab: null, eingefuehrtAm: null, zurueckgenommenAm: null } };
+    const mAus = { id: "m1", lohnFreigabeStandard: { aktiv: false, version: 0, seit: null, vorgemerkt: null } };
     const htmlAus = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAus, akt: { lohnfreigabeStandardSetzen: () => {} } }));
-    expect(htmlAus).toContain("Lohn-Standard einführen");
-    const htmlEinOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAus, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "einfuehren" }));
-    expect(htmlEinOffen).toContain('type="month"');
-    expect(htmlEinOffen).toContain('min="2027-02"');
-    expect(htmlEinOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
-    expect(htmlEinOffen).toMatch(/<button[^>]*disabled=""[^>]*>Einführung bestätigen<\/button>/);
+    expect(htmlAus).toContain("Deaktiviert");
+    expect(htmlAus).toContain("Version 0");
+    expect(htmlAus).not.toContain("Lohn-Standard einführen");
+    expect(htmlAus).not.toContain("Einführung zurücknehmen");
+    expect(htmlAus).toContain("Nach Datenverlust wiederherstellen");
+    const htmlWhOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAus, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "wiederherstellen" }));
+    expect(htmlWhOffen).toContain("Signierte Quittung (JSON)");
+    expect(htmlWhOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
+    expect(htmlWhOffen).toMatch(/<button[^>]*disabled=""[^>]*>Wiederherstellung bestätigen<\/button>/);
 
-    const mAngek = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: true, ab: "2027-03", eingefuehrtAm: "2026-12-20T10:00:00.000Z", zurueckgenommenAm: null } };
-    const htmlAngek = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAngek, akt: { lohnfreigabeStandardSetzen: () => {} } }));
-    expect(htmlAngek).toContain("angekündigt");
-    expect(htmlAngek).toContain("Einführung zurücknehmen");
-    const htmlZurOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAngek, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "zuruecknehmen" }));
-    expect(htmlZurOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
-    expect(htmlZurOffen).toMatch(/<button[^>]*disabled=""[^>]*>Rücknahme bestätigen<\/button>/);
+    const mVorgemerkt = { id: "m1", lohnFreigabeStandard: { aktiv: false, version: 0, seit: null, vorgemerkt: { aktiv: true, wirksamAb: "2027-03-01T00:00:00.000Z" } } };
+    const htmlVor = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mVorgemerkt, akt: { lohnfreigabeStandardSetzen: () => {} } }));
+    expect(htmlVor).toContain("Aktivierung vorgemerkt ab 2027-03-01");
+    expect(htmlVor).not.toContain("Nach Datenverlust wiederherstellen");
 
-    const mAktiv = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: true, ab: "2026-12", eingefuehrtAm: "2026-10-01T10:00:00.000Z", zurueckgenommenAm: null } };
+    const mAktiv = { id: "m1", lohnFreigabeStandard: { aktiv: true, version: 2, seit: "2026-12-01T00:00:00.000Z", vorgemerkt: null } };
     const htmlAktiv = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAktiv, akt: { lohnfreigabeStandardSetzen: () => {} } }));
+    expect(htmlAktiv).toContain("Aktiv seit 2026-12-01");
+    expect(htmlAktiv).toContain("Version 2");
     expect(htmlAktiv).toContain("aktiv");
-    expect(htmlAktiv).toContain("eine rückwirkende Rücknahme ist ausgeschlossen");
     expect(htmlAktiv).not.toContain("Einführung zurücknehmen");
+    expect(htmlAktiv).not.toContain("Nach Datenverlust wiederherstellen");
   });
 
   it("BetreiberDetail bindet beide Steuerungen ein", () => {
@@ -382,10 +388,11 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
       ...db.mandanten[0],
       preisversion: ALTE_PREISVERSION,
       preisversionZustimmungen: [],
-      lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: false, ab: null, eingefuehrtAm: null, zurueckgenommenAm: null },
+      lohnFreigabeStandard: { aktiv: false, version: 0, seit: null, vorgemerkt: null },
     };
     const html = renderToStaticMarkup(h(BetreiberDetail, { db, akt: { preisversionWechseln: () => {}, lohnfreigabeStandardSetzen: () => {} }, mandantId: db.mandanten[0].id, zurueck: () => {} }));
     expect(html).toContain("Preisversion wechseln");
-    expect(html).toContain("Lohn-Standard einführen");
+    expect(html).toContain("Vier-Augen-Prinzip Lohnabrechnung (lesend)");
+    expect(html).toContain("Nach Datenverlust wiederherstellen");
   });
 });
