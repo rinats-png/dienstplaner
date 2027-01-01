@@ -185,9 +185,23 @@ export function speicherVerschluesselt(basis, schluessel, c = globalThis.crypto)
 
 /* ------------------------------ Speicher -------------------------------- */
 
+/* Ein Neuladen verwirft den gesamten flüchtigen Puffer dieses Reiters. Der
+   Schutz braucht nur ein Ja/Nein, auch während die Anzeige noch nachlädt. */
+let fluechtigerBestand = null;
+export function fluechtigeStempelOffen() {
+  if (!fluechtigerBestand) return false;
+  for (const e of fluechtigerBestand.values()) {
+    if (e.zustand === "wartet" || e.zustand === "abgelehnt") return true;
+  }
+  return false;
+}
+
 /** Im Arbeitsspeicher — für Prüfungen und als letzter Rückfall. */
 export function speicherFluechtig() {
-  const daten = new Map();
+  return fluechtigerSpeicher(new Map());
+}
+
+function fluechtigerSpeicher(daten) {
   return { art: "fluechtig", dauerhaft: false,
     alle: async () => [...daten.values()].map((e) => ({ ...e })),
     setzen: async (e) => { daten.set(e.id, { ...e }); },
@@ -251,7 +265,9 @@ export async function speicherWaehlen(umgebung = globalThis) {
     const ls = umgebung.localStorage;
     if (ls) { ls.setItem("centric:stempelpuffer-probe", "1"); ls.removeItem("centric:stempelpuffer-probe"); return speicherLokal(ls); }
   } catch { /* weiter */ }
-  return speicherFluechtig();
+  const daten = new Map();
+  if (umgebung === globalThis) fluechtigerBestand = daten;
+  return fluechtigerSpeicher(daten);
 }
 
 /* ------------------------------ Ereignisse ------------------------------ */
