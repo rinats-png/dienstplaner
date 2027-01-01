@@ -51,8 +51,15 @@ async function postfach(store, eintrag, text) {
 }
 
 // Niemals Vertragsdaten, Empfänger oder Meldungstexte in interne Kanäle übernehmen.
-async function alarmieren(store) {
+async function alarmieren(store, meldung) {
   if (!aktiv()) return { ok: false };
+  const tag = betriebstag();
+  const merkmal = createHash("sha256").update(JSON.stringify([meldung?.raum, meldung?.mandantId,
+    meldung?.schluessel, meldung?.grund])).digest("hex");
+  const key = "vertragsalarm:" + merkmal;
+  const letzte = await store.get(key, { type: "json" });
+  if (letzte?.tag === tag) return { ok: letzte.angenommen === true };
+  await store.setJSON(key, { tag, angenommen: false });
   const kundenAdressen = await kundenAdressenAusStore(store);
   let mailOk = false, pushOk = false;
   const sender = kanaeleSender({
@@ -72,6 +79,7 @@ async function alarmieren(store) {
   });
   await sender({ art: "Vertragsbenachrichtigung", stufe: "kritisch",
     betroffen: ["Zustellung prüfen"], zeit: new Date().toISOString() });
+  await store.setJSON(key, { tag, angenommen: mailOk && pushOk });
   return { ok: mailOk && pushOk };
 }
 
@@ -81,7 +89,7 @@ export async function vertragsereignisTakt(store) {
     heute: betriebstag(),
     kontakte: (vertrag) => kontakteLesen(store, vertrag),
     inApp: (eintrag, text) => postfach(store, eintrag, text),
-    alarm: () => alarmieren(store),
+    alarm: (meldung) => alarmieren(store, meldung),
     // Kein Löschvollzug aus Fristen oder einem Vertragsstatus ableiten.
   });
 }
