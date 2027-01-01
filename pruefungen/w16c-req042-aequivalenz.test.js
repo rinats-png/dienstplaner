@@ -88,7 +88,8 @@ const GOLDEN_PLANER = Object.freeze({
   posten: "028455f67028497a300f69f903644130cb36135c9c929dda2e6e0cb7a021c5fc",
   vorgaben: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   erfassung_empty: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
-  erfassung_dense: "e7435aa01ecc4211c8acf2a2b969ff7933de1721eb0fe7c8309402fe61a4c550",
+  // Hash neu festgelegt 01.01.2027 (Qualifikation zum Schichtdatum, s. einheitenbedarf).
+  erfassung_dense: "fbe7b94b653d68d87dcbd12fdeef3808d416a2f26505f169d950af2c3c554b54",
   anheftung: "1cb131f581cb7e119602fd778ead86aa4985a7a3c5818b9b25eb6804ce91129a",
 });
 
