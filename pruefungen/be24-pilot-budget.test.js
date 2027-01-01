@@ -751,4 +751,15 @@ describe("BE-24: Kunden-UI, Betreiber-UI (SSR) & statische Hygiene", () => {
       expect(w).toMatch(/aria-label="[^"]+"/);
     }
   });
+
+  it("HTTP-Endpunkt /api/governance/pilot-nachbewilligung schließt bei deaktiviertem Modul fail-closed mit 404 ab", async () => {
+    const { governanceBehandeln } = await import("../server/funktionen/governance.mjs");
+    const basis = "http://127.0.0.1:3000";
+    const res = await governanceBehandeln(new Request(`${basis}/api/governance/pilot-nachbewilligung`, {
+      method: "POST",
+      headers: { host: "127.0.0.1:3000", origin: basis, "content-type": "application/json", "x-forwarded-for": "10.9.9.10" },
+      body: "{}",
+    }), false);
+    expect(res.status).toBe(404);
+  });
 });

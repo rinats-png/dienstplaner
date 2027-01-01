@@ -562,4 +562,21 @@ describe("S-9-Persistenz — Anker, Sperren, Löschbuch-Nachweise & Invarianten"
     });
     expect(alarmeNachher).toHaveLength(0);
   });
+
+  it("HTTP-Endpunkte /api/s9-genehmigung und /api/s9-nachweis-erfassen weisen Anfragen ohne Sitzung mit 401 ab", async () => {
+    const vorherAblage = process.env.CENTRIC_ABLAGE;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    try {
+      const { default: datenHandler } = await import("../server/funktionen/daten.mjs");
+      const basis = "http://127.0.0.1:3000";
+      const hdr = { host: "127.0.0.1:3000", origin: basis, "content-type": "application/json", "x-forwarded-for": "10.9.9.9" };
+      for (const pfad of ["/api/s9-genehmigung", "/api/s9-nachweis-erfassen"]) {
+        const res = await datenHandler(new Request(`${basis}${pfad}`, { method: "POST", headers: hdr, body: "{}" }), {});
+        expect(res.status, pfad).toBe(401);
+      }
+    } finally {
+      if (vorherAblage === undefined) delete process.env.CENTRIC_ABLAGE;
+      else process.env.CENTRIC_ABLAGE = vorherAblage;
+    }
+  });
 });
