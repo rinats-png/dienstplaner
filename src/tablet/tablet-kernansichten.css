@@ -407,6 +407,92 @@
   transition: opacity 0.15s ease;
 }
 
+.tmv-f8-karte {
+  border-radius: var(--v4-r-kachel);
+  border: var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);
+}
+
+.tmv-f8-ladezeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.tmv-f8-stichtag-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tmv-f8-stichtag-aktionen .btn {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.tmv-f8-fehlerblock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.tmv-f8-fehlerblock-text {
+  margin: 0;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+@media (orientation: landscape) and (min-width: 760px) {
+  .tmv-f8-kennzahlen {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tmv-f8-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--v4-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tmv-f8-bewertung {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: grid;
+  gap: 6px;
+}
+
+.tmv-f8-entwurf {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--v4-r-mittel);
+  border: 1px solid var(--v4-line-soft);
+  background: var(--v4-flaeche-still);
+  min-width: 0;
+}
+
+.tmv-f8-entwurf-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
 /* ==========================================================================
    REF 03 — TABLET NACHBESETZUNG (.tnb-*)
    Hochformat-Glaskette mit großem Dienstkopf & Serverzeit-Countdown.
@@ -1019,6 +1105,7 @@
 
 .feldmodus .tmv-wert,
 .feldmodus .tmv-schichtfolge,
+.feldmodus .tmv-f8-entwurf,
 .feldmodus .tnb-countdown,
 .feldmodus .tnb-prio-knopf,
 .feldmodus .tps-sektion {
@@ -1031,6 +1118,8 @@
   .tmv-karte,
   .tmv-wert,
   .tmv-schichtfolge,
+  .tmv-f8-karte,
+  .tmv-f8-entwurf,
   .tnb-countdown,
   .tnb-prio-knopf,
   .tps-sektion,
@@ -1048,6 +1137,8 @@
   .tmv-karte,
   .tmv-wert,
   .tmv-schichtfolge,
+  .tmv-f8-karte,
+  .tmv-f8-entwurf,
   .tnb-countdown,
   .tnb-prio-knopf,
   .tps-sektion,

@@ -1,8 +1,9 @@
 /* ==========================================================================
-   TABLET-07 — Ref 02: Dienstmodellvergleich (Crystal 1.5)
+   TABLET-07 — Ref 02: Dienstmodellvergleich & Schichtmodell-Analyse 54-F8 (Crystal 1.5)
    Querformat: 2–3 Glaskarten nebeneinander; Hochformat: gestapelt.
    Ausschließlich reale Serverdaten aus POST /api/dienstmodell/vergleichen,
-   /uebernehmen-vorschau und /uebernehmen — keine erfundenen Prozentzahlen.
+   /uebernehmen-vorschau, /uebernehmen sowie POST /api/schichtmodell-analyse (54-F8)
+   — keine erfundenen Prozentzahlen, 0,00 € Live-KI-Kosten ohne offenes Gate.
    ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CrystalKarte, CrystalHinweisKompakt } from "../crystal15/CrystalFormen.jsx";
@@ -13,6 +14,8 @@ import { n1, n2 } from "../lib/format.js";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import { bestandAlsModell, modellById } from "../../server/lib/engine/dienstmodell-bibliothek.mjs";
 import { kiBetriebsEntscheidung } from "../../server/lib/ki-steuerung.mjs";
+import { F8_ROLLEN, f8ImTarif } from "../../server/lib/schichtmodell-analyse.mjs";
+import { TARIF_FEHLERCODES } from "../../server/lib/tarifzugriff.mjs";
 import { istZeitfehler, strukturiertenFehlerText } from "../ansichten/intelligence/fehler-meldungen.js";
 import "./tablet-kernansichten.css";
 
@@ -37,38 +40,105 @@ export function naechsterTagIso(iso) {
   return dt.toISOString().slice(0, 10);
 }
 
-function istValideF8Antwort(d) {
+const F8_ISO_TAG = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** Prüft einen optionalen F8-Stichtag exakt analog zur Serverroute (±5 Jahre, echter Kalendertag). */
+export function istGueltigerF8Stichtag(iso, bezugTag = heuteTag()) {
+  if (typeof iso !== "string" || !F8_ISO_TAG.test(iso)) return false;
+  const [jj, mm, tt] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(jj, mm - 1, tt));
+  if (Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== iso) return false;
+  const bezugJahr = Number(String(bezugTag || "").slice(0, 4));
+  if (Number.isInteger(bezugJahr) && bezugJahr >= 1970) {
+    if (jj < bezugJahr - 5 || jj > bezugJahr + 5) return false;
+  }
+  return true;
+}
+
+export function istValideF8Antwort(d) {
   return !!(d
     && d.ok === true
     && typeof d.stichtag === "string"
     && typeof d.zyklusTage === "number"
     && Array.isArray(d.zustaende)
     && Array.isArray(d.bewertung)
-    && d.ebenen && typeof d.ebenen === "object"
+    && d.ebenen && typeof d.ebenen === "object" && !Array.isArray(d.ebenen)
     && typeof d.hinweis === "string");
 }
 
-function istValideF8Erklaerung(e) {
+export function istValideF8Erklaerung(e) {
   return !!(e
     && typeof e === "object"
+    && !Array.isArray(e)
     && e.verfuegbar === true
     && e.quelle === "gemini"
     && typeof e.text === "string"
     && e.text.trim().length > 0
     && e.kennzeichnung
     && typeof e.kennzeichnung === "object"
+    && !Array.isArray(e.kennzeichnung)
     && e.kennzeichnung.kiGestuetzt === true
     && e.kennzeichnung.entwurf === true
     && e.kennzeichnung.veroeffentlicht === false);
 }
 
-function f8ZustandTon(zustand) {
+export function f8ZustandTon(zustand) {
   if (zustand === "regelkonform") return "ok";
   if (zustand === "Regelbefunde") return "danger";
   if (zustand === "rechnerisch unterdeckt" || zustand === "geringe Reserve" || zustand === "hohe Wechselbelastung") {
     return "warn";
   }
   return "neutral";
+}
+
+function f8ZustandSymbol(ton) {
+  if (ton === "ok") return "● ";
+  if (ton === "danger") return "▲ ";
+  if (ton === "warn") return "◆ ";
+  return "○ ";
+}
+
+/**
+ * Prüft Rolle (F8_ROLLEN = ["leitung"]), Sonder-/Demo-Ausschlüsse, KI-Betriebssteuerung
+ * sowie — sofern auf dem Mandanten vorhanden — den Tarif (>= Enterprise über f8ImTarif).
+ */
+export function pruefeF8Berechtigung({ sitz, zugang = null, stichtag = "", heuteIso = heuteTag() } = {}) {
+  const m = sitz && sitz.mandant;
+  if (!sitz || !m || !m.id) return { aktiv: false, grund: "kein-mandant", darfRolle: false, kiEntscheidung: "GESPERRT" };
+  const istDemo = !!(sitz.demo === true || (zugang && zugang.demo === true));
+  const istSicherung = !!(sitz.nurSicherung === true || (zugang && zugang.nurSicherung === true));
+  const istSonder = !!(
+    sitz.intelligence === true || sitz.platzhalter === true || sitz.support === true
+    || (zugang && (zugang.intelligence === true || zugang.platzhalter === true || zugang.support === true))
+  );
+  if (istDemo || istSicherung || istSonder) {
+    return { aktiv: false, grund: "sonderzugang", darfRolle: false, kiEntscheidung: "GESPERRT" };
+  }
+  if (sitz.rolle === "betreiber" || sitz.zugangRolle === "betreiber" || (zugang && zugang.rolle === "betreiber")) {
+    return { aktiv: false, grund: "rolle", darfRolle: false, kiEntscheidung: "GESPERRT" };
+  }
+  const serverRolle = sitz.zugangRolle
+    || (zugang && zugang.rolle)
+    || (sitz.person && sitz.person.rolle)
+    || sitz.rolle
+    || null;
+  const personenRolle = sitz.person && sitz.person.rolle ? sitz.person.rolle : null;
+  const darfRolle = F8_ROLLEN.includes(serverRolle) && (!personenRolle || F8_ROLLEN.includes(personenRolle));
+  if (!darfRolle) {
+    return { aktiv: false, grund: "rolle", darfRolle: false, kiEntscheidung: "GESPERRT" };
+  }
+  const kiEntscheidung = kiBetriebsEntscheidung(m.einstellungen, "F8");
+  if (kiEntscheidung !== "OK") {
+    return { aktiv: false, grund: "betriebssteuerung", darfRolle: true, kiEntscheidung };
+  }
+  const hatLokalenTarif = typeof m.tarif === "string" || (Array.isArray(m.tarifVerlauf) && m.tarifVerlauf.length > 0);
+  if (hatLokalenTarif) {
+    const zielTag = stichtag && F8_ISO_TAG.test(stichtag) ? stichtag : heuteIso;
+    if (!f8ImTarif(m, heuteIso) || !f8ImTarif(m, zielTag)) {
+      return { aktiv: false, grund: "tarif", darfRolle: true, kiEntscheidung };
+    }
+  }
+  return { aktiv: true, grund: "ok", darfRolle: true, kiEntscheidung };
 }
 
 /** Ordnet einen Schichtcode semantisch für Token-Farben zu (Früh/Spät/Nacht/Frei). */
@@ -177,11 +247,6 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   const darfVergleichen = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "planer", "kunde", "betreiber"].includes(serverRolle)
     && (serverRolle === "betreiber" || !personenRolle || ["leitung", "planer"].includes(personenRolle)));
-  /* Exakter Abgleich mit server/lib/schichtmodell-analyse.mjs (F8_ROLLEN = ["leitung"]) und Modellvergleich.jsx. */
-  const f8Aktiv = !!(sitz && !istDemo && !istSicherung && !istSonder
-    && serverRolle === "leitung"
-    && (!personenRolle || personenRolle === "leitung")
-    && kiBetriebsEntscheidung(m && m.einstellungen, "F8") === "OK");
   const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "kunde", "betreiber"].includes(serverRolle)
     && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
@@ -202,9 +267,25 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   const [rueckweg, setRueckweg] = useState(null);
   const [f8Zustand, setF8Zustand] = useState(null);
   const [f8Fehler, setF8Fehler] = useState(null);
+  const [f8Ladend, setF8Ladend] = useState(false);
+  const [f8StichtagEingabe, setF8StichtagEingabe] = useState("");
+  const [f8StichtagAktiv, setF8StichtagAktiv] = useState("");
+  const [f8EingabeFehler, setF8EingabeFehler] = useState("");
   const [f8Rev, setF8Rev] = useState(0);
 
+  /* Exakter Abgleich mit server/lib/schichtmodell-analyse.mjs (F8_ROLLEN = ["leitung"], f8ImTarif >= Enterprise) und Modellvergleich.jsx. */
+  const heuteIso = heuteTag();
+  const f8Berechtigung = pruefeF8Berechtigung({
+    sitz,
+    zugang: z,
+    stichtag: f8StichtagAktiv,
+    heuteIso,
+  });
+  const f8Aktiv = f8Berechtigung.aktiv;
+
   const abortRef = useRef(null);
+  const f8AbortRef = useRef(null);
+  const vorherMandantRef = useRef(mId);
   const debounceRef = useRef(null);
   const initialGeladenRef = useRef(Array.isArray(initialRangfolge) && initialRangfolge.length > 0);
 
@@ -271,25 +352,44 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
     };
   }, [mId, darfVergleichen, ausfallPct, horizont, stressModus, ladeVergleich]);
 
+  useEffect(() => {
+    if (vorherMandantRef.current === mId) return;
+    vorherMandantRef.current = mId;
+    if (f8AbortRef.current) f8AbortRef.current.abort();
+    setF8Zustand(null);
+    setF8Fehler(null);
+    setF8Ladend(false);
+    setF8StichtagEingabe("");
+    setF8StichtagAktiv("");
+    setF8EingabeFehler("");
+  }, [mId]);
+
   useEffect(() => () => {
     if (abortRef.current) abortRef.current.abort();
+    if (f8AbortRef.current) f8AbortRef.current.abort();
     if (debounceRef.current) clearTimeout(debounceRef.current);
   }, []);
 
   useEffect(() => {
     if (!mId || !f8Aktiv || typeof fetch !== "function") {
+      if (f8AbortRef.current) f8AbortRef.current.abort();
+      setF8Ladend(false);
       setF8Zustand(null);
       setF8Fehler(null);
       return undefined;
     }
+    if (f8AbortRef.current) f8AbortRef.current.abort();
     const ctrl = new AbortController();
+    f8AbortRef.current = ctrl;
+    setF8Ladend(true);
     setF8Fehler(null);
+    const rumpf = f8StichtagAktiv ? { stichtag: f8StichtagAktiv } : {};
     fetch("/api/schichtmodell-analyse", {
       method: "POST",
       credentials: "same-origin",
       headers: sitzungsKopf(),
       signal: ctrl.signal,
-      body: JSON.stringify({}),
+      body: JSON.stringify(rumpf),
     })
       .then(async (r) => {
         const d = await r.json().catch(() => null);
@@ -304,16 +404,35 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           setF8Fehler({ mandantId: mId, text: "Die Schichtmodell-Analyse konnte nicht verarbeitet werden." });
           return;
         }
+        if (r.status === 401) {
+          setF8Fehler({
+            mandantId: mId,
+            text: d && d.zweifaktor === "neu-anmelden"
+              ? "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden."
+              : "Die Anmeldung ist abgelaufen. Bitte neu anmelden.",
+          });
+          return;
+        }
+        if (r.status === 403 && d && d.code === TARIF_FEHLERCODES.NICHT_ENTHALTEN) {
+          setF8Fehler({
+            mandantId: mId,
+            istTarif: true,
+            text: "Die Schichtmodell-Analyse ist im aktuellen Tarif nicht enthalten (ab Tarif Enterprise verfügbar).",
+          });
+          return;
+        }
         const strukt = strukturiertenFehlerText({ daten: d }, r.status);
-        const text = r.status === 401
-          ? "Die Anmeldung ist abgelaufen. Bitte neu anmelden."
-          : strukt
-            ? strukt
-            : r.status === 422 && d && d.code === "KEIN_ZYKLUS"
-              ? "Es ist keine prüfbare Schichtfolge hinterlegt."
-              : r.status === 503 || r.status === 504
-                ? "Die Schichtmodell-Analyse ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
-                : "Die Schichtmodell-Analyse konnte derzeit nicht geladen werden.";
+        const text = strukt
+          ? strukt
+          : r.status === 422 && d && d.code === "KEIN_ZYKLUS"
+            ? "Es ist keine prüfbare Schichtfolge hinterlegt."
+            : r.status === 400
+              ? "Bitte einen gültigen Stichtag innerhalb von ±5 Jahren wählen."
+              : r.status === 413
+                ? "Die Anfrage für die Schichtmodell-Analyse ist zu groß."
+                : r.status === 503 || r.status === 504
+                  ? "Die Schichtmodell-Analyse ist vorübergehend nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen."
+                  : "Die Schichtmodell-Analyse konnte derzeit nicht geladen werden.";
         setF8Fehler({ mandantId: mId, text });
       })
       .catch((err) => {
@@ -325,9 +444,46 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
             ? "Die Schichtmodell-Analyse hat zu lange gedauert. Bitte in einigen Sekunden noch einmal versuchen."
             : "Die Schichtmodell-Analyse ist derzeit nicht erreichbar.",
         });
+      })
+      .finally(() => {
+        if (f8AbortRef.current === ctrl) setF8Ladend(false);
       });
     return () => { ctrl.abort(); };
-  }, [mId, f8Aktiv, f8Rev]);
+  }, [mId, f8Aktiv, f8StichtagAktiv, f8Rev]);
+
+  const f8StichtagAnwenden = () => {
+    const wert = String(f8StichtagEingabe || "").trim();
+    if (!wert) {
+      setF8EingabeFehler("");
+      if (f8StichtagAktiv !== "") setF8StichtagAktiv("");
+      else setF8Rev((n) => n + 1);
+      return;
+    }
+    if (!istGueltigerF8Stichtag(wert, heuteIso)) {
+      setF8EingabeFehler("Bitte einen gültigen Kalendertag (JJJJ-MM-TT) innerhalb von ±5 Jahren wählen.");
+      return;
+    }
+    const hatLokalenTarif = !!(m && (typeof m.tarif === "string" || (Array.isArray(m.tarifVerlauf) && m.tarifVerlauf.length > 0)));
+    if (hatLokalenTarif && !f8ImTarif(m, wert)) {
+      setF8EingabeFehler("Für den gewählten Stichtag liegt kein berechtigter Tarif (ab Enterprise) vor.");
+      return;
+    }
+    setF8EingabeFehler("");
+    if (f8StichtagAktiv !== wert) setF8StichtagAktiv(wert);
+    else setF8Rev((n) => n + 1);
+  };
+
+  const f8StichtagZuruecksetzen = () => {
+    setF8EingabeFehler("");
+    setF8StichtagEingabe("");
+    if (f8StichtagAktiv !== "") setF8StichtagAktiv("");
+    else setF8Rev((n) => n + 1);
+  };
+
+  const f8NeuLaden = () => {
+    setF8EingabeFehler("");
+    setF8Rev((n) => n + 1);
+  };
 
   const topKandidaten = useMemo(() => rangfolge.slice(0, 3), [rangfolge]);
   const weitereKandidaten = useMemo(() => rangfolge.slice(3), [rangfolge]);
@@ -434,10 +590,17 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   if (!m) return null;
 
   const f8Analyse = f8Aktiv && f8Zustand && f8Zustand.mandantId === mId ? f8Zustand.daten : null;
-  const f8FehlerText = f8Aktiv && !f8Analyse && f8Fehler && f8Fehler.mandantId === mId ? f8Fehler.text : "";
+  const f8AktuellerFehler = f8Aktiv && !f8Analyse && f8Fehler && f8Fehler.mandantId === mId ? f8Fehler : null;
+  const f8FehlerText = f8AktuellerFehler && !f8AktuellerFehler.istTarif ? f8AktuellerFehler.text : "";
+  const f8TarifHinweisText = f8Berechtigung.grund === "tarif"
+    ? "Die Schichtmodell-Analyse (54-F8) ist im aktuellen Tarif nicht enthalten (ab Tarif Enterprise verfügbar)."
+    : (f8AktuellerFehler && f8AktuellerFehler.istTarif ? f8AktuellerFehler.text : "");
   const f8Erklaerung = f8Analyse && istValideF8Erklaerung(f8Analyse.erklaerung) ? f8Analyse.erklaerung : null;
   const gewaehlt = rangfolge.find((k) => k.modellId === vorschauModellId) || null;
-  const minAbDatum = naechsterTagIso(heuteTag());
+  const minAbDatum = naechsterTagIso(heuteIso);
+  const bezugJahr = Number(String(heuteIso || "").slice(0, 4));
+  const minF8Stichtag = Number.isInteger(bezugJahr) && bezugJahr >= 1970 ? `${bezugJahr - 5}-01-01` : undefined;
+  const maxF8Stichtag = Number.isInteger(bezugJahr) && bezugJahr >= 1970 ? `${bezugJahr + 5}-12-31` : undefined;
 
   return (
     <section className="tk-ansicht" aria-label="Tablet Dienstmodellvergleich">
@@ -748,14 +911,61 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
         </CrystalKarte>
       )}
 
+      {f8TarifHinweisText && (
+        <div className="tk-status tmv-f8-ladezeile" role="status" aria-live="polite" data-f8-tarif-hinweis>
+          <span>{f8TarifHinweisText}</span>
+          {f8StichtagAktiv && (
+            <Btn kind="quiet" size="sm" disabled={f8Ladend} onClick={f8StichtagZuruecksetzen}>
+              Aktueller Betriebstag
+            </Btn>
+          )}
+        </div>
+      )}
+
+      {f8Aktiv && f8Ladend && !f8Analyse && (
+        <CrystalKarte
+          className="tmv-vorschau tmv-f8-karte"
+          data-funktion="F8-laden"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="tmv-f8-ladezeile">
+            <Pill tone="info" size="sm">Berechnet …</Pill>
+            <span className="tk-hinweis">
+              Schichtmodell-Analyse der hinterlegten Schichtfolge wird vom Server berechnet …
+            </span>
+          </div>
+        </CrystalKarte>
+      )}
+
       {f8FehlerText && (
-        <p className="tk-fehler" role="alert" data-f8-fehler>{f8FehlerText}</p>
+        <div className="tmv-f8-fehlerblock" role="alert" data-f8-fehler>
+          <p className="tmv-f8-fehlerblock-text">{f8FehlerText}</p>
+          <div className="tmv-f8-stichtag-aktionen">
+            <Btn
+              kind="quiet"
+              size="sm"
+              disabled={f8Ladend}
+              aria-busy={f8Ladend ? "true" : undefined}
+              onClick={f8NeuLaden}
+            >
+              {f8Ladend ? "Prüft …" : "Erneut versuchen"}
+            </Btn>
+            {f8StichtagAktiv && (
+              <Btn kind="plain" size="sm" disabled={f8Ladend} onClick={f8StichtagZuruecksetzen}>
+                Aktueller Betriebstag
+              </Btn>
+            )}
+          </div>
+        </div>
       )}
 
       {f8Analyse && (
         <CrystalKarte
-          className="tmv-vorschau"
+          className={`tmv-vorschau tmv-f8-karte${f8Ladend ? " tmv-aktualisiert" : ""}`}
           data-funktion="F8"
+          aria-busy={f8Ladend ? "true" : "false"}
           aria-label={f8Erklaerung ? "Schichtmodell-Analyse (deterministisch, mit KI-Entwurf)" : "Schichtmodell-Analyse (ohne KI)"}
         >
           <div className="tk-kopf">
@@ -768,18 +978,70 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
                 {typeof f8Analyse.betrachteteTage === "number" ? ` · betrachtet: ${f8Analyse.betrachteteTage} Tage` : ""}
               </p>
             </div>
-            {f8Analyse.zustaende.length > 0 && (
-              <div className="tk-badge-zeile">
-                {f8Analyse.zustaende.filter((zItem) => typeof zItem === "string" && zItem).map((zItem) => (
-                  <Pill key={zItem} tone={f8ZustandTon(zItem)} size="sm">{zItem}</Pill>
-                ))}
-              </div>
-            )}
+            <div className="tk-badge-zeile">
+              {f8Ladend && (
+                <Pill tone="info" size="sm" role="status" aria-live="polite">Aktualisiert …</Pill>
+              )}
+              {f8Analyse.zustaende.filter((zItem) => typeof zItem === "string" && zItem).map((zItem) => {
+                const ton = f8ZustandTon(zItem);
+                return (
+                  <Pill key={zItem} tone={ton} size="sm">
+                    <span aria-hidden="true">{f8ZustandSymbol(ton)}</span>
+                    {zItem}
+                  </Pill>
+                );
+              })}
+            </div>
           </div>
 
+          <div className="tmv-filterleiste">
+            <div className="tmv-feld">
+              <label htmlFor="tmv-f8-stichtag" className="tk-label">
+                Stichtag prüfen (leer = aktueller Betriebstag)
+              </label>
+              <Inp
+                id="tmv-f8-stichtag"
+                type="date"
+                min={minF8Stichtag}
+                max={maxF8Stichtag}
+                value={f8StichtagEingabe}
+                aria-label="Optionaler Stichtag für die Schichtmodell-Analyse"
+                onChange={(e) => {
+                  setF8StichtagEingabe(e.target.value);
+                  if (f8EingabeFehler) setF8EingabeFehler("");
+                }}
+              />
+            </div>
+            <div className="tmv-f8-stichtag-aktionen">
+              <Btn
+                kind="quiet"
+                size="sm"
+                disabled={f8Ladend}
+                aria-busy={f8Ladend ? "true" : undefined}
+                onClick={f8StichtagAnwenden}
+              >
+                {f8Ladend ? "Prüft …" : "Analyse aktualisieren"}
+              </Btn>
+              {(f8StichtagAktiv || f8StichtagEingabe) && (
+                <Btn kind="plain" size="sm" disabled={f8Ladend} onClick={f8StichtagZuruecksetzen}>
+                  Heute
+                </Btn>
+              )}
+            </div>
+          </div>
+
+          {f8EingabeFehler && (
+            <p className="tk-fehler" role="alert" data-f8-stichtag-fehler>{f8EingabeFehler}</p>
+          )}
+
           {f8Analyse.ebenen.legalitaet && (
-            <div className="tmv-kennzahlen">
-              <div className="tmv-wert">
+            <div className="tmv-kennzahlen tmv-f8-kennzahlen">
+              <div
+                className="tmv-wert"
+                data-ton={typeof f8Analyse.ebenen.legalitaet.wochenstunden === "number"
+                  ? (f8Analyse.ebenen.legalitaet.wochenstundenUeberschritten ? "danger" : "ok")
+                  : undefined}
+              >
                 <small>Wochenstunden (Mittel)</small>
                 <b>
                   {typeof f8Analyse.ebenen.legalitaet.wochenstunden === "number"
@@ -787,15 +1049,44 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
                     : "nicht prüfbar"}
                 </b>
               </div>
-              <div className="tmv-wert">
+              <div
+                className="tmv-wert"
+                data-ton={typeof f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen === "number"
+                  ? (f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen > 0 || f8Analyse.ebenen.legalitaet.tageUeberZehnStunden > 0 ? "danger" : "ok")
+                  : undefined}
+              >
                 <small>Ruhezeit-Verletzungen</small>
                 <b>
                   {typeof f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen === "number"
                     ? String(f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen)
                     : "nicht prüfbar"}
                 </b>
+                {typeof f8Analyse.ebenen.legalitaet.tageUeberZehnStunden === "number"
+                  && f8Analyse.ebenen.legalitaet.tageUeberZehnStunden > 0 && (
+                  <span className="tmv-f8-sub">
+                    {f8Analyse.ebenen.legalitaet.tageUeberZehnStunden} Dienste &gt; 10 h
+                  </span>
+                )}
               </div>
-              <div className="tmv-wert">
+              <div
+                className="tmv-wert"
+                data-ton={typeof f8Analyse.ebenen.legalitaet.laengsteSerie === "number"
+                  ? (f8Analyse.ebenen.legalitaet.serieUeberschritten ? "danger" : "ok")
+                  : undefined}
+              >
+                <small>Längste Dienstserie</small>
+                <b>
+                  {typeof f8Analyse.ebenen.legalitaet.laengsteSerie === "number"
+                    ? `${f8Analyse.ebenen.legalitaet.laengsteSerie}${typeof f8Analyse.ebenen.legalitaet.serieGrenze === "number" ? ` / ${f8Analyse.ebenen.legalitaet.serieGrenze}` : ""} Tage`
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+              <div
+                className="tmv-wert"
+                data-ton={f8Analyse.ebenen.machbarkeit && typeof f8Analyse.ebenen.machbarkeit.deckungsgrad === "number"
+                  ? (f8Analyse.ebenen.machbarkeit.unterdeckteDienste > 0 || f8Analyse.ebenen.machbarkeit.fehlendeQualifikationsSlots > 0 ? "warn" : "ok")
+                  : undefined}
+              >
                 <small>Deckungsgrad</small>
                 <b>
                   {!f8Analyse.ebenen.machbarkeit
@@ -804,6 +1095,38 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
                       ? `${n2(f8Analyse.ebenen.machbarkeit.deckungsgrad)} %`
                       : "keine Vorgabe")}
                 </b>
+                {f8Analyse.ebenen.machbarkeit
+                  && typeof f8Analyse.ebenen.machbarkeit.bedarfStundenJeWoche === "number"
+                  && typeof f8Analyse.ebenen.machbarkeit.kapazitaetStundenJeWoche === "number" && (
+                  <span className="tmv-f8-sub">
+                    {n1(f8Analyse.ebenen.machbarkeit.bedarfStundenJeWoche)} h Bedarf · {n1(f8Analyse.ebenen.machbarkeit.kapazitaetStundenJeWoche)} h Kap./W
+                  </span>
+                )}
+              </div>
+              <div
+                className="tmv-wert"
+                data-ton={f8Analyse.ebenen.robustheit && typeof f8Analyse.ebenen.robustheit.unterdecktBei1Ausfaellen === "number"
+                  ? (f8Analyse.ebenen.robustheit.unterdecktBei1Ausfaellen > 0 ? "warn" : "ok")
+                  : undefined}
+              >
+                <small>Unterdeckt (1 / 2 / 3 Ausfälle)</small>
+                <b>
+                  {!f8Analyse.ebenen.robustheit
+                    ? "nicht ausgewiesen"
+                    : (typeof f8Analyse.ebenen.robustheit.unterdecktBei1Ausfaellen === "number"
+                      ? [
+                          f8Analyse.ebenen.robustheit.unterdecktBei1Ausfaellen,
+                          f8Analyse.ebenen.robustheit.unterdecktBei2Ausfaellen ?? "–",
+                          f8Analyse.ebenen.robustheit.unterdecktBei3Ausfaellen ?? "–",
+                        ].join(" / ")
+                      : "keine Vorgabe")}
+                </b>
+                {f8Analyse.ebenen.robustheit
+                  && typeof f8Analyse.ebenen.robustheit.unterdecktBeiUrlaubsspitze === "number" && (
+                  <span className="tmv-f8-sub">
+                    Urlaubsspitze (20 %): {f8Analyse.ebenen.robustheit.unterdecktBeiUrlaubsspitze}
+                  </span>
+                )}
               </div>
               <div className="tmv-wert">
                 <small>Rückwärtswechsel / Zyklus</small>
@@ -812,12 +1135,18 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
                     ? String(f8Analyse.ebenen.wechselbelastung.rueckwaertswechsel)
                     : "nicht prüfbar"}
                 </b>
+                {f8Analyse.ebenen.wechselbelastung
+                  && typeof f8Analyse.ebenen.wechselbelastung.nachtserie === "number" && (
+                  <span className="tmv-f8-sub">
+                    max. {f8Analyse.ebenen.wechselbelastung.nachtserie} Nächte am Stück
+                  </span>
+                )}
               </div>
             </div>
           )}
 
           {f8Analyse.bewertung.length > 0 && (
-            <ul>
+            <ul className="tmv-f8-bewertung" aria-label="Deterministische Bewertung">
               {f8Analyse.bewertung.filter((s) => typeof s === "string" && s).map((satz, i) => (
                 <li key={i} className="tk-hinweis">{satz}</li>
               ))}
@@ -825,14 +1154,22 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           )}
 
           {f8Erklaerung && (
-            <section aria-label="KI-Entwurf (nicht veröffentlicht)" data-f8-erklaerung={f8Erklaerung.quelle}>
+            <section
+              className="tmv-f8-entwurf"
+              aria-label="KI-Entwurf (nicht veröffentlicht)"
+              data-f8-erklaerung={f8Erklaerung.quelle}
+            >
               <div className="tk-badge-zeile">
-                <Pill tone="warn" size="sm">KI-Entwurf · nicht veröffentlicht</Pill>
+                <Pill tone="warn" size="sm">
+                  <span aria-hidden="true">◆ </span>
+                  KI-Entwurf · nicht veröffentlicht
+                </Pill>
                 <Pill tone={f8Erklaerung.kennzeichnung.geprueft === true ? "ok" : "neutral"} size="sm">
+                  <span aria-hidden="true">{f8Erklaerung.kennzeichnung.geprueft === true ? "● " : "○ "}</span>
                   {f8Erklaerung.kennzeichnung.geprueft === true ? "geprüft" : "ungeprüft"}
                 </Pill>
               </div>
-              <p className="tk-hinweis">{f8Erklaerung.text.trim()}</p>
+              <p className="tmv-f8-entwurf-text">{f8Erklaerung.text.trim()}</p>
             </section>
           )}
 
