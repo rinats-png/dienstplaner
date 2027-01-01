@@ -20,7 +20,7 @@ import { addDays, dow, pad } from "../regelwerk.js";
 import { lesbar } from "../ui/thema.js";
 import { FEST_EINGEPLANT_TEXT } from "../ansichten/anheftungen.jsx";
 import { UebersichtStil, Kopf } from "./uebersichten.jsx";
-import { handbuchStand, kuerzelVon, welleText } from "./uebersichten-daten.js";
+import { handbuchStand, kuerzelVon, welleText, telefonDienstort } from "./uebersichten-daten.js";
 import { RECHTSTEXTE_ANGEZEIGT } from "../rechtstexte-anzeige.js";
 
 /* -------------------------------- 03 Hilfe ------------------------------ */
@@ -189,13 +189,14 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
       </div>
       {woche.tage.map((x) => {
         const da = x.dienstId && map[x.dienstId];
+        const ort = telefonDienstort(m, woche.personId, x.datum, da);
         return (
           <button key={x.datum} type="button" className={`uv-k uv-pw-tag${x.datum === heuteD ? " heute" : ""}`}
             onClick={() => waehle(x.datum, x.t)}>
             <span className="datum"><small>{DOW[dow(x.datum)]}</small><b>{Number(x.datum.slice(8))}</b></span>
             {da ? (<>
               <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe, 5.2) }}>{da.name}</span>
-              <span className="uv-leise">{zeitText(da)}{da.ort ? ` · ${da.ort}` : ""}</span>
+              <span className="uv-leise">{zeitText(da)}{ort ? ` · ${ort}` : ""}</span>
             </>) : <span className="uv-leise">{x.abwesenheit ? abwArt(x.abwesenheit.art).label
               : x.t && x.t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</span>}
             {da && fest(x.datum) && <span className="uv-pill fest" data-fest-eingeplant="">{FEST_EINGEPLANT_TEXT}</span>}

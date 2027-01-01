@@ -11,6 +11,7 @@ import { addDays, dow, montag, isoKw, pad, dim_, DURCHSCHNITT_TAG, AUSGLEICH_WOC
 import { aktive, aktiveImZeitraum, aktiveImAusgleich, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.js";
 import { selbstplanLage } from "../lib/selbstplanung.js";
+import { einsatzortAnzeige } from "../stempelvorgang.js";
 
 export { isoKw };
 
@@ -233,7 +234,20 @@ export function planWoche(m, p, ab) {
     const t = personTag(m, p, datum);
     return { datum, dienstId: t.dienstId || null, abwesenheit: t.abwesenheit || null, t };
   });
-  return { ab, kw: isoKw(ab), tage };
+  return { ab, kw: isoKw(ab), tage, personId: p?.id };
+}
+
+/** Wie auf der Heute-Karte: Ein Tagesort ersetzt die Vorgabe der Dienstart. */
+export function telefonDienstort(m, personId, datum, da) {
+  if (!da) return "";
+  if (personId == null) return da.ort || "";
+  // Ältere Offline-Antworten enthalten statt des verborgenen Katalogs [].
+  const teilansicht = ["eigene", "personen"].includes(m.sichtIstDaten?.umfang);
+  const daten = teilansicht && Array.isArray(m.einsatzorte) && !m.einsatzorte.length
+    ? { ...m, einsatzorte: undefined } : m;
+  const ort = einsatzortAnzeige(daten, { id: personId }, datum, da);
+  if (ort.ungueltig) return "Einsatzort nicht nutzbar";
+  return ort.art === "standort" && ort.quelle === "dienstart" ? da.ort || "" : ort.label;
 }
 /** Montag der Woche von datum, um k Wochen verschoben. */
 export const wocheAb = (datum, k = 0) => addDays(montag(datum), 7 * k);
