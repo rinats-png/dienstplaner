@@ -2848,7 +2848,7 @@ export function waehleRegelwerkFuerStichtag(liste, stichtag, filter = {}) {
  * auf gültige Zeiträume, Überlappungen und Lücken (z. B. nahtloser Übergang 2026-12-31 → 2027-01-01).
  * Unabhängige Branchen-/Familiengruppen erzeugen keine falsche Überlappung.
  * @param {readonly any[]} liste
- * @param {{ stichtag?: string | null, familie?: string | null, branche?: string | null, id?: string | null }} [opt]
+ * @param {{ stichtag?: string | null, familie?: string | null, branche?: string | null, id?: string | null, bundesland?: string | null }} [opt]
  */
 export function pruefeVersionsKette(liste, { stichtag = null, familie = null, branche = null, id = null, bundesland = null } = {}) {
   const fehler = [];
@@ -4533,7 +4533,7 @@ function bereinigeHistorieFuerBetriebsrat(historie) {
       } else if (hk === "gruppe") {
         hAus.gruppe = typeof hv === "string" && REGELGRUPPEN_SET.has(hv) ? hv : null;
       } else if (hk === "alterStatus" || hk === "neuerStatus") {
-        hAus[hk] = typeof hv === "string" && ERLAUBTE_PARAMETER_STATUS.has(hv) ? hv : null;
+        hAus[hk] = typeof hv === "string" && /** @type {Set<string>} */ (ERLAUBTE_PARAMETER_STATUS).has(hv) ? hv : null;
       } else if (hk === "rolle") {
         hAus.rolle = typeof hv === "string" && ERLAUBTE_ROLLEN_BR.has(hv) ? hv : null;
       } else if (hk === "begruendung") {
@@ -4582,7 +4582,7 @@ function bereinigeFeldFuerBetriebsrat(feld) {
     } else if (k === "parameterStatus") {
       if (feld.quelle === QUELLE_GESETZ) {
         aus.parameterStatus = TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT;
-      } else if (typeof v === "string" && ERLAUBTE_PARAMETER_STATUS.has(v) && v !== TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
+      } else if (typeof v === "string" && /** @type {Set<string>} */ (ERLAUBTE_PARAMETER_STATUS).has(v) && v !== TARIF_PARAMETER_STATUS.ZENTRAL_GEPRUEFT) {
         aus.parameterStatus = v;
       } else {
         aus.parameterStatus = TARIF_PARAMETER_STATUS.NOCH_UNGEKLAERT;

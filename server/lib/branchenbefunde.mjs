@@ -134,6 +134,7 @@ export function rotationHatAktiveZuordnung(m, startTag, endTag) {
   return false;
 }
 
+/**
  * Rein hinweisgebende Befunde aus betrieblich aktivierten Branchenregelwerken
  * (Teilfreigaben inkl. Auslaufhinweisen und ausgeschlossenen ungeklärten/abgelaufenen
  * Gruppen). Niemals Sperre, niemals in abgeschlossenen Abrechnungsmonaten.
