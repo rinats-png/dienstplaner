@@ -17,6 +17,7 @@ import { KundenVertraegePanel, SPERREN_STANDARD } from "../komponenten/abrechnun
 import { QaTestausgangKarte } from "../komponenten/qa-testausgang-karte.jsx";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../../server/lib/abrechnung/rechnungen-kanonisch.mjs";
 
 const TRACKB_NUMMER_RE = /^(?:TEST|ENTWURF|RE)-\d{4}-\d+$/;
 
@@ -27,6 +28,7 @@ function dateinameSicher(wert, rueckfall) {
 
 export function istTrackBRechnung(r) {
   if (!r || typeof r !== "object") return false;
+  if (r.quelle === "bestand" || r.istBestandsrechnung === true) return false;
   if (r.quelle === "abrechnung") return true;
   if (typeof r.siegel === "string" && r.siegel.trim()) return true;
   if (typeof r.rechnungsNummer === "string" && r.rechnungsNummer.trim()) return true;
@@ -114,10 +116,11 @@ function siegelLabel(status) {
   if (status === "nicht_gefunden") return { ton: "warn", text: "Einzelbeleg fehlt" };
   if (status === "nicht_geprueft_limit") return { ton: "warn", text: "Limit nicht geprüft" };
   if (status === "fehler") return { ton: "danger", text: "Prüffehler" };
+  if (status === "altbestand") return { ton: "neutral", text: "Altbestand (ohne GoBD-Einzelbeleg)" };
   return { ton: "neutral", text: "Siegel ungeprüft" };
 }
 
-function RechnungsAusgabeAktionen({ rechnung, akt }) {
+export function RechnungsAusgabeAktionen({ rechnung, akt }) {
   const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
   const [laeuft, setLaeuft] = useState(null);
   const [fehler, setFehler] = useState(null);
@@ -241,7 +244,7 @@ export function TrackBRechnungenListe({
           else if (r?.siegelStatus === "ungueltig") { ungueltig += 1; anzahlGeprueft += 1; }
           else if (r?.siegelStatus === "fehler") { fehlerAnz += 1; anzahlGeprueft += 1; }
           else if (r?.siegelStatus === "nicht_gefunden") { nichtGefunden += 1; anzahlGeprueft += 1; }
-          else { nichtGeprueftLimit += 1; }
+          else if (r?.siegelStatus !== "altbestand") { nichtGeprueftLimit += 1; }
         }
         const gesamt = Number.isInteger(neuSp.gesamt) ? neuSp.gesamt : merged.length;
         const geprueftBis = Number.isInteger(neuSp.geprueftBis) ? neuSp.geprueftBis : anzahlGeprueft;
@@ -392,10 +395,11 @@ export function TrackBRechnungenListe({
           <div className="c15-abr-liste" role="list" aria-labelledby={`${basisId}-titel`}>
             {eintraege.map((r) => {
               const nummer = String(r?.rechnungsNummer || r?.id || "").trim();
-              const siegel = siegelLabel(r?.siegelStatus);
+              const istAltbestand = r?.quelle === "bestand" || r?.siegelStatus === "altbestand";
+              const siegel = siegelLabel(istAltbestand ? "altbestand" : r?.siegelStatus);
               const bruttoWert = Number.isSafeInteger(r?.bruttoCent) ? euroFormat(r.bruttoCent / 100) : "—";
-              const artLabel = r?.istEntwurf === true ? "Entwurf" : (r?.istTestrechnung === true ? "Testrechnung" : "Rechnung");
-              const artTon = r?.istEntwurf === true ? "warn" : (r?.istTestrechnung === true ? "neutral" : "accent");
+              const artLabel = istAltbestand ? "Bestandsrechnung" : (r?.istEntwurf === true ? "Entwurf" : (r?.istTestrechnung === true ? "Testrechnung" : "Rechnung"));
+              const artTon = istAltbestand ? "neutral" : (r?.istEntwurf === true ? "warn" : (r?.istTestrechnung === true ? "neutral" : "accent"));
               return (
                 <div key={r?.id || nummer} className="c15-abr-zeile" role="listitem">
                   <div className="c15-abr-zeile-info">
@@ -414,7 +418,7 @@ export function TrackBRechnungenListe({
                     <Btn
                       type="button"
                       size="sm"
-                      disabled={istDemo || Boolean(downloadAktiv) || !nummer}
+                      disabled={istDemo || istAltbestand || Boolean(downloadAktiv) || !nummer}
                       onClick={() => dokumentLaden(nummer, "pdf")}
                     >
                       {downloadAktiv === `${nummer}:pdf` ? "Lädt…" : "PDF"}
@@ -423,7 +427,7 @@ export function TrackBRechnungenListe({
                       type="button"
                       size="sm"
                       kind="quiet"
-                      disabled={istDemo || Boolean(downloadAktiv) || !nummer}
+                      disabled={istDemo || istAltbestand || Boolean(downloadAktiv) || !nummer}
                       onClick={() => dokumentLaden(nummer, "xrechnung")}
                     >
                       {downloadAktiv === `${nummer}:xrechnung` ? "Lädt…" : "XRechnung"}
@@ -459,6 +463,7 @@ export function BetreiberRechnungen({ db, akt, initialHubTab = "uebersicht" }) {
   const [monat, setMonat] = useState(heute().slice(0, 7));
   const [abrechnungRefreshKey, setAbrechnungRefreshKey] = useState(0);
   const [abrechnungSperren, setAbrechnungSperren] = useState(SPERREN_STANDARD);
+  const [trackBEintraege, setTrackBEintraege] = useState(() => (Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : []));
   const stichtag = heute();
   const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
   useEffect(() => {
@@ -482,10 +487,30 @@ export function BetreiberRechnungen({ db, akt, initialHubTab = "uebersicht" }) {
         if (aktiv) setAbrechnungSperren(SPERREN_STANDARD);
       }
     })();
+    (async () => {
+      try {
+        const res = await fetch("/api/abrechnung/rechnungen", {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv || !res || !res.ok || !json || json.ok === false) return;
+        const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
+        if (Array.isArray(daten.eintraege)) setTrackBEintraege(daten.eintraege);
+      } catch {
+        /* Fail-closed auf Bestandsrechnungen bleiben */
+      }
+    })();
     return () => { aktiv = false; };
   }, [istDemo, abrechnungRefreshKey]);
   const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
-  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];
+  const trackBQuelle = Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : trackBEintraege;
+  const rechnungen = kanonischerRechnungsausgangZusammenfuehren({
+    bestandRechnungen: Array.isArray(db?.rechnungen) ? db.rechnungen : [],
+    trackBRechnungen: trackBQuelle,
+    mandanten,
+  });
   const offen = mandanten.filter((m) => stat(m?.status).zahlt);
   const summe = rechnungen.reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);
   const betreiber = db?.betreiber || BETREIBER_LEER;
@@ -510,9 +535,8 @@ export function BetreiberRechnungen({ db, akt, initialHubTab = "uebersicht" }) {
         <CardHead>Rechnungsausgang</CardHead>
         <div className="c15-abr-bereich" role="note">
           <p className="c15-abr-hinweis">
-            <strong>Altbestand (lokale Bestandsvorschau, db.rechnungen):</strong>{" "}
-            „Rechnungslauf starten“, dieser Rechnungsausgang sowie Zahlungsstatus und Bankabgleich arbeiten auf dem lokalen Bestands- und Testpfad (ohne GoBD-Siegel oder Live-Einzug).
-            Die führende Track-B-Buchhaltung mit GoBD-Rechnungsliste liegt unten im Bereich <strong>„Abrechnung &amp; Kundenverwaltung“</strong> (Tab „Rechnungen“, /api/abrechnung/rechnungen).
+            <strong>Kanonische Rechnungsübersicht (S2-06):</strong>{" "}
+            Bestandsrechnungen (db.rechnungen) und Track-B-Buchhaltungsbelege (/api/abrechnung/rechnungen) werden hier sowie in Zahlungsstatus, Bankabgleich und Mandantensicht dublettenfrei zusammengeführt (GoBD-Siegel &amp; XRechnung für Track-B-Belege, PDF/Word für Altbestand; alle Live-Zahlungs- und Versandschalter bleiben geschlossen).
           </p>
         </div>
         {rechnungen.length === 0

@@ -353,20 +353,293 @@ const NACHTRAG_P29_W03 = {
   ],
 };
 
-/* W41-S206-RECHNUNGEN (01.01.2027): Ruhiger role="note"-Hinweis direkt unter CardHead „Rechnungsausgang“ zur klaren Abgrenzung Altbestand (db.rechnungen) vs. führender Track-B-Buchhaltung (vor W38-C06/W34/W25/W71 exakt einmal zurückrollen; 0 neue Inline-Stile/Farb-/Formliterale). */
-const W41_S206_RECHNUNGEN = {
-  datei: "src/ansichten/betreiberrechnungen.jsx",
-  stellen: [
+/* W42-S206-UNIFY (01.01.2027): Kanonische Rechnungsvereinheitlichung db.rechnungen <-> Track B in BetreiberRechnungen und BetreiberDetail (ersetzt den vorläufigen W41-S206-Abgrenzungshinweis; vor W38-C06/W34/W25/W71 exakt einmal zurückrollen; 0 neue Inline-Stile/Farb-/Formliterale). */
+const W42_S206_UNIFY = {
+  "src/ansichten/betreiberrechnungen.jsx": [
+    [
+      `import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../../server/lib/abrechnung/rechnungen-kanonisch.mjs";`,
+      `import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";`,
+    ],
+    [
+      `export function istTrackBRechnung(r) {
+  if (!r || typeof r !== "object") return false;
+  if (r.quelle === "bestand" || r.istBestandsrechnung === true) return false;
+  if (r.quelle === "abrechnung") return true;`,
+      `export function istTrackBRechnung(r) {
+  if (!r || typeof r !== "object") return false;
+  if (r.quelle === "abrechnung") return true;`,
+    ],
+    [
+      `function siegelLabel(status) {
+  if (status === "gueltig") return { ton: "ok", text: "Siegel gültig" };
+  if (status === "ungueltig") return { ton: "danger", text: "Siegel ungültig" };
+  if (status === "nicht_gefunden") return { ton: "warn", text: "Einzelbeleg fehlt" };
+  if (status === "nicht_geprueft_limit") return { ton: "warn", text: "Limit nicht geprüft" };
+  if (status === "fehler") return { ton: "danger", text: "Prüffehler" };
+  if (status === "altbestand") return { ton: "neutral", text: "Altbestand (ohne GoBD-Einzelbeleg)" };
+  return { ton: "neutral", text: "Siegel ungeprüft" };
+}
+
+export function RechnungsAusgabeAktionen({ rechnung, akt }) {`,
+      `function siegelLabel(status) {
+  if (status === "gueltig") return { ton: "ok", text: "Siegel gültig" };
+  if (status === "ungueltig") return { ton: "danger", text: "Siegel ungültig" };
+  if (status === "nicht_gefunden") return { ton: "warn", text: "Einzelbeleg fehlt" };
+  if (status === "nicht_geprueft_limit") return { ton: "warn", text: "Limit nicht geprüft" };
+  if (status === "fehler") return { ton: "danger", text: "Prüffehler" };
+  return { ton: "neutral", text: "Siegel ungeprüft" };
+}
+
+function RechnungsAusgabeAktionen({ rechnung, akt }) {`,
+    ],
+    [
+      `          else if (r?.siegelStatus === "nicht_gefunden") { nichtGefunden += 1; anzahlGeprueft += 1; }
+          else if (r?.siegelStatus !== "altbestand") { nichtGeprueftLimit += 1; }`,
+      `          else if (r?.siegelStatus === "nicht_gefunden") { nichtGefunden += 1; anzahlGeprueft += 1; }
+          else { nichtGeprueftLimit += 1; }`,
+    ],
+    [
+      `          <div className="c15-abr-liste" role="list" aria-labelledby={\`\${basisId}-titel\`}>
+            {eintraege.map((r) => {
+              const nummer = String(r?.rechnungsNummer || r?.id || "").trim();
+              const istAltbestand = r?.quelle === "bestand" || r?.siegelStatus === "altbestand";
+              const siegel = siegelLabel(istAltbestand ? "altbestand" : r?.siegelStatus);
+              const bruttoWert = Number.isSafeInteger(r?.bruttoCent) ? euroFormat(r.bruttoCent / 100) : "—";
+              const artLabel = istAltbestand ? "Bestandsrechnung" : (r?.istEntwurf === true ? "Entwurf" : (r?.istTestrechnung === true ? "Testrechnung" : "Rechnung"));
+              const artTon = istAltbestand ? "neutral" : (r?.istEntwurf === true ? "warn" : (r?.istTestrechnung === true ? "neutral" : "accent"));
+              return (
+                <div key={r?.id || nummer} className="c15-abr-zeile" role="listitem">
+                  <div className="c15-abr-zeile-info">
+                    <strong>{\`\${nummer || "—"} · \${r?.mandantId || "—"}\`}</strong>
+                    <span className="c15-abr-zeile-meta">
+                      {\`Ausgestellt: \${r?.ausgestelltAm ? fDatum(r.ausgestelltAm) : "—"} · Fällig: \${r?.faelligAm ? fDatum(r.faelligAm) : "—"}\`}
+                    </span>
+                    {r?.mandatsRef && (
+                      <span className="c15-abr-zeile-meta">{\`SEPA-Mandat: \${r.mandatsRef}\`}</span>
+                    )}
+                  </div>
+                  <div className="c15-abr-aktionen">
+                    <Pill tone={artTon}>{artLabel}</Pill>
+                    <Pill tone={siegel.ton}>{siegel.text}</Pill>
+                    <span className="c15-abr-betrag">{bruttoWert}</span>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      disabled={istDemo || istAltbestand || Boolean(downloadAktiv) || !nummer}
+                      onClick={() => dokumentLaden(nummer, "pdf")}
+                    >
+                      {downloadAktiv === \`\${nummer}:pdf\` ? "Lädt…" : "PDF"}
+                    </Btn>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      kind="quiet"
+                      disabled={istDemo || istAltbestand || Boolean(downloadAktiv) || !nummer}
+                      onClick={() => dokumentLaden(nummer, "xrechnung")}
+                    >
+                      {downloadAktiv === \`\${nummer}:xrechnung\` ? "Lädt…" : "XRechnung"}
+                    </Btn>
+                  </div>
+                </div>
+              );
+            })}
+          </div>`,
+      `          <div className="c15-abr-liste" role="list" aria-labelledby={\`\${basisId}-titel\`}>
+            {eintraege.map((r) => {
+              const nummer = String(r?.rechnungsNummer || r?.id || "").trim();
+              const siegel = siegelLabel(r?.siegelStatus);
+              const bruttoWert = Number.isSafeInteger(r?.bruttoCent) ? euroFormat(r.bruttoCent / 100) : "—";
+              const artLabel = r?.istEntwurf === true ? "Entwurf" : (r?.istTestrechnung === true ? "Testrechnung" : "Rechnung");
+              const artTon = r?.istEntwurf === true ? "warn" : (r?.istTestrechnung === true ? "neutral" : "accent");
+              return (
+                <div key={r?.id || nummer} className="c15-abr-zeile" role="listitem">
+                  <div className="c15-abr-zeile-info">
+                    <strong>{\`\${nummer || "—"} · \${r?.mandantId || "—"}\`}</strong>
+                    <span className="c15-abr-zeile-meta">
+                      {\`Ausgestellt: \${r?.ausgestelltAm ? fDatum(r.ausgestelltAm) : "—"} · Fällig: \${r?.faelligAm ? fDatum(r.faelligAm) : "—"}\`}
+                    </span>
+                    {r?.mandatsRef && (
+                      <span className="c15-abr-zeile-meta">{\`SEPA-Mandat: \${r.mandatsRef}\`}</span>
+                    )}
+                  </div>
+                  <div className="c15-abr-aktionen">
+                    <Pill tone={artTon}>{artLabel}</Pill>
+                    <Pill tone={siegel.ton}>{siegel.text}</Pill>
+                    <span className="c15-abr-betrag">{bruttoWert}</span>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      disabled={istDemo || Boolean(downloadAktiv) || !nummer}
+                      onClick={() => dokumentLaden(nummer, "pdf")}
+                    >
+                      {downloadAktiv === \`\${nummer}:pdf\` ? "Lädt…" : "PDF"}
+                    </Btn>
+                    <Btn
+                      type="button"
+                      size="sm"
+                      kind="quiet"
+                      disabled={istDemo || Boolean(downloadAktiv) || !nummer}
+                      onClick={() => dokumentLaden(nummer, "xrechnung")}
+                    >
+                      {downloadAktiv === \`\${nummer}:xrechnung\` ? "Lädt…" : "XRechnung"}
+                    </Btn>
+                  </div>
+                </div>
+              );
+            })}
+          </div>`,
+    ],
+    [
+      `  const [abrechnungSperren, setAbrechnungSperren] = useState(SPERREN_STANDARD);
+  const [trackBEintraege, setTrackBEintraege] = useState(() => (Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : []));
+  const stichtag = heute();
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  useEffect(() => {
+    if (istDemo || typeof fetch !== "function") return undefined;
+    let aktiv = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/abrechnung/uebersicht", {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv) return;
+        if (!res || !res.ok || !json || json.ok === false || !json.sperren || typeof json.sperren !== "object" || Array.isArray(json.sperren)) {
+          setAbrechnungSperren(SPERREN_STANDARD);
+          return;
+        }
+        setAbrechnungSperren(sperrenAusServerNormalisieren(json.sperren));
+      } catch {
+        if (aktiv) setAbrechnungSperren(SPERREN_STANDARD);
+      }
+    })();
+    (async () => {
+      try {
+        const res = await fetch("/api/abrechnung/rechnungen", {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv || !res || !res.ok || !json || json.ok === false) return;
+        const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
+        if (Array.isArray(daten.eintraege)) setTrackBEintraege(daten.eintraege);
+      } catch {
+        /* Fail-closed auf Bestandsrechnungen bleiben */
+      }
+    })();
+    return () => { aktiv = false; };
+  }, [istDemo, abrechnungRefreshKey]);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const trackBQuelle = Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : trackBEintraege;
+  const rechnungen = kanonischerRechnungsausgangZusammenfuehren({
+    bestandRechnungen: Array.isArray(db?.rechnungen) ? db.rechnungen : [],
+    trackBRechnungen: trackBQuelle,
+    mandanten,
+  });`,
+      `  const [abrechnungSperren, setAbrechnungSperren] = useState(SPERREN_STANDARD);
+  const stichtag = heute();
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  useEffect(() => {
+    if (istDemo || typeof fetch !== "function") return undefined;
+    let aktiv = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/abrechnung/uebersicht", {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv) return;
+        if (!res || !res.ok || !json || json.ok === false || !json.sperren || typeof json.sperren !== "object" || Array.isArray(json.sperren)) {
+          setAbrechnungSperren(SPERREN_STANDARD);
+          return;
+        }
+        setAbrechnungSperren(sperrenAusServerNormalisieren(json.sperren));
+      } catch {
+        if (aktiv) setAbrechnungSperren(SPERREN_STANDARD);
+      }
+    })();
+    return () => { aktiv = false; };
+  }, [istDemo, abrechnungRefreshKey]);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];`,
+    ],
     [
       `        <CardHead>Rechnungsausgang</CardHead>
         <div className="c15-abr-bereich" role="note">
           <p className="c15-abr-hinweis">
-            <strong>Altbestand (lokale Bestandsvorschau, db.rechnungen):</strong>{" "}
-            „Rechnungslauf starten“, dieser Rechnungsausgang sowie Zahlungsstatus und Bankabgleich arbeiten auf dem lokalen Bestands- und Testpfad (ohne GoBD-Siegel oder Live-Einzug).
-            Die führende Track-B-Buchhaltung mit GoBD-Rechnungsliste liegt unten im Bereich <strong>„Abrechnung &amp; Kundenverwaltung“</strong> (Tab „Rechnungen“, /api/abrechnung/rechnungen).
+            <strong>Kanonische Rechnungsübersicht (S2-06):</strong>{" "}
+            Bestandsrechnungen (db.rechnungen) und Track-B-Buchhaltungsbelege (/api/abrechnung/rechnungen) werden hier sowie in Zahlungsstatus, Bankabgleich und Mandantensicht dublettenfrei zusammengeführt (GoBD-Siegel &amp; XRechnung für Track-B-Belege, PDF/Word für Altbestand; alle Live-Zahlungs- und Versandschalter bleiben geschlossen).
           </p>
         </div>`,
       `        <CardHead>Rechnungsausgang</CardHead>`,
+    ],
+  ],
+  "src/ansichten/betreiberdetail.jsx": [
+    [
+      `/* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { useState, useRef, useEffect } from "react";`,
+      `/* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { useState, useRef } from "react";`,
+    ],
+    [
+      `import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
+import { CODEFELD } from "../lib/eingabefelder.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
+import { RechnungsAusgabeAktionen } from "./betreiberrechnungen.jsx";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../../server/lib/abrechnung/rechnungen-kanonisch.mjs";`,
+      `import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
+import { CODEFELD } from "../lib/eingabefelder.js";`,
+    ],
+    [
+      `export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffneKiKosten = null }) {
+  const [trackBEintraege, setTrackBEintraege] = useState(() => (Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : []));
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  useEffect(() => {
+    if (istDemo || !mandantId || typeof fetch !== "function") return undefined;
+    let aktiv = true;
+    (async () => {
+      try {
+        const res = await fetch(\`/api/abrechnung/rechnungen?mandantId=\${encodeURIComponent(String(mandantId))}\`, {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv || !res || !res.ok || !json || json.ok === false) return;
+        const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
+        if (Array.isArray(daten.eintraege)) setTrackBEintraege(daten.eintraege);
+      } catch {
+        /* Fail-closed auf Bestandsrechnungen bleiben */
+      }
+    })();
+    return () => { aktiv = false; };
+  }, [istDemo, mandantId]);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
+  const rechnungen = kanonischerRechnungsausgangZusammenfuehren({
+    bestandRechnungen: Array.isArray(db?.rechnungen) ? db.rechnungen : [],
+    trackBRechnungen: Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : trackBEintraege,
+    mandanten,
+  });`,
+      `export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffneKiKosten = null }) {
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
+  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];`,
+    ],
+    [
+      `                  <span style={{ fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</span>
+                  <RechnungsAusgabeAktionen rechnung={r} akt={akt} />
+                </div>))}`,
+      `                  <span style={{ fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</span>
+                  <Btn size="sm" onClick={() => akt.rechnungPDF(r)}>PDF</Btn>
+                  <Btn size="sm" kind="quiet" onClick={() => akt.rechnungWord(r)}>Word</Btn>
+                </div>))}`,
     ],
   ],
 };
@@ -1865,9 +2138,9 @@ function EigeneDatenraeume({ protokoll }) {
       return acc.replace(neu, () => alt);
     }, rohW19)
     : rohW19;
-  const rohW41 = datei === W41_S206_RECHNUNGEN.datei
-    ? W41_S206_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
-      if (acc.split(neu).length !== 2) throw new Error(`W41-S206-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+  const rohW42 = Object.hasOwn(W42_S206_UNIFY, datei)
+    ? W42_S206_UNIFY[datei].reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`W42-S206-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
     }, rohInt3)
     : rohInt3;
@@ -1875,8 +2148,8 @@ function EigeneDatenraeume({ protokoll }) {
     ? W38_C06_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W38-C06-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
-    }, rohW41)
-    : rohW41;
+    }, rohW42)
+    : rohW42;
   const rohW34 = datei === W34_IMPRESSUM_RECHNUNGEN.datei
     ? W34_IMPRESSUM_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W34-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);

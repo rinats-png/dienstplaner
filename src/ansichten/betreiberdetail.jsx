@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { betreiberSicht, BRANCHEN, preis, stat } from "../lib/fachlogik.js";
 import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field, Inp } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
@@ -18,6 +18,9 @@ import { Preisgestaltung } from "./preisgestaltung.jsx";
 import { paketVon } from "../stufen.js";
 import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
+import { RechnungsAusgabeAktionen } from "./betreiberrechnungen.jsx";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../../server/lib/abrechnung/rechnungen-kanonisch.mjs";
 
 function faktorFehlerText(e, fallback) {
   const status = e && e.status;
@@ -227,8 +230,34 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
 }
 
 export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffneKiKosten = null }) {
+  const [trackBEintraege, setTrackBEintraege] = useState(() => (Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : []));
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  useEffect(() => {
+    if (istDemo || !mandantId || typeof fetch !== "function") return undefined;
+    let aktiv = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/abrechnung/rechnungen?mandantId=${encodeURIComponent(String(mandantId))}`, {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv || !res || !res.ok || !json || json.ok === false) return;
+        const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
+        if (Array.isArray(daten.eintraege)) setTrackBEintraege(daten.eintraege);
+      } catch {
+        /* Fail-closed auf Bestandsrechnungen bleiben */
+      }
+    })();
+    return () => { aktiv = false; };
+  }, [istDemo, mandantId]);
   const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
-  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];
+  const rechnungen = kanonischerRechnungsausgangZusammenfuehren({
+    bestandRechnungen: Array.isArray(db?.rechnungen) ? db.rechnungen : [],
+    trackBRechnungen: Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : trackBEintraege,
+    mandanten,
+  });
   const mRoh = mandanten.find((x) => x.id === mandantId);
   if (!mRoh) return null;
   const m = Array.isArray(mRoh.personen) && Array.isArray(mRoh.einheiten) && Array.isArray(mRoh.dienstarten)
@@ -458,8 +487,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffne
                     <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.personen)} Zugänge</div>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</span>
-                  <Btn size="sm" onClick={() => akt.rechnungPDF(r)}>PDF</Btn>
-                  <Btn size="sm" kind="quiet" onClick={() => akt.rechnungWord(r)}>Word</Btn>
+                  <RechnungsAusgabeAktionen rechnung={r} akt={akt} />
                 </div>))}
             </div>
           </Card>

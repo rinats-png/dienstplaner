@@ -95,14 +95,33 @@ const W25Z_MANDANTEN_ERSETZUNG = [
   ['    <Pill size="sm">{vorgemerkt ? `${zielName} ab ${vorgemerkt.ab}` : name}</Pill>',
    '    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>'],
 ];
+const W42_S206_RECHNUNGEN = [
+  [
+    `  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const trackBQuelle = Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : trackBEintraege;
+  const rechnungen = kanonischerRechnungsausgangZusammenfuehren({
+    bestandRechnungen: Array.isArray(db?.rechnungen) ? db.rechnungen : [],
+    trackBRechnungen: trackBQuelle,
+    mandanten,
+  });`,
+    `  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];`,
+  ],
+];
 const ohneW25 = (d, t) => {
   if (d === "src/ansichten/betreiberrechnungen.jsx") {
+    const ohneW42 = W42_S206_RECHNUNGEN.reduce((acc, [neu, alt], i) => {
+      if (acc.split(neu).length !== 2) {
+        throw new Error(`W42-S206-Nachtrag in ${d} (Stelle ${i + 1}) nicht genau einmal`);
+      }
+      return acc.replace(neu, () => alt);
+    }, t);
     const ohneW34 = W34_IMPRESSUM_RECHNUNGEN.reduce((acc, [neu, alt], i) => {
       if (acc.split(neu).length !== 2) {
         throw new Error(`W34-Nachtrag in ${d} (Stelle ${i + 1}) nicht genau einmal`);
       }
       return acc.replace(neu, () => alt);
-    }, t);
+    }, ohneW42);
     return W25_RECHNUNGEN_ERSETZUNG.reduce((acc, [neu, alt]) => acc.replace(neu, () => alt), ohneW34);
   }
   if (d === "src/ansichten/betreibermandanten.jsx") {

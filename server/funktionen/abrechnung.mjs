@@ -83,6 +83,7 @@ import {
   rechnungErstellen,
   rechnungLesen,
 } from "../lib/abrechnung/rechnung-erstellung.mjs";
+import { kanonischenAbrechnungZustandLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
 import {
   RECHNUNGSLAUF_ZUSTAND_KEY,
   RECHNUNGSLAUF_TEST_KEY,
@@ -668,6 +669,14 @@ async function zustandAusStore(store) {
     return { ok: false, status: 503, code: valid.code || "STORE_BESCHAEDIGT", fehler: valid.fehler || "Buchhaltungszustand ist beschädigt (fail-closed)." };
   }
   return { ok: true, zustand: valid.zustand };
+}
+
+/**
+ * @param {any} store
+ * @param {{ qaRaum?: string | null }} [opt]
+ */
+async function kanonischerZustandAusStore(store, { qaRaum = null } = {}) {
+  return kanonischenAbrechnungZustandLaden(store, { nurRaum: qaRaum || null });
 }
 
 async function qaMandantEinzelRaumPruefen(store, qaRaum, qaMandanten, mandantId, einzelRaumCache = null) {
@@ -2036,6 +2045,9 @@ async function rechnungInZustandProjizieren(store, r, modus = "test") {
       id: r.nummer,
       rechnungsNummer: r.nummer,
       mandantId: r.mandantId,
+      ...(typeof r.mandantName === "string" && r.mandantName.trim() ? { mandantName: r.mandantName.trim() } : {}),
+      ...(typeof r.raum === "string" && r.raum.trim() ? { raum: r.raum.trim() } : {}),
+      ...(typeof r.abrechnungsMonat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.abrechnungsMonat) ? { abrechnungsMonat: r.abrechnungsMonat } : {}),
       vertragId: r.vertragId,
       ausgestelltAm: r.datum,
       ...(r.faellig ? { faelligAm: r.faellig } : {}),
@@ -2518,8 +2530,11 @@ function rechnungFuerLaufErstellenUndArchivieren(store, {
       dokMeta = dokumentKurzMeta(dokErg);
     }
     let projErg = { ok: true };
+    const rMitRaum = typeof kunde.raum === "string" && kunde.raum.trim() && !r.raum
+      ? { ...r, raum: kunde.raum.trim() }
+      : r;
     const aufgabe = projektionKette.then(async () => {
-      projErg = await rechnungInZustandProjizieren(store, r, zielModus);
+      projErg = await rechnungInZustandProjizieren(store, rMitRaum, zielModus);
     });
     projektionKette = aufgabe.catch(() => {});
     await aufgabe;
@@ -2665,7 +2680,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     if (!zr.ok) return zr;
     const vtErg = await listeAusStore(store, ABRECHNUNG_VERTRAEGE_KEY);
     if (!vtErg.ok) return vtErg;
-    const zuErg = await zustandAusStore(store);
+    const zuErg = await kanonischerZustandAusStore(store, { qaRaum });
     if (!zuErg.ok) return zuErg;
     const einzelRaumCache = new Map();
     const vertraege = await qaListeFiltern(store, vtErg.eintraege, qaRaum, qaMandanten, einzelRaumCache);
@@ -3139,7 +3154,23 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       if (!einzel || einzel.ok !== true || !einzel.rechnung) {
         const code = einzel && typeof einzel.code === "string" ? einzel.code : "NICHT_GEFUNDEN";
         const msg = (einzel && (einzel.nachricht || einzel.fehler)) || "Rechnung nicht gefunden.";
-        const status = /nicht gefunden/i.test(String(msg)) ? 404 : fehlerStatusFuerCode(code);
+        const istNichtGefunden = /nicht gefunden/i.test(String(msg));
+        if (istNichtGefunden && (query.format === undefined || query.format === "")) {
+          const kanErg = await kanonischerZustandAusStore(store, { qaRaum });
+          if (!kanErg.ok) return kanErg;
+          const kanZustand = qaRaum && qaMandanten
+            ? await zustandFuerQaFiltern(store, kanErg.zustand, qaRaum, qaMandanten)
+            : kanErg.zustand;
+          const nrSuch = String(query.nummer).trim().toLowerCase();
+          const bestandTreffer = kanZustand.rechnungen.find((x) => (
+            String(x.rechnungsNummer || "").trim().toLowerCase() === nrSuch
+            || String(x.id || "").trim().toLowerCase() === nrSuch
+          ));
+          if (bestandTreffer) {
+            return { ok: true, daten: { eintrag: bestandTreffer } };
+          }
+        }
+        const status = istNichtGefunden ? 404 : fehlerStatusFuerCode(code);
         return { ok: false, status, code, fehler: msg };
       }
       const rechnung = einzel.rechnung;
@@ -3228,12 +3259,21 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       }
       return { ok: true, daten: { eintrag: rechnung } };
     }
-    const zuErg = await zustandAusStore(store);
+    const zuErg = await kanonischerZustandAusStore(store, { qaRaum });
     if (!zuErg.ok) return zuErg;
     const einzelRaumCache = new Map();
-    const zustand = qaRaum && qaMandanten
+    const zustandGefiltert = qaRaum && qaMandanten
       ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten, einzelRaumCache)
       : zuErg.zustand;
+    const mandantFilter = typeof query.mandantId === "string" && query.mandantId.trim()
+      ? query.mandantId.trim()
+      : "";
+    const zustand = mandantFilter
+      ? {
+          ...zustandGefiltert,
+          rechnungen: zustandGefiltert.rechnungen.filter((r) => String(r.mandantId || "").trim() === mandantFilter),
+        }
+      : zustandGefiltert;
     const pruefeSiegelRoh = query.pruefeSiegel === undefined || query.pruefeSiegel === null
       ? ""
       : String(query.pruefeSiegel).trim().toLowerCase();
@@ -3246,7 +3286,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       return {
         ok: true,
         daten: {
-          eintraege: zustand.rechnungen.map((r) => ({ ...r, siegelStatus: "unprueft_liste" })),
+          eintraege: zustand.rechnungen.map((r) => ({
+            ...r,
+            siegelStatus: r.quelle === "bestand" ? "altbestand" : "unprueft_liste",
+          })),
           siegelPruefung: {
             geprueft: false,
             limit: RECHNUNGEN_SIEGEL_PRUEF_LIMIT,
@@ -3301,6 +3344,10 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       const r = zustand.rechnungen[i];
       if (i < siegelOffset) {
         eintraege.push({ ...r, siegelStatus: "unprueft_liste" });
+        continue;
+      }
+      if (r.quelle === "bestand" && !r.siegel) {
+        eintraege.push({ ...r, siegelStatus: "altbestand" });
         continue;
       }
       if (anzahlGeprueft >= siegelLimit) {
@@ -4022,7 +4069,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   },
 
   async mahnwesenLesenFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
-    const zuErg = await zustandAusStore(store);
+    const zuErg = await kanonischerZustandAusStore(store, { qaRaum });
     if (!zuErg.ok) return zuErg;
     const zustand = qaRaum && qaMandanten ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten) : zuErg.zustand;
     const stichtag = typeof query.stichtag === "string" && istIsoDatum(query.stichtag)
@@ -4344,7 +4391,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
   },
 
   async korrekturenLesenFn({ store, qaRaum, qaMandanten }) {
-    const zuErg = await zustandAusStore(store);
+    const zuErg = await kanonischerZustandAusStore(store, { qaRaum });
     if (!zuErg.ok) return zuErg;
     const zustand = qaRaum && qaMandanten ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten) : zuErg.zustand;
     return { ok: true, daten: { eintraege: zustand.korrekturBelege } };
@@ -5337,7 +5384,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const zr = zeitraumAusEingabe(jetztIso, quelle);
     if (!zr.ok) return zr;
-    const zuErg = await zustandAusStore(store);
+    const zuErg = await kanonischerZustandAusStore(store, { qaRaum });
     if (!zuErg.ok) return zuErg;
     const zustand = qaRaum && qaMandanten ? await zustandFuerQaFiltern(store, zuErg.zustand, qaRaum, qaMandanten) : zuErg.zustand;
     try {

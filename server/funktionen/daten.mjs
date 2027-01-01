@@ -131,6 +131,11 @@ import { monateMitAbschlussGeschichte } from "../lib/stundenkonto-beginn.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, loeschlaufTeilplan, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage, aufbewahrungFehler, SPERR_CODES } from "../lib/aufbewahrung.mjs";
+import {
+  bestandRechnungenInTrackBSynchronisieren,
+  kanonischenAbrechnungZustandLaden,
+} from "../lib/abrechnung/rechnungen-bruecke.mjs";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../lib/abrechnung/rechnungen-kanonisch.mjs";
 
 const VOLLAUSGABE_GEHEIM_PARAM = new Set(["passwort", "password", "kennwort", "passphrase", "secret", "geheimnis", "token"]);
 
@@ -2443,6 +2448,15 @@ async function behandeln(req, context, ctx) {
       if (anlageErg && anlageErg.antwort) return anlageErg.antwort;
       if (anlageErg && anlageErg.art === "belegt") return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
       if (!(anlageErg && anlageErg.ok)) return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
+      if (vorlage !== "demo" && Array.isArray(neuerBestand.rechnungen) && neuerBestand.rechnungen.length > 0) {
+        await bestandRechnungenInTrackBSynchronisieren(store, {
+          raum: ziel,
+          rechnungen: neuerBestand.rechnungen,
+          mandanten: neuerBestand.mandanten,
+        }).catch(async (e) => {
+          await protokoll("fehler", kennung(req, sB), "rechnung-trackb-sync", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        });
+      }
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
       const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
@@ -4884,7 +4898,7 @@ async function behandeln(req, context, ctx) {
             await protokoll("fehler", ks, "teilanfrage-vermerk", String(e && e.message || e).slice(0, 200)).catch(() => {});
           });
         }
-        return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };
+        return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort, rechnungenNeu };
       };
       const raumLauf = () => unterRaumsperre(s.bestand, async () => {
         if (!cAn) return kette(null);
@@ -4912,7 +4926,16 @@ async function behandeln(req, context, ctx) {
       if (gesperrt.wiederholt) return antwort({ ...gesperrt.wiederholt, wiederholt: true });
       /* Abgelaufene Wiederholvermerke außerhalb der Sperre, begrenzt je Lauf (teilweg.mjs). */
       if (teilweg) await anfragenAufraeumen(store, s.bestand).catch(() => 0);
-      const { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort } = gesperrt;
+      const { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort, rechnungenNeu: rechnungenNeuSync } = gesperrt;
+      if (rechnungenNeuSync && Array.isArray(zuSchreiben && zuSchreiben.rechnungen)) {
+        await bestandRechnungenInTrackBSynchronisieren(store, {
+          raum: s.bestand,
+          rechnungen: zuSchreiben.rechnungen,
+          mandanten: zuSchreiben.mandanten,
+        }).catch(async (e) => {
+          await protokoll("fehler", ks, "rechnung-trackb-sync", String(e && e.message || e).slice(0, 200)).catch(() => {});
+        });
+      }
 
       /* Notruf- und Tauschmitteilungen, die der Server eben erzeugt hat,
          stellt er selbst zu (Commit 4) — nach dem Speichern, aus dem
@@ -7476,8 +7499,24 @@ async function behandeln(req, context, ctx) {
         /* Nr. 65/66: nur Anzeige. Die Jahresvorauszahlung steht in der Preisgestaltung des Betriebs; ist er nicht lesbar, wird nichts gerechnet. */
         let laufzeit = null, preisankuendigung = null;
         const gL = await bestandLesenStreng(store, raumV).catch(() => null);
-        /* Nr. 63: Stufen zu den Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
-        const zahlung = zahlungsTermine(gL && gL.bestand ? gL.bestand.rechnungen : null, mandantV, heuteV);
+        /* Nr. 63 / S2-06: Stufen zu den kanonisch vereinheitlichten Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
+        const abrKanV = await kanonischenAbrechnungZustandLaden(store, { nurRaum: raumV }).catch(() => null);
+        const trackBFuerTermineV = abrKanV && abrKanV.ok && abrKanV.zustand && Array.isArray(abrKanV.zustand.rechnungen)
+          ? abrKanV.zustand.rechnungen.filter((r) => (
+              r && String(r.mandantId || "").trim() === mandantV
+              && (!r.raum || String(r.raum).trim() === raumV)
+              && r.istTestrechnung !== true
+              && r.istEntwurf !== true
+              && !(Array.isArray(abrKanV.zustand.korrekturBelege)
+                && abrKanV.zustand.korrekturBelege.some((kb) => kb && kb.art === "storno" && String(kb.ursprungsRechnungId) === String(r.id)))
+            ))
+          : [];
+        const kanonischeTermineQuelleV = kanonischerRechnungsausgangZusammenfuehren({
+          bestandRechnungen: gL && gL.bestand && Array.isArray(gL.bestand.rechnungen) ? gL.bestand.rechnungen : [],
+          trackBRechnungen: trackBFuerTermineV,
+          mandanten: gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten : [],
+        });
+        const zahlung = zahlungsTermine(kanonischeTermineQuelleV, mandantV, heuteV);
         if (eV.vertrag.vertragsbeginn && eV.vertrag.status === "aktiv") {
           const mL = gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten.find((x) => x && String(x.id) === mandantV) : null;
           if (mL) {

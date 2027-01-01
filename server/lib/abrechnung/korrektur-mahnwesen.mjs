@@ -233,6 +233,12 @@ function rechnungKlonen(r) {
     : waehrungPruefen(r.waehrung, { pflicht: true });
   const mandatsRef = sauberText(r.mandatsRef, 35);
   const endToEndId = sauberText(r.endToEndId, 35);
+  const raum = sauberText(r.raum, 120);
+  const mandantName = sauberText(r.mandantName, 200);
+  const abrechnungsMonat = typeof r.abrechnungsMonat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.abrechnungsMonat.trim())
+    ? r.abrechnungsMonat.trim()
+    : "";
+  const quelle = r.quelle === "bestand" || r.quelle === "abrechnung" ? r.quelle : "";
   const ustSatzKandidat = r.ustSatzProzent ?? r.ustSatz ?? r.mwstSatz ?? r.steuersatz;
   const ustSatzProzent = typeof ustSatzKandidat === "number" && Number.isFinite(ustSatzKandidat) && ustSatzKandidat >= 0 && ustSatzKandidat <= 100
     ? ustSatzKandidat
@@ -240,6 +246,10 @@ function rechnungKlonen(r) {
   return tief({
     id: String(r.id),
     mandantId: String(r.mandantId),
+    ...(mandantName ? { mandantName } : {}),
+    ...(raum ? { raum } : {}),
+    ...(abrechnungsMonat ? { abrechnungsMonat } : {}),
+    ...(quelle ? { quelle } : {}),
     ...(r.vertragId !== undefined && r.vertragId !== null && r.vertragId !== "" ? { vertragId: String(r.vertragId) } : {}),
     rechnungsNummer: String(r.rechnungsNummer),
     ausgestelltAm: r.ausgestelltAm,
