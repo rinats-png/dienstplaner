@@ -26,6 +26,7 @@ import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { lade } from "../lib/download.js";
 import { VertretungBetreiberKarte, DatenrettungNotwegKarte } from "../komponenten/betreiber-notwege.jsx";
+import { ExportverlaengerungKarte } from "../komponenten/exportverlaengerung-karte.jsx";
 import { betriebstag, isoKalendertag } from "../../server/lib/betriebszeit.mjs";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 
@@ -646,7 +647,19 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   if (daten === null || daten === undefined) return null;
   const vertraege = Array.isArray(daten.vertraege) ? daten.vertraege : [];
   const fehler = m.fehler || fehlerVorgabe || null;
-  const detailZusammen = (d) => d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen };
+  const detailZusammen = (d) => d && {
+    ...d.vertrag,
+    laufzeit: d.laufzeit,
+    preisankuendigung: d.preisankuendigung,
+    erklaerungen: d.erklaerungen,
+    buchungen: d.buchungen,
+    zahlung: d.zahlung,
+    fristen: d.fristen,
+    kuendigungsVorgangId: d.kuendigungsVorgangId,
+    genehmigteExportVerlaengerungTage: d.genehmigteExportVerlaengerungTage,
+    mitnahmeTermine: d.mitnahmeTermine,
+    exportVerlaengerungZugriff: d.exportVerlaengerungZugriff,
+  };
   const einzelvertrag = async (v) => {
     const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId);
     if (!d?.vertrag || d.vertrag.raum !== v.raum || d.vertrag.mandantId !== v.mandantId) {
@@ -744,6 +757,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
     && (pilot.uebergabeModus !== "verschluesseltes_archiv" || (pilot.passwortGetrennterWeg && pilot.archivKanal !== pilot.passwortKanal));
   const moeglich = detail ? FOLGE[detail.status] || [] : [];
   return (
+    <>
     <Card style={{ marginBottom: 20 }} data-vertragsdaten="">
       <CardHead right={<Pill size="sm">{vertraege.length} Verträge</Pill>}>Vertragsdaten je Kundenbetrieb</CardHead>
       <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 14 }}>
@@ -850,7 +864,16 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
             <Btn kind="primary" disabled={m.laeuft || liest || !neu.raum.trim() || !neu.mandantId.trim()} onClick={anlegen}>Anlegen</Btn></div>
         </section>
       </div>
-    </Card>);
+    </Card>
+    {detail && detail.raum && detail.mandantId && (
+      <ExportverlaengerungKarte
+        key={`${detail.raum}/${detail.mandantId}/${detail.status || ""}/${detail.kuendigungsVorgangId || ""}/${detail.genehmigteExportVerlaengerungTage ?? ""}`}
+        vorgabe={detail.vertrag ? detail : { ...detail, vertrag: detail }}
+        raumVorgabe={detail.raum}
+        mandantIdVorgabe={detail.mandantId}
+      />
+    )}
+    </>);
 }
 
 const LEER_ANTRAG = { name: "", status: "vorlaeufig", monate: "", gueltigAb: "", begruendung: "", quelle: "", fundstelle: "", fassung: "", geprueftAm: "" };
