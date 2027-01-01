@@ -13,7 +13,7 @@ import {
   GEMINI_WECHSELKURS_VORGABE,
 } from "./gemini-konstanten.mjs";
 import { basisUrlPruefen } from "./url-pruefung.mjs";
-import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
+import { MIKRO_JE_EURO, PILOT_BUDGET_STANDARD_BE24, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
 import { KOSTENFENSTER_STANDARD } from "../limits/kostenfenster.mjs";
 import { geminiGuthabenPlan } from "../konfig/guthaben.mjs";
 import { betriebstag } from "../../betriebszeit.mjs";
@@ -164,6 +164,7 @@ function optionalZahlAusEnv(env, key) {
 
 const zuMikro = (v) => Math.round(v * MIKRO_JE_EURO);
 const abrundenCentEuro = (mikro) => Math.floor(Math.max(0, mikro) / 10_000) / 100;
+const PILOT_BETRIEBS_LIMIT_EURO = PILOT_BUDGET_STANDARD_BE24.gesamtBetriebsLimitMikroEuro / MIKRO_JE_EURO;
 const EUR_JE_USD_MIN = 0.1;
 const EUR_JE_USD_MAX = 5;
 
@@ -222,6 +223,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
       entwicklungsReserveEuro: reserveOpt.ok && reserveOpt.wert !== null ? reserveOpt.wert : 0,
       tagesbudgetGesamtEuro: tagOpt.ok ? tagOpt.wert : null,
       projektObergrenzeEuro: obergrenzeOpt.ok ? obergrenzeOpt.wert : null,
+      pilotBetriebsLimitEuro: PILOT_BETRIEBS_LIMIT_EURO,
       fensterBudgetEuro: 0,
       effektivesMonatsBudgetEuro: 0,
       effektivesTagesBudgetEuro: 0,
@@ -259,6 +261,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
         entwicklungsReserveEuro,
         tagesbudgetGesamtEuro,
         projektObergrenzeEuro,
+        pilotBetriebsLimitEuro: PILOT_BETRIEBS_LIMIT_EURO,
         fensterBudgetEuro: 0,
         effektivesMonatsBudgetEuro: 0,
         effektivesTagesBudgetEuro: 0,
@@ -280,6 +283,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
           entwicklungsReserveEuro,
           tagesbudgetGesamtEuro,
           projektObergrenzeEuro,
+          pilotBetriebsLimitEuro: PILOT_BETRIEBS_LIMIT_EURO,
           fensterBudgetEuro: 0,
           effektivesMonatsBudgetEuro: 0,
           effektivesTagesBudgetEuro: 0,
@@ -301,6 +305,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
           entwicklungsReserveEuro,
           tagesbudgetGesamtEuro,
           projektObergrenzeEuro,
+          pilotBetriebsLimitEuro: PILOT_BETRIEBS_LIMIT_EURO,
           fensterBudgetEuro: 0,
           effektivesMonatsBudgetEuro: 0,
           effektivesTagesBudgetEuro: 0,
@@ -311,6 +316,10 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
       effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
     }
   }
+
+  /* BE-24 Sicherheitsreferenz: niemals über das globale Pilot-Betriebslimit (400 EUR/Monat),
+     ohne niedrigere konfigurierte Obergrenzen anzuheben. */
+  effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, PILOT_BETRIEBS_LIMIT_EURO);
 
   const effektivesTagesBudgetEuro = tagesbudgetGesamtEuro !== null
     ? Math.min(effektivesMonatsBudgetEuro, tagesbudgetGesamtEuro)
@@ -323,6 +332,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
     entwicklungsReserveEuro,
     tagesbudgetGesamtEuro,
     projektObergrenzeEuro,
+    pilotBetriebsLimitEuro: PILOT_BETRIEBS_LIMIT_EURO,
     fensterBudgetEuro,
     effektivesMonatsBudgetEuro,
     effektivesTagesBudgetEuro,
@@ -381,6 +391,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     guthabenHinweise: budget.guthabenHinweise,
     tagesbudgetGesamtEuro: budget.tagesbudgetGesamtEuro,
     projektObergrenzeEuro: budget.projektObergrenzeEuro,
+    pilotBetriebsLimitEuro: budget.pilotBetriebsLimitEuro,
     fensterBudgetEuro: budget.fensterBudgetEuro,
     effektivesMonatsBudgetEuro: budget.effektivesMonatsBudgetEuro,
     effektivesTagesBudgetEuro: budget.effektivesTagesBudgetEuro,
@@ -453,6 +464,7 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
       verfuegbaresGuthabenEuro: e.verfuegbaresGuthabenEuro,
       entwicklungsReserveEuro: e.entwicklungsReserveEuro,
       projektObergrenzeEuro: e.projektObergrenzeEuro,
+      pilotBetriebsLimitEuro: e.pilotBetriebsLimitEuro,
       fensterBudgetEuro: e.fensterBudgetEuro,
       effektivesMonatsBudgetEuro: e.effektivesMonatsBudgetEuro,
       effektivesTagesBudgetEuro: e.effektivesTagesBudgetEuro,

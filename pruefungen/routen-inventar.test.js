@@ -323,6 +323,12 @@ export const INVENTAR = {
   "/api/betreiber/freigaben": ["p0-betreiber-freigaben.test.js"],   // P0-Sperren Bereich H: zentrale 13 Freigabeschalter, nur regulärer Betreiber, frische Sitzung + 2FA, Hashkette, Not-Aus
   "/api/preiswiedervorlage": ["vertrag-ankuendigung-1213.test.js"], // OP-09: persönliche Preisangebote und Wiedervorlagen (404 wenn inaktiv)
   "/api/sla-wartung": ["vertrag-ankuendigung-1213.test.js"],        // OP-09: SLA-Zeiten und Wartungshinweise (404 ohne CENTRIC_VERTRAGSDATEN)
+  "/api/pilot-dubletten": ["be22-be25-pilot-dubletten.test.js"],
+  "/api/pilot-dubletten-oeffnen": ["be22-be25-pilot-dubletten.test.js"],
+  "/api/pilot-dubletten-entscheiden": ["be22-be25-pilot-dubletten.test.js"],
+  "/api/s9-genehmigung": ["s9-persistenz.test.js"],
+  "/api/s9-nachweis-erfassen": ["s9-persistenz.test.js"],
+  "/api/governance/pilot-nachbewilligung": ["be24-pilot-budget.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

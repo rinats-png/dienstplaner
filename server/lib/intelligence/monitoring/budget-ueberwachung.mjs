@@ -313,6 +313,89 @@ function ebeneGuthaben(def, roh) {
 }
 
 /**
+ * Bewertet eine optionale BE-24-Pilotbudget-Zusammenfassung rein lesend mit exakter
+ * BigInt-Schwellenprüfung (75 / 90 / 100 %). Fehlende Werte bleiben ehrlich `null`.
+ * @param {Record<string, any> | null | undefined} roh
+ */
+export function pilotBudgetBewerten(roh) {
+  if (!istObjekt(roh)) return null;
+  const monatsVerbraucht = istGanzNichtNegativ(roh.kostenMonatMikroEuro) ? roh.kostenMonatMikroEuro : null;
+  const monatsLimit = istGanzPositiv(roh.globalesMonatsLimitMikroEuro) ? roh.globalesMonatsLimitMikroEuro : null;
+  const gesamtVerbraucht = istGanzNichtNegativ(roh.kostenSeitBeginnMikroEuro) ? roh.kostenSeitBeginnMikroEuro : null;
+  const gesamtLimit = istGanzPositiv(roh.gesamtBetriebsLimitMikroEuro) ? roh.gesamtBetriebsLimitMikroEuro : null;
+  const monatsReserviert = istGanzNichtNegativ(roh.reserviertMonatMikroEuro) ? roh.reserviertMonatMikroEuro : 0;
+  const gesamtReserviert = istGanzNichtNegativ(roh.reserviertGesamtMikroEuro) ? roh.reserviertGesamtMikroEuro : 0;
+  const monatsBelegt = monatsVerbraucht !== null && Number.isSafeInteger(monatsVerbraucht + monatsReserviert)
+    ? monatsVerbraucht + monatsReserviert
+    : null;
+  const gesamtBelegt = gesamtVerbraucht !== null && Number.isSafeInteger(gesamtVerbraucht + gesamtReserviert)
+    ? gesamtVerbraucht + gesamtReserviert
+    : null;
+  const monatsStufen = monatsBelegt !== null && monatsLimit !== null
+    ? warnstufenAuswerten(monatsBelegt, monatsLimit)
+    : null;
+  const gesamtStufen = gesamtBelegt !== null && gesamtLimit !== null
+    ? warnstufenAuswerten(gesamtBelegt, gesamtLimit)
+    : null;
+  const finanzierungMikro = istGanzNichtNegativ(roh.zugewiesenePilotFinanzierungMikroEuro)
+    ? roh.zugewiesenePilotFinanzierungMikroEuro
+    : null;
+  const finanzierungFehlt = typeof roh.finanzierungFehlt === "boolean"
+    ? roh.finanzierungFehlt
+    : (finanzierungMikro !== null ? finanzierungMikro <= 0 : null);
+  const globalPausiert = typeof roh.globalPausiert === "boolean" ? roh.globalPausiert : null;
+
+  let rang = 0;
+  if (monatsStufen && (STUFE_RANG[monatsStufen.status] || 0) > rang) rang = STUFE_RANG[monatsStufen.status];
+  if (gesamtStufen && (STUFE_RANG[gesamtStufen.status] || 0) > rang) rang = STUFE_RANG[gesamtStufen.status];
+  if (finanzierungFehlt === true || globalPausiert === true) rang = Math.max(rang, STUFE_RANG.kritisch);
+  const status = rang === STUFE_RANG.kritisch
+    ? "kritisch"
+    : rang === STUFE_RANG.warnung
+      ? "warnung"
+      : rang === STUFE_RANG.hinweis
+        ? "hinweis"
+        : (monatsStufen || gesamtStufen ? "ok" : "unbekannt");
+
+  let hinweis = null;
+  if (globalPausiert === true) hinweis = "Pilot-KI-Nutzung ist global pausiert.";
+  else if (finanzierungFehlt === true) hinweis = "Keine Pilotfinanzierung zugewiesen (fail-closed gesperrt).";
+  else if (monatsStufen?.warnstufe === 100 || gesamtStufen?.warnstufe === 100) {
+    hinweis = "Pilotbudget-Obergrenze erreicht oder überschritten. Keine automatische Erhöhung.";
+  }
+
+  return Object.freeze({
+    aktivePiloten: istGanzNichtNegativ(roh.aktivePiloten) ? roh.aktivePiloten : null,
+    abgelaufenePiloten: istGanzNichtNegativ(roh.abgelaufenePiloten) ? roh.abgelaufenePiloten : null,
+    gesperrteKontingente: istGanzNichtNegativ(roh.gesperrteKontingente) ? roh.gesperrteKontingente : null,
+    offeneAnfragen: istGanzNichtNegativ(roh.offeneAnfragen) ? roh.offeneAnfragen : null,
+    creditsZugewiesenGesamt: istGanzNichtNegativ(roh.creditsZugewiesenGesamt) ? roh.creditsZugewiesenGesamt : null,
+    creditsVerbrauchtGesamt: istGanzNichtNegativ(roh.creditsVerbrauchtGesamt) ? roh.creditsVerbrauchtGesamt : null,
+    creditsRestGesamt: istGanzNichtNegativ(roh.creditsRestGesamt) ? roh.creditsRestGesamt : null,
+    kostenMonatMikroEuro: monatsVerbraucht,
+    reserviertMonatMikroEuro: istGanzNichtNegativ(roh.reserviertMonatMikroEuro) ? roh.reserviertMonatMikroEuro : null,
+    globalesMonatsLimitMikroEuro: monatsLimit,
+    monatAuslastungProzent: monatsStufen ? monatsStufen.auslastungProzent : null,
+    monatWarnstufe: monatsStufen ? monatsStufen.warnstufe : null,
+    monatStatus: monatsStufen ? monatsStufen.status : "unbekannt",
+    kostenSeitBeginnMikroEuro: gesamtVerbraucht,
+    reserviertGesamtMikroEuro: istGanzNichtNegativ(roh.reserviertGesamtMikroEuro) ? roh.reserviertGesamtMikroEuro : null,
+    gesamtBetriebsLimitMikroEuro: gesamtLimit,
+    gesamtAuslastungProzent: gesamtStufen ? gesamtStufen.auslastungProzent : null,
+    gesamtWarnstufe: gesamtStufen ? gesamtStufen.warnstufe : null,
+    gesamtStatus: gesamtStufen ? gesamtStufen.status : "unbekannt",
+    zugewiesenePilotFinanzierungMikroEuro: finanzierungMikro,
+    finanzierungFehlt,
+    rechnerischeUeberbelegungMikroEuro: istGanzNichtNegativ(roh.rechnerischeUeberbelegungMikroEuro)
+      ? roh.rechnerischeUeberbelegungMikroEuro
+      : null,
+    globalPausiert,
+    status,
+    hinweis,
+  });
+}
+
+/**
  * Bewertet alle 8 getrennten Budget-Ebenen mit den Schwellen 75 / 90 / 100 %.
  * Fehlende oder unbestätigte Quellen bleiben ehrlich `null` (niemals 0).
  * BE-10B-Übersteuerungsflags werden ignoriert.
@@ -377,6 +460,7 @@ export function achtEbenenBewerten(eingabe = {}) {
   else if (hoechsterRang === STUFE_RANG.hinweis) gesamtStatus = "hinweis";
   else if (fehlendeEbenen.length > 0) gesamtStatus = "unvollstaendig";
 
+  const pilotBudget = istObjekt(src.pilotBudget) ? pilotBudgetBewerten(src.pilotBudget) : null;
   return Object.freeze({
     ebenen: Object.freeze(ebenen),
     warnstufen: WARNSTUFEN_2027,
@@ -386,6 +470,27 @@ export function achtEbenenBewerten(eingabe = {}) {
     finanzdeckelUnveraendert: true,
     uebersteuerungIgnoriert,
     bewertetAm: isoOderNull(src.standIso),
+    ...(pilotBudget ? { pilotBudget } : {}),
+  });
+}
+
+/**
+ * Kombiniert 8-Ebenen-Bewertung, Betreiberwarnungen und Kapazitätsanalyse.
+ * Akzeptiert optional eine BE-24-`pilotBudget`-Zusammenfassung; fehlt sie,
+ * bleibt die 8-Ebenen-Ausgabe unverändert kompatibel.
+ * @param {Record<string, any>} [eingabe]
+ */
+export function budgetUeberwachungAuswerten(eingabe = {}) {
+  const src = istObjekt(eingabe) ? eingabe : {};
+  const ebenenBewertung = achtEbenenBewerten(src);
+  const warnungen = betreiberWarnungenBerechnen(src);
+  const kapazitaet = kapazitaetsAnalyse(src);
+  const pilotBudget = istObjekt(src.pilotBudget) ? pilotBudgetBewerten(src.pilotBudget) : null;
+  return Object.freeze({
+    ebenenBewertung,
+    warnungen,
+    kapazitaet,
+    ...(pilotBudget ? { pilotBudget } : {}),
   });
 }
 

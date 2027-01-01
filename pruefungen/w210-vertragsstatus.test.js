@@ -180,13 +180,19 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
   it("U4b daten.mjs (W215): das Modell kommt nur in den Importzeilen und im Block der Betreiberwege „vertraege“ und „vertrag-aendern“ vor, nie in Löschlauf, Datenschutz, Auskunft oder Vollausgabe (Quelltextschnitt)", () => {
     const q = lies("server/funktionen/daten.mjs");
     const a = q.indexOf("/* ------ W215 (N-07 c)");
+    const s9Start = q.indexOf("/* ------ S-9-Persistenz:");
     const b = q.indexOf("/* ------ W212 (N-05 a)");
     expect(a).toBeGreaterThan(0);
-    expect(b).toBeGreaterThan(a);
-    const block = q.slice(a, b);
+    expect(s9Start).toBeGreaterThan(a);
+    expect(b).toBeGreaterThan(s9Start);
+    const block = q.slice(a, s9Start);
     expect(block).toContain('pfad === "vertraege"');
     expect(block).toContain('pfad === "vertrag-aendern"');
     expect(block).not.toMatch(/loeschlauf|datenschutz|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
+    const s9Block = q.slice(s9Start, b);
+    expect(s9Block).toContain('pfad === "s9-genehmigung"');
+    expect(s9Block).toContain('pfad === "s9-nachweis-erfassen"');
+    expect(s9Block).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|loeschlauf\(|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
     /* Nr. 75 (13.12.2026): Der Kündigungsweg der Leitung direkt davor LIEST den Vertragsstand des eigenen Betriebs, genau einmal, und schreibt ihn nie. */
     const n = q.indexOf("/* ------ Nr. 75:");
     expect(n).toBeGreaterThan(0);
@@ -211,7 +217,16 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     const vsBlock = q.slice(vsStart, vsEnde);
     expect(vsBlock.match(/vertragLesen\(store,\s*s\.bestand,\s*String\(mandantId\),\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
     expect(vsBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
-    const rest = (q.slice(0, vsStart) + q.slice(vsEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    /* S-9-Persistenz: nach erfolgreicher Raumloeschung liest der Nachweis-Anschluss den verankerten Vertrag einmalig (nur lesend, keine Mutation). */
+    const s9NachweisStart = q.indexOf("if (vertragsdatenAn() && Array.isArray(geloeschteMandanten)");
+    const s9NachweisEnde = q.indexOf('await protokoll("loeschen", kR, "erfolg",', s9NachweisStart);
+    expect(s9NachweisStart).toBeGreaterThan(vsEnde);
+    expect(s9NachweisEnde).toBeGreaterThan(s9NachweisStart);
+    expect(s9NachweisEnde).toBeLessThan(n);
+    const s9NachweisBlock = q.slice(s9NachweisStart, s9NachweisEnde);
+    expect(s9NachweisBlock.match(/vertragLesen\(store,\s*raum,\s*mid,\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
+    expect(s9NachweisBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
+    const rest = (q.slice(0, vsStart) + q.slice(vsEnde, s9NachweisStart) + q.slice(s9NachweisEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
     expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
   });
 });

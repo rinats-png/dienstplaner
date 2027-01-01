@@ -20,7 +20,7 @@ import { erzeugeLiveAnbieter } from "../gateway/anbieter-live.mjs";
 import { erzeugeGateway } from "../gateway/gateway.mjs";
 import { EINGABE_GRENZEN, EINGABE_ZUSCHLAG_TOKEN, Limits, funktionsTokenLimit } from "../gateway/limits.mjs";
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
-import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
+import { MIKRO_JE_EURO, PILOT_BUDGET_STANDARD_BE24, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
 import {
   GEMINI_ABRUFDATUM,
   GEMINI_PREISFAKTOREN,
@@ -69,6 +69,7 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   tageslimitMinCredits?: number,
  *   warnstufen?: readonly number[],
  *   praxistestSteuerung?: { istTestMandant: Function, pruefeUndGrenzen: Function } | null,
+ *   pilotBudgetSteuerung?: { istPilot?: Function, reservieren: Function, abrechnen: Function, warnungHaken?: Function } | null,
  *   ausgabeTokenMax?: number,
  *   fristMs?: number,
  *   zeiten?: Record<string, any>,
@@ -117,9 +118,11 @@ export function erzeugeGeminiLaufzeit(deps) {
     return g ? { credits: g.credits, budgetMikroEuro: g.budgetMikroEuro } : null;
   };
 
-  const monatsKostenDach = Number.isSafeInteger(deps.gesamtHartMonatsKostenMikroEuro) && deps.gesamtHartMonatsKostenMikroEuro > 0
+  /* BE-24 Sicherheitsreferenz (400 EUR/Monat): deckelt nur nach oben, hebt niemals niedrigere Caps an. */
+  const monatsKostenDachRoh = Number.isSafeInteger(deps.gesamtHartMonatsKostenMikroEuro) && deps.gesamtHartMonatsKostenMikroEuro > 0
     ? deps.gesamtHartMonatsKostenMikroEuro
     : Math.max(1, e.budgetFehler ? 1 : Math.floor(e.effektivesMonatsBudgetEuro * MIKRO_JE_EURO));
+  const monatsKostenDach = Math.min(monatsKostenDachRoh, PILOT_BUDGET_STANDARD_BE24.gesamtBetriebsLimitMikroEuro);
   const tagesKostenDach = Number.isSafeInteger(deps.gesamtHartTagesKostenMikroEuro) && deps.gesamtHartTagesKostenMikroEuro > 0
     ? deps.gesamtHartTagesKostenMikroEuro
     : Math.max(1, e.budgetFehler ? 1 : Math.floor(e.effektivesTagesBudgetEuro * MIKRO_JE_EURO));
@@ -143,6 +146,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ...(deps.tageslimitMinCredits !== undefined ? { tageslimitMinCredits: deps.tageslimitMinCredits } : {}),
     warnstufen: deps.warnstufen ?? WARNSTUFEN_2027,
     ...(deps.praxistestSteuerung !== undefined ? { praxistestSteuerung: deps.praxistestSteuerung } : {}),
+    ...(deps.pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung: deps.pilotBudgetSteuerung } : {}),
     senke: deps.senke,
   });
   if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);
@@ -333,6 +337,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ausgabeTokenMax,
     versionen: deps.versionen,
     limits,
+    ...(deps.pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung: deps.pilotBudgetSteuerung } : {}),
     audit: deps.audit,
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,
@@ -364,6 +369,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     ausgabeTokenMax,
     versionen: deps.versionen,
     limits,
+    ...(deps.pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung: deps.pilotBudgetSteuerung } : {}),
     audit: deps.audit,
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,

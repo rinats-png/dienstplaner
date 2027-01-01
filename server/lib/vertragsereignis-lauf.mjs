@@ -8,6 +8,14 @@ import { genehmigteExportVerlaengerungTage, kuendigungsVorgangId } from "./vertr
 import { mitnahmeTermine } from "./vertragsfristen.mjs";
 import { vertragsBenachrichtigungenAbgleichen, vertragsBenachrichtigungenLesen,
   vertragsBenachrichtigungZustellen, VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV } from "./vertrags-benachrichtigung.mjs";
+import {
+  LOESCHBUCH_ANKER,
+  LOESCHBUCH_NACHTRAG,
+  eintraegeDesRaums,
+  loeschbuchAn,
+  loeschbuchGeprueft,
+  loeschbuchLage,
+} from "./loeschbuch.mjs";
 
 function nachricht(e,plan,loeschdatum) {
   switch (e.ereignis) {
@@ -46,6 +54,33 @@ export async function vertragsereignisLauf(store,{heute,kontakte,inApp,alarm,loe
       const empfaenger = await kontakte(v);
       if (!empfaenger?.hauptkontakt?.email || !empfaenger.vertretung?.email ||
           empfaenger.hauptkontakt.email.toLowerCase() === empfaenger.vertretung.email.toLowerCase()) {
+        if (empfaenger === null && vorgangId) {
+          const bestandAlt = await vertragsBenachrichtigungenLesen(store,raum,mandantId);
+          const mailBestaetigt = bestandAlt.eintraege.filter(e=>
+            e && e.vorgangId === vorgangId && e.ereignis === "loeschung_bestaetigt" && e.kanal === "mail"
+          );
+          const alleZugestellt = mailBestaetigt.some(e=>e.empfaengerRolle === "hauptkontakt" && e.status === "zugestellt")
+            && mailBestaetigt.some(e=>e.empfaengerRolle === "vertretung" && e.status === "zugestellt")
+            && mailBestaetigt.every(e=>e.status === "zugestellt");
+          let raumGeloescht = false;
+          if (alleZugestellt && loeschbuchAn()) {
+            try {
+              const buchAnker = await store.get(LOESCHBUCH_ANKER, {type:"json"});
+              const nachtrag = await store.get(LOESCHBUCH_NACHTRAG, {type:"json"});
+              if (buchAnker && typeof buchAnker === "object" && !Array.isArray(buchAnker) && typeof buchAnker.id === "string"
+                && (nachtrag === null || nachtrag === undefined)) {
+                const buch = await loeschbuchGeprueft(store, {lesend:true});
+                const lage = loeschbuchLage();
+                if (!(Array.isArray(lage.ursachen) && (lage.ursachen.includes("buch") || lage.ursachen.includes("nachtrag")))
+                  && buch && Array.isArray(buch.ids) && buch.ids.includes(buchAnker.id)
+                  && eintraegeDesRaums(buch, raum).some(e=>e && e.art === "raum")) {
+                  raumGeloescht = true;
+                }
+              }
+            } catch { raumGeloescht = false; }
+          }
+          if (alleZugestellt && raumGeloescht) continue;
+        }
         await alarm({...id,grund:"vertrag_kontakte_fehlen"});
         continue;
       }

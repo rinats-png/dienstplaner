@@ -4,7 +4,8 @@ import { bremse, eigeneVermerkeZuruecknehmen, kennung, herkunftErlaubt, zuVielAn
 import { hatSteuerzeichen } from "../lib/adressen.mjs";
 import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
-import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
+import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren, pilotStartNachPruefung } from "../lib/provisionierung.mjs";
+import { unternehmensdatenBereinigen } from "../lib/dublettenpruefung.mjs";
 import { einwilligungPruefen, freigegebenerStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
 import { aktivePreisversionId, PREISVERSION_CODE } from "../lib/preise.mjs";
 import { preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
@@ -14,6 +15,7 @@ import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
 import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
@@ -171,6 +173,8 @@ export default async (req) => {
         return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
       emailWert = em;
     }
+    const metaPruef = unternehmensdatenBereinigen(rumpf);
+    if (!metaPruef.ok) return antwort({ fehler: metaPruef.fehler }, 400);
 
     /* SELBSTSTART-1: Die Zustimmung zu den freigegebenen Rechtstexten kommt nach der Prüfung der Angaben, vor der Tagesgrenze
        und vor jeder Anlage — ohne sie entsteht nichts, auch kein Zähler der Tagesgrenze. */
@@ -273,6 +277,27 @@ export default async (req) => {
     /* Dieselbe Form wie der Testbetrieb über ein Konto (lib/provisionierung.mjs, selbststartVermerken). */
     await selbststartVermerken(store(), { raum, name, branche: br, email: emailWert, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k,
       einwilligung: ew.nachweis });
+
+    try {
+      const ps = await pilotStartNachPruefung(store(), {
+        raum,
+        mandantId,
+        name: String(name).trim(),
+        email: emailWert || null,
+        unternehmensdaten: metaPruef.daten,
+        demo: false,
+        einrichtungAbgeschlossen: true,
+        durch: "Selbststart",
+        pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
+      });
+      if (ps && ps.status === "pruefung_offen") {
+        await protokoll("starten", k, "abgewiesen", `BE-25 Pilotpruefung offen (${ps.grund || "verdacht"})`, { weg: raum }).catch(() => {});
+      } else if (ps && ps.ok !== true) {
+        await protokoll("starten", k, "fehler", `BE-22 Pilotstart nicht ausgefuehrt (${ps.grund || "fehler"})`, { weg: raum }).catch(() => {});
+      }
+    } catch {
+      await protokoll("starten", k, "fehler", "BE-22 Pilotstart nach Pruefung fehlgeschlagen", { weg: raum }).catch(() => {});
+    }
 
     await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
 

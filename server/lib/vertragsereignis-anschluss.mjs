@@ -13,16 +13,58 @@ import { kuendigungsVorgangId } from "./vertragsstatus.mjs";
 import { loeschfreigabePruefen, internerAlarmEmpfaengerPruefen } from "./betriebs-richtlinien.mjs";
 import { sendeMail } from "./post.mjs";
 import { sendePush } from "./webpush.mjs";
+import {
+  LOESCHBUCH_ANKER,
+  LOESCHBUCH_NACHTRAG,
+  eintraegeDesRaums,
+  loeschbuchGeprueft,
+  loeschbuchLage,
+  raumBedienbar,
+} from "./loeschbuch.mjs";
+import { s9KontaktNachweisLesen } from "./s9-ablage.mjs";
 
 const aktiv = () => vertragsdatenAn() && !qaModusAktiv() && process.env.CENTRIC_VERTRAGSBENACHRICHTIGUNG === "true";
+
+async function raumIstGeloeschtBestaetigt(store, raum) {
+  try {
+    const buchAnker = await store.get(LOESCHBUCH_ANKER, { type: "json" });
+    if (!buchAnker || typeof buchAnker !== "object" || Array.isArray(buchAnker) || typeof buchAnker.id !== "string") {
+      return false;
+    }
+    const nachtrag = await store.get(LOESCHBUCH_NACHTRAG, { type: "json" });
+    if (nachtrag !== null && nachtrag !== undefined) return false;
+    const buch = await loeschbuchGeprueft(store, { lesend: true });
+    const lage = loeschbuchLage();
+    if (Array.isArray(lage.ursachen) && (lage.ursachen.includes("buch") || lage.ursachen.includes("nachtrag"))) {
+      return false;
+    }
+    if (!buch || !Array.isArray(buch.ids) || !buch.ids.includes(buchAnker.id) || !Array.isArray(buch.eintraege)) {
+      return false;
+    }
+    if (!eintraegeDesRaums(buch, raum).some((e) => e && e.art === "raum")) return false;
+    return (await raumBedienbar(store, raum)) === false;
+  } catch {
+    return false;
+  }
+}
 
 async function kontakteLesen(store, vertrag) {
   const stand = await slaLesen(store, vertrag);
   if (!stand || !aktiv()) return null;
   if (vertrag.historie && vertrag.historie.at(-1)?.hash !== stand.v.historie.at(-1)?.hash) return null;
   const paar = await kontaktPaar(store, stand.v, stand.buch.kontakte);
-  if (!paar) return null;
-  return { hauptkontakt: paar[0], vertretung: paar[1] };
+  if (paar) return { hauptkontakt: paar[0], vertretung: paar[1] };
+  if (!await raumIstGeloeschtBestaetigt(store, stand.v.raum)) return null;
+  const s9Paar = await s9KontaktNachweisLesen(store, stand.v);
+  if (!s9Paar || !s9Paar.hauptkontakt || !s9Paar.vertretung) return null;
+  const hMail = typeof s9Paar.hauptkontakt.email === "string" ? s9Paar.hauptkontakt.email.trim().toLowerCase() : "";
+  const vMail = typeof s9Paar.vertretung.email === "string" ? s9Paar.vertretung.email.trim().toLowerCase() : "";
+  if (!hMail || !vMail || hMail === vMail) return null;
+  if (s9Paar.hauptkontakt.inAppErreichbar !== false || s9Paar.vertretung.inAppErreichbar !== false) return null;
+  return {
+    hauptkontakt: { personId: s9Paar.hauptkontakt.personId, email: hMail, inAppErreichbar: false },
+    vertretung: { personId: s9Paar.vertretung.personId, email: vMail, inAppErreichbar: false },
+  };
 }
 
 async function postfach(store, eintrag, text) {

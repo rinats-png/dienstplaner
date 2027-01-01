@@ -68,6 +68,21 @@ import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
 import { geminiLaufzeitStatus } from "../lib/intelligence/transport/gemini-status.mjs";
+import { MIKRO_JE_EURO } from "../lib/intelligence/credits-vorgaben.mjs";
+import { kanaeleSender, kundenAdressenAusStore } from "../lib/alarm-kanaele.mjs";
+import {
+  PILOT_ANFRAGE_ENTSCHEIDUNGEN,
+  PILOT_ANFRAGEN_LOCK,
+  PILOT_BETREIBER_AKTIONEN,
+  PILOT_KONFIG_LOCK,
+  pilotBetriebLock,
+  pilotBudgetBetreiberAktion,
+  pilotBudgetDetail,
+  pilotBudgetExportDaten,
+  pilotBudgetKonfigAktualisieren,
+  pilotBudgetUebersicht,
+  pilotNachbewilligungEntscheiden,
+} from "../lib/intelligence/monitoring/pilot-budget.mjs";
 
 export const KI_KOSTEN_BASIS = "/api/betreiber/ki-kosten";
 export const KI_KOSTEN_SPERR_RAUM = "@ki-kosten-monitoring";
@@ -149,6 +164,72 @@ const PRAXISTEST_MAX_DAUER_STUNDEN = 72;
 const PRAXISTEST_MAX_MIKRO = 70_000_000;
 const PRAXISTEST_MAX_ERLAUBTE_MANDANTEN = 500;
 const PRAXISTEST_GRUND_MAX = 300;
+const PILOT_ANFRAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
+const PILOT_TEXT_MAX_GRUND = 500;
+const PILOT_TEXT_MAX_KOMMENTAR = 1000;
+const PILOT_MAX_CREDITS = 100_000_000;
+const PILOT_MAX_MIKRO_EURO = 1_000_000_000_000;
+const PILOT_ALARM_DEDUP_PRAEFIX = "ki:pilot:alarm-dedup:";
+const PILOT_ALARM_DEDUP_MS = 60 * 60 * 1000;
+const PILOT_BETREIBER_AKTIONEN_SET = new Set(PILOT_BETREIBER_AKTIONEN);
+const PILOT_ANFRAGE_ENTSCHEIDUNGEN_SET = new Set(PILOT_ANFRAGE_ENTSCHEIDUNGEN);
+const PILOT_KONFIG_ERLAUBTE_KEYS = new Set([
+  "standardCredits",
+  "standardKostenLimitMikroEuro",
+  "globalesMonatsLimitMikroEuro",
+  "gesamtBetriebsLimitMikroEuro",
+  "zugewiesenePilotFinanzierungMikroEuro",
+  "globalPausiert",
+  "begruendung",
+  "zweifaktor",
+]);
+const PILOT_AKTION_ERLAUBTE_KEYS = new Set([
+  "raum",
+  "mandantId",
+  "aktion",
+  "credits",
+  "kostenLimitMikroEuro",
+  "grund",
+  "zweifaktor",
+]);
+const PILOT_ENTSCHEIDUNG_ERLAUBTE_KEYS = new Set([
+  "anfrageId",
+  "entscheidung",
+  "bewilligteCredits",
+  "bewilligteKostenLimitErhoehungMikroEuro",
+  "kommentarKunde",
+  "internVermerk",
+  "begruendung",
+  "zweifaktor",
+]);
+const PILOT_CSV_SPALTEN = Object.freeze([
+  "raum",
+  "mandantId",
+  "unternehmensName",
+  "pilotNummer",
+  "pilotBeginn",
+  "pilotEnde",
+  "verbleibendeTage",
+  "abgelaufen",
+  "pausiert",
+  "sperrgrund",
+  "zugewiesenCredits",
+  "verbrauchtCredits",
+  "reserviertCredits",
+  "restCredits",
+  "kostenLimitMikroEuro",
+  "verbrauchtMikroEuro",
+  "reserviertMikroEuro",
+  "restMikroEuro",
+  "kostenLimitEuro",
+  "verbrauchtEuro",
+  "warnstufe",
+  "erschoepft",
+  "erschoepfungsGrund",
+  "erfolgAufrufe",
+  "fehlerAufrufe",
+  "letzteNutzungAm",
+]);
 
 class ModulFehler extends Error {
   constructor(status, code, nachricht) {
@@ -503,7 +584,7 @@ async function betreiberSchreibFaktorPruefen(auth, deps, code, aktion) {
   return null;
 }
 
-async function jsonRumpfPruefen(req, maxBytes) {
+async function jsonRumpfPruefen(req, maxBytes, { erlaubeRaum = false } = {}) {
   const ct = String(req.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
   if (ct !== "application/json") {
     return { antwort: jsonAntwort({ fehler: "Content-Type application/json erforderlich." }, 415) };
@@ -542,6 +623,7 @@ async function jsonRumpfPruefen(req, maxBytes) {
     return { antwort: jsonAntwort({ fehler: "Unzulässiger Schlüssel im Anfragerumpf." }, 400) };
   }
   for (const k of Object.keys(rumpf)) {
+    if (erlaubeRaum && k === "raum") continue;
     if (VERBOTENE_RUMPF_SCHLUESSEL.has(k)) {
       return { antwort: jsonAntwort({ fehler: "Unzulässiges Steuerfeld im Anfragerumpf." }, 400) };
     }
@@ -1394,7 +1476,598 @@ export async function kiKostenPraxistestBudgetHandler(req, deps = {}) {
   }
 }
 
-/** Zentraler Verteiler für alle 8 Routen des KI-Kosten-Monitorings. */
+/**
+ * Deduplizierter, neutraler Betreiber-Alarm für Laufzeit-Schwellenübergänge (75/90/100 %)
+ * aus `pilotBudgetAbrechnen().warnungenNeu`. Sendet niemals Testmeldungen; Mail und Push
+ * laufen ausschließlich über die bestehenden Allowlist- und Env-Prüfungen in `alarm-kanaele.mjs`.
+ */
+export async function pilotSchwellenAlarmSenden(centricStore, warnungenNeu, deps = {}) {
+  if (!centricStore || typeof centricStore.get !== "function" || !Array.isArray(warnungenNeu) || warnungenNeu.length === 0) {
+    return { gesendet: 0 };
+  }
+  const jetztMs = jetztMsAus(deps);
+  const senden = (deps && typeof deps.alarmSender === "function")
+    ? deps.alarmSender
+    : kanaeleSender({
+      store: centricStore,
+      kundenAdressenLaden: () => kundenAdressenAusStore(centricStore),
+    });
+  const unterSperre = sperreAus(deps);
+  let gesendet = 0;
+
+  for (const w of warnungenNeu) {
+    if (!w || typeof w !== "object") continue;
+    const stufe = w.stufe;
+    if (stufe !== 75 && stufe !== 90 && stufe !== 100) continue;
+    const bereich = w.bereich === "global_monat" ? "global_monat" : (w.bereich === "betrieb" ? "betrieb" : null);
+    if (!bereich) continue;
+
+    let dedupSuffix;
+    let betroffen;
+    if (bereich === "global_monat") {
+      const monat = typeof w.monat === "string" && MONAT_RE.test(w.monat) ? w.monat : betriebstag(new Date(jetztMs)).slice(0, 7);
+      dedupSuffix = `global:${monat}:${stufe}`;
+      betroffen = [`ki-pilotbudget:global-monat:${stufe}`];
+    } else {
+      const raum = typeof w.raum === "string" && MANDANT_ID_RE.test(w.raum) ? w.raum : "";
+      const mandantId = typeof w.mandantId === "string" && MANDANT_ID_RE.test(w.mandantId) ? w.mandantId : "";
+      if (!raum || !mandantId) continue;
+      dedupSuffix = `betrieb:${raum}:${mandantId}:${stufe}`;
+      betroffen = [`ki-pilotbudget:betrieb:${stufe}`];
+    }
+
+    const dedupKey = `${PILOT_ALARM_DEDUP_PRAEFIX}${dedupSuffix}`;
+    let darfSenden = false;
+    try {
+      darfSenden = await unterSperre(PILOT_KONFIG_LOCK, async () => {
+        const alt = await centricStore.get(dedupKey, { type: "json" }).catch(() => null);
+        const zuletztMs = alt && typeof alt.am === "string" ? Date.parse(alt.am) : NaN;
+        if (Number.isFinite(zuletztMs) && jetztMs - zuletztMs < PILOT_ALARM_DEDUP_MS) return false;
+        if (typeof centricStore.setJSON === "function") {
+          await centricStore.setJSON(dedupKey, { am: new Date(jetztMs).toISOString(), stufe, bereich });
+        }
+        return true;
+      });
+    } catch {
+      darfSenden = false;
+    }
+    if (!darfSenden) continue;
+
+    const schweregrad = stufe >= 100 ? "kritisch" : "warnung";
+    const zeitIso = typeof w.am === "string" && !Number.isNaN(Date.parse(w.am)) ? w.am : new Date(jetztMs).toISOString();
+    try {
+      await senden({
+        dienst: "CENTRIC",
+        art: `ki-pilot-budget-${stufe}`,
+        stufe: schweregrad,
+        betroffen,
+        zeit: zeitIso,
+        kiPayload: {
+          schweregrad,
+          uiCode: stufe >= 100 ? "BUDGET_100" : "BUDGET_90",
+          titel: `KI-Pilotbudget-Schwelle ${stufe} % erreicht`,
+          kurztext: bereich === "global_monat"
+            ? `Das globale monatliche KI-Pilotbudget hat die Schwelle von ${stufe} % erreicht.`
+            : `Ein KI-Pilotbetrieb hat die Budgetschwelle von ${stufe} % erreicht.`,
+          empfehlung: "Bitte Einzelheiten in der Betreiberkonsole unter KI-Kosten / Pilotbudgets prüfen.",
+          standIso: zeitIso,
+          schwelleProzent: stufe,
+        },
+      });
+      gesendet += 1;
+    } catch {
+      console.error("[ki-kosten] Pilot-Schwellenalarm konnte nicht zugestellt werden");
+    }
+  }
+  return { gesendet };
+}
+
+function pilotStoreAus(auth, deps) {
+  return (deps && deps.centricStore) || auth.sitzungStore;
+}
+
+function pilotTextPruefen(wert, { maxLen = PILOT_TEXT_MAX_GRUND, pflicht = false } = {}) {
+  if (wert === undefined || wert === null || wert === "") {
+    return pflicht ? { ok: false } : { ok: true, wert: null };
+  }
+  if (typeof wert !== "string") return { ok: false };
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(wert) || GEHEIM_TEXT_RE.test(wert)) return { ok: false };
+  const sauber = wert.trim();
+  if (sauber.length > maxLen) return { ok: false };
+  if (pflicht && sauber.length < 1) return { ok: false };
+  return { ok: true, wert: sauber || null };
+}
+
+function pilotIntPruefen(wert, { max = PILOT_MAX_MIKRO_EURO, pflicht = false } = {}) {
+  if (wert === undefined || wert === null) {
+    return pflicht ? { ok: false } : { ok: true, wert: undefined };
+  }
+  if (!Number.isSafeInteger(wert) || wert < 0 || wert > max) return { ok: false };
+  return { ok: true, wert };
+}
+
+function pilotUnbekannteKeysVorhanden(rumpf, erlaubteKeys) {
+  return Object.keys(rumpf).some((k) => !erlaubteKeys.has(k));
+}
+
+function pilotFehlerAntwort(ergebnis) {
+  const grund = ergebnis && typeof ergebnis.grund === "string" ? ergebnis.grund : "fehler";
+  if (grund === "kein_pilot" || grund === "anfrage_nicht_gefunden") {
+    return jsonAntwort({ fehler: "Pilotbudget oder Anfrage nicht gefunden.", code: "KI_PILOT_NICHT_GEFUNDEN" }, 404);
+  }
+  if (grund === "bereits_entschieden") {
+    return jsonAntwort({ fehler: "Diese Anfrage wurde bereits entschieden.", code: "KI_PILOT_KONFLIKT" }, 409);
+  }
+  if (grund === "store_nicht_verfuegbar" || grund === "lesefehler") {
+    return jsonAntwort({ fehler: "Pilotbudget-Speicher ist vorübergehend nicht verfügbar.", code: "KI_PILOT_SPEICHER_FEHLER" }, 503);
+  }
+  return jsonAntwort({ fehler: "Ungültige Pilotbudget-Eingabe.", code: "KI_PILOT_EINGABE", grund }, 400);
+}
+
+function pilotDetailZuCsvZeile(d) {
+  const a = d && d.ausschoepfung && typeof d.ausschoepfung === "object" ? d.ausschoepfung : {};
+  const limitMikro = Number.isSafeInteger(d.kostenLimitMikroEuro) ? d.kostenLimitMikroEuro : 0;
+  const verbrMikro = Number.isSafeInteger(d.verbrauchtMikroEuro) ? d.verbrauchtMikroEuro : 0;
+  return [
+    d.raum,
+    d.mandantId,
+    d.unternehmensName,
+    d.pilotNummer ?? "",
+    d.pilotBeginn,
+    d.pilotEnde,
+    d.verbleibendeTage,
+    d.abgelaufen,
+    d.pausiert,
+    d.sperrgrund ?? "",
+    d.zugewiesenCredits,
+    d.verbrauchtCredits,
+    d.reserviertCredits,
+    d.restCredits,
+    limitMikro,
+    verbrMikro,
+    d.reserviertMikroEuro,
+    d.restMikroEuro,
+    (limitMikro / MIKRO_JE_EURO).toFixed(6),
+    (verbrMikro / MIKRO_JE_EURO).toFixed(6),
+    a.warnstufe ?? 0,
+    a.erschoepft ?? false,
+    a.erschoepfungsGrund ?? "",
+    d.erfolgAufrufe ?? 0,
+    d.fehlerAufrufe ?? 0,
+    d.letzteNutzungAm ?? "",
+  ].map((z) => csvZelleSicher(z)).join(",");
+}
+
+/** Handler 9: GET /api/betreiber/ki-kosten/pilot/uebersicht */
+export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "pilot-uebersicht");
+  if (auth.antwort) return auth.antwort;
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const pilotStore = pilotStoreAus(auth, deps);
+    const qa = await qaLeseKontext(auth, deps);
+    let guthabenStatus = null;
+    if (!qa) {
+      try {
+        const kiStore = await kiStoreAus(deps);
+        const guthabenMod = await monitoringModulLaden("guthabenStatus", deps);
+        if (guthabenMod && typeof guthabenMod.guthabenStatusLesen === "function") {
+          guthabenStatus = (await guthabenMod.guthabenStatusLesen({
+            store: kiStore,
+            env: envAus(deps),
+            jetzt: () => jetztMs,
+          })) ?? null;
+        }
+      } catch {
+        guthabenStatus = null;
+      }
+    }
+    const uebersicht = await pilotBudgetUebersicht(pilotStore, {
+      guthabenStatus,
+      jetzt: () => jetztMs,
+    });
+    if (!uebersicht || uebersicht.ok !== true) return pilotFehlerAntwort(uebersicht);
+    if (qa) {
+      const piloten = Array.isArray(uebersicht.piloten)
+        ? uebersicht.piloten.filter((p) => p && p.raum === qa.raum && qa.allowedMandantIds.has(p.mandantId))
+        : [];
+      const warnungenUndSperrgruende = Array.isArray(uebersicht.warnungenUndSperrgruende)
+        ? uebersicht.warnungenUndSperrgruende.filter((w) => w && w.ebene === "betrieb" && w.raum === qa.raum && qa.allowedMandantIds.has(w.mandantId))
+        : [];
+      const aktivePiloten = piloten.filter((p) => !p.abgelaufen && !p.pausiert).length;
+      const abgelaufenePiloten = piloten.filter((p) => p.abgelaufen).length;
+      const gesperrteKontingente = piloten.filter((p) => p.pausiert || p.erschoepft).length;
+      const creditsZugewiesenGesamt = piloten.reduce((s, p) => s + (Number.isSafeInteger(p.zugewiesenCredits) ? p.zugewiesenCredits : 0), 0);
+      const creditsVerbrauchtGesamt = piloten.reduce((s, p) => s + (Number.isSafeInteger(p.verbrauchtCredits) ? p.verbrauchtCredits : 0), 0);
+      const creditsRestGesamt = piloten.reduce((s, p) => s + (Number.isSafeInteger(p.restCredits) ? p.restCredits : 0), 0);
+      const kostenSeitBeginnMikroEuro = piloten.reduce((s, p) => s + (Number.isSafeInteger(p.verbrauchtMikroEuro) ? p.verbrauchtMikroEuro : 0), 0);
+      const reserviertGesamtMikroEuro = piloten.reduce((s, p) => s + (Number.isSafeInteger(p.reserviertMikroEuro) ? p.reserviertMikroEuro : 0), 0);
+      const zugesagteBudgetsGesamtMikroEuro = piloten.filter((p) => !p.abgelaufen).reduce((s, p) => s + (Number.isSafeInteger(p.kostenLimitMikroEuro) ? p.kostenLimitMikroEuro : 0), 0);
+      return jsonAntwort(ausgabeBereinigen({
+        ok: true,
+        standTag: betriebstag(new Date(jetztMs)),
+        standIso: uebersicht.standIso,
+        monat: uebersicht.monat,
+        aktivePiloten,
+        abgelaufenePiloten,
+        gesperrteKontingente,
+        offeneAnfragen: null,
+        creditsZugewiesenGesamt,
+        creditsVerbrauchtGesamt,
+        creditsRestGesamt,
+        kostenMonatMikroEuro: null,
+        kostenSeitBeginnMikroEuro,
+        globalesMonatsLimitMikroEuro: null,
+        globalesMonatsRestMikroEuro: null,
+        gesamtBetriebsLimitMikroEuro: null,
+        reserviertGesamtMikroEuro,
+        reserviertMonatMikroEuro: null,
+        zugesagteBudgetsGesamtMikroEuro,
+        rechnerischeUeberbelegungMikroEuro: null,
+        rechnerischeUeberbelegungFinanzierungMikroEuro: null,
+        prognoseMonatMikroEuro: null,
+        zugewiesenePilotFinanzierungMikroEuro: null,
+        finanzierungRestMikroEuro: null,
+        finanzierungFehlt: uebersicht.finanzierungFehlt,
+        guthabenStand: null,
+        warnungenUndSperrgruende,
+        globalPausiert: uebersicht.globalPausiert,
+        piloten,
+      }), 200);
+    }
+    return jsonAntwort(ausgabeBereinigen({
+      ...uebersicht,
+      ok: true,
+      standTag: betriebstag(new Date(jetztMs)),
+    }), 200);
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 10: GET /api/betreiber/ki-kosten/pilot/export?format=json|csv */
+export async function kiKostenPilotExportHandler(req, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "pilot-export");
+  if (auth.antwort) return auth.antwort;
+  const url = urlAusReq(req);
+  if (!url) return jsonAntwort({ fehler: "Ungültige URL.", code: "KI_KOSTEN_PFAD_UNGUELTIG" }, 400);
+  const formatRoh = url.searchParams.get("format");
+  const format = formatRoh === null || formatRoh === "" ? "json" : formatRoh.trim().toLowerCase();
+  if (format !== "json" && format !== "csv") {
+    return jsonAntwort({ fehler: "Exportformat muss „json“ oder „csv“ sein.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const pilotStore = pilotStoreAus(auth, deps);
+    const qa = await qaLeseKontext(auth, deps);
+    const exportErg = await pilotBudgetExportDaten(pilotStore, {
+      format: "json",
+      jetzt: () => jetztMs,
+    });
+    if (!exportErg || exportErg.ok !== true) return pilotFehlerAntwort(exportErg);
+    const datumMarke = betriebstag(new Date(jetztMs));
+    const rohDaten = exportErg.daten && typeof exportErg.daten === "object" ? exportErg.daten : {};
+    const piloten = Array.isArray(rohDaten.piloten)
+      ? (qa
+        ? rohDaten.piloten.filter((p) => p && p.raum === qa.raum && qa.allowedMandantIds.has(p.mandantId))
+        : rohDaten.piloten)
+      : [];
+    const anfragen = Array.isArray(rohDaten.anfragen)
+      ? (qa
+        ? rohDaten.anfragen.filter((a) => a && a.raum === qa.raum && qa.allowedMandantIds.has(a.mandantId))
+        : rohDaten.anfragen)
+      : [];
+    const bereinigtePiloten = ausgabeBereinigen(piloten);
+    await auditSchreiben(deps, auth.kennung, "ok", `pilot-export: ${format}`, { rolle: auth.sitzung.rolle });
+    if (format === "csv") {
+      const kopf = PILOT_CSV_SPALTEN.map((s) => csvZelleSicher(s)).join(",");
+      const zeilen = bereinigtePiloten.map((d) => pilotDetailZuCsvZeile(d));
+      const csvInhalt = [kopf, ...zeilen].join("\n");
+      const dateiname = sichererExportDateiname(`ki-pilotbudget-${datumMarke}.csv`, `ki-pilotbudget-${datumMarke}.csv`);
+      return new Response(csvInhalt, {
+        status: 200,
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": `attachment; filename="${dateiname}"`,
+          ...SICHERE_KOPFZEILEN,
+        },
+      });
+    }
+    const dateiname = sichererExportDateiname(
+      exportErg.dateiname || `ki-pilotbudget-${datumMarke}.json`,
+      `ki-pilotbudget-${datumMarke}.json`,
+    );
+    const nutzlast = qa
+      ? { standIso: rohDaten.standIso ?? new Date(jetztMs).toISOString(), piloten: bereinigtePiloten, anfragen: ausgabeBereinigen(anfragen) }
+      : ausgabeBereinigen({ ...rohDaten, piloten: bereinigtePiloten, anfragen });
+    return new Response(JSON.stringify({ ok: true, standTag: datumMarke, daten: nutzlast }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="${dateiname}"`,
+        ...SICHERE_KOPFZEILEN,
+      },
+    });
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 11: GET /api/betreiber/ki-kosten/pilot/:mandantId?raum= */
+export async function kiKostenPilotDetailHandler(req, mandantId, deps = {}) {
+  if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+  const auth = await betreiberPruefen(req, deps, "pilot-detail");
+  if (auth.antwort) return auth.antwort;
+  if (typeof mandantId !== "string" || !MANDANT_ID_RE.test(mandantId)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-detail: ungültige Mandantenkennung", { rolle: auth.sitzung.rolle });
+    return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_MANDANT_UNGUELTIG" }, 400);
+  }
+  const url = urlAusReq(req);
+  if (!url) return jsonAntwort({ fehler: "Ungültige URL.", code: "KI_KOSTEN_PFAD_UNGUELTIG" }, 400);
+  const raumRoh = url.searchParams.get("raum");
+  let raum = null;
+  if (raumRoh !== null && raumRoh !== "") {
+    const r = raumRoh.trim();
+    if (!MANDANT_ID_RE.test(r)) {
+      await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-detail: ungültige Raumkennung", { rolle: auth.sitzung.rolle });
+      return jsonAntwort({ fehler: "Ungültige Raumkennung.", code: "KI_PILOT_EINGABE" }, 400);
+    }
+    raum = r;
+  }
+  try {
+    const jetztMs = jetztMsAus(deps);
+    const pilotStore = pilotStoreAus(auth, deps);
+    const qa = await qaLeseKontext(auth, deps);
+    if (qa) {
+      if ((raum !== null && raum !== qa.raum) || !qa.allowedMandantIds.has(mandantId)) {
+        await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-detail: Mandant außerhalb QA-Datenraum", { rolle: auth.sitzung.rolle });
+        return jsonAntwort({ fehler: "Mandant gehört nicht zum gebundenen QA-Datenraum.", code: "QA_RAUM_ZUGRIFF_VERWEIGERT" }, 403);
+      }
+      raum = qa.raum;
+    }
+    if (raum === null) {
+      const uebersicht = await pilotBudgetUebersicht(pilotStore, { jetzt: () => jetztMs });
+      if (!uebersicht || uebersicht.ok !== true) return pilotFehlerAntwort(uebersicht);
+      const treffer = (Array.isArray(uebersicht.piloten) ? uebersicht.piloten : [])
+        .filter((p) => p && p.mandantId === mandantId);
+      if (treffer.length === 0) {
+        return jsonAntwort({ fehler: "Pilotbudget nicht gefunden.", code: "KI_PILOT_NICHT_GEFUNDEN" }, 404);
+      }
+      if (treffer.length > 1) {
+        return jsonAntwort({ fehler: "Mehrdeutige Mandantenkennung. Bitte Parameter raum angeben.", code: "KI_PILOT_RAUM_MEHRDEUTIG" }, 409);
+      }
+      raum = treffer[0].raum;
+    }
+    const detail = await pilotBudgetDetail(pilotStore, { raum, mandantId, jetzt: () => jetztMs });
+    if (!detail) return jsonAntwort({ fehler: "Pilotbudget nicht gefunden.", code: "KI_PILOT_NICHT_GEFUNDEN" }, 404);
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      standTag: betriebstag(new Date(jetztMs)),
+      ...detail,
+    }), 200);
+  } catch (e) {
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 12: POST /api/betreiber/ki-kosten/pilot/konfig */
+export async function kiKostenPilotKonfigHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "pilot-konfig: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "pilot-konfig");
+  if (auth.antwort) return auth.antwort;
+  const qaSperre = await qaSchreibsperrePruefen(auth, deps, "pilot-konfig");
+  if (qaSperre) return qaSperre;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-konfig: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_GUTHABEN_BYTES);
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Pilotbudget Konfiguration");
+  if (faktorFehler) return faktorFehler;
+  if (pilotUnbekannteKeysVorhanden(rumpf, PILOT_KONFIG_ERLAUBTE_KEYS)) {
+    return jsonAntwort({ fehler: "Unzulässiges Feld im Anfragerumpf.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const begr = pilotTextPruefen(rumpf.begruendung, { maxLen: PILOT_TEXT_MAX_GRUND, pflicht: true });
+  if (!begr.ok) {
+    return jsonAntwort({ fehler: "Pflichtbegründung (1–500 Zeichen, ohne Steuerzeichen oder Geheimnisse) erforderlich.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const eingabe = { von: auth.kennung, begruendung: begr.wert, jetzt: () => jetztMs };
+  const geaenderteFelder = [];
+  for (const [feld, max] of [
+    ["standardCredits", PILOT_MAX_CREDITS],
+    ["standardKostenLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
+    ["globalesMonatsLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
+    ["gesamtBetriebsLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
+    ["zugewiesenePilotFinanzierungMikroEuro", PILOT_MAX_MIKRO_EURO],
+  ]) {
+    if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === undefined) continue;
+    const p = pilotIntPruefen(rumpf[feld], { max, pflicht: true });
+    if (!p.ok) return jsonAntwort({ fehler: `Ungültiger Ganzzahlwert für ${feld}.`, code: "KI_PILOT_EINGABE" }, 400);
+    eingabe[feld] = p.wert;
+    geaenderteFelder.push(feld);
+  }
+  if (Object.hasOwn(rumpf, "globalPausiert") && rumpf.globalPausiert !== undefined) {
+    if (typeof rumpf.globalPausiert !== "boolean") {
+      return jsonAntwort({ fehler: "globalPausiert muss boolean sein.", code: "KI_PILOT_EINGABE" }, 400);
+    }
+    eingabe.globalPausiert = rumpf.globalPausiert;
+    geaenderteFelder.push("globalPausiert");
+  }
+  if (geaenderteFelder.length === 0) {
+    return jsonAntwort({ fehler: "Mindestens ein Konfigurationsfeld ist erforderlich.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  try {
+    const pilotStore = pilotStoreAus(auth, deps);
+    const unterSperre = sperreAus(deps);
+    const ergebnis = await unterSperre(PILOT_KONFIG_LOCK, () => pilotBudgetKonfigAktualisieren(pilotStore, eingabe));
+    if (!ergebnis || ergebnis.ok !== true) {
+      await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-konfig: abgelehnt", { rolle: auth.sitzung.rolle });
+      return pilotFehlerAntwort(ergebnis);
+    }
+    await auditSchreiben(deps, auth.kennung, "ok", `pilot-konfig: aktualisiert (${geaenderteFelder.join(",")})`, { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({ ok: true, konfig: ergebnis.konfig }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", "pilot-konfig: fehlgeschlagen", { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 13: POST /api/betreiber/ki-kosten/pilot/aktion */
+export async function kiKostenPilotAktionHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "pilot-aktion: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "pilot-aktion");
+  if (auth.antwort) return auth.antwort;
+  const qaSperre = await qaSchreibsperrePruefen(auth, deps, "pilot-aktion");
+  if (qaSperre) return qaSperre;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-aktion: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_GUTHABEN_BYTES, { erlaubeRaum: true });
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Pilotbudget Aktion");
+  if (faktorFehler) return faktorFehler;
+  if (pilotUnbekannteKeysVorhanden(rumpf, PILOT_AKTION_ERLAUBTE_KEYS)) {
+    return jsonAntwort({ fehler: "Unzulässiges Feld im Anfragerumpf.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const raum = typeof rumpf.raum === "string" ? rumpf.raum.trim() : "";
+  const mandantId = typeof rumpf.mandantId === "string" ? rumpf.mandantId.trim() : "";
+  if (!MANDANT_ID_RE.test(raum) || !MANDANT_ID_RE.test(mandantId)) {
+    return jsonAntwort({ fehler: "Ungültige Raum- oder Mandantenkennung.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const aktion = typeof rumpf.aktion === "string" ? rumpf.aktion.trim() : "";
+  if (!PILOT_BETREIBER_AKTIONEN_SET.has(aktion)) {
+    return jsonAntwort({ fehler: "Ungültige Pilotbudget-Aktion.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const grund = pilotTextPruefen(rumpf.grund, { maxLen: PILOT_TEXT_MAX_GRUND, pflicht: true });
+  if (!grund.ok) {
+    return jsonAntwort({ fehler: "Pflichtgrund (1–500 Zeichen, ohne Steuerzeichen oder Geheimnisse) erforderlich.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const cr = pilotIntPruefen(rumpf.credits, { max: PILOT_MAX_CREDITS });
+  const me = pilotIntPruefen(rumpf.kostenLimitMikroEuro, { max: PILOT_MAX_MIKRO_EURO });
+  if (!cr.ok || !me.ok) {
+    return jsonAntwort({ fehler: "Ungültiger Betrag für credits oder kostenLimitMikroEuro.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  try {
+    const pilotStore = pilotStoreAus(auth, deps);
+    const unterSperre = sperreAus(deps);
+    const ergebnis = await unterSperre(pilotBetriebLock(raum, mandantId), () => pilotBudgetBetreiberAktion(pilotStore, {
+      raum,
+      mandantId,
+      aktion,
+      credits: cr.wert,
+      kostenLimitMikroEuro: me.wert,
+      grund: grund.wert,
+      von: auth.kennung,
+      jetzt: () => jetztMs,
+    }));
+    if (!ergebnis || ergebnis.ok !== true) {
+      await auditSchreiben(deps, auth.kennung, "abgewiesen", `pilot-aktion: ${aktion} abgelehnt`, { rolle: auth.sitzung.rolle });
+      return pilotFehlerAntwort(ergebnis);
+    }
+    await auditSchreiben(deps, auth.kennung, "ok", `pilot-aktion: ${aktion} (${raum}/${mandantId})`, { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      aktion,
+      betrieb: ergebnis.betrieb,
+      ausschoepfung: ergebnis.ausschoepfung,
+    }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", `pilot-aktion: ${aktion} fehlgeschlagen`, { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Handler 14: POST /api/betreiber/ki-kosten/pilot/anfrage-entscheiden */
+export async function kiKostenPilotAnfrageEntscheidenHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "pilot-anfrage-entscheiden: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "pilot-anfrage-entscheiden");
+  if (auth.antwort) return auth.antwort;
+  const qaSperre = await qaSchreibsperrePruefen(auth, deps, "pilot-anfrage-entscheiden");
+  if (qaSperre) return qaSperre;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-anfrage-entscheiden: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_GUTHABEN_BYTES);
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Pilotbudget Nachbewilligung");
+  if (faktorFehler) return faktorFehler;
+  if (pilotUnbekannteKeysVorhanden(rumpf, PILOT_ENTSCHEIDUNG_ERLAUBTE_KEYS)) {
+    return jsonAntwort({ fehler: "Unzulässiges Feld im Anfragerumpf.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const anfrageId = typeof rumpf.anfrageId === "string" ? rumpf.anfrageId.trim() : "";
+  if (!PILOT_ANFRAGE_ID_RE.test(anfrageId)) {
+    return jsonAntwort({ fehler: "Ungültige Anfrage-ID.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const entscheidung = typeof rumpf.entscheidung === "string" ? rumpf.entscheidung.trim() : "";
+  if (!PILOT_ANFRAGE_ENTSCHEIDUNGEN_SET.has(entscheidung)) {
+    return jsonAntwort({ fehler: "Ungültige Entscheidung.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const begr = pilotTextPruefen(rumpf.begruendung, { maxLen: PILOT_TEXT_MAX_GRUND, pflicht: true });
+  const komm = pilotTextPruefen(rumpf.kommentarKunde, { maxLen: PILOT_TEXT_MAX_KOMMENTAR, pflicht: false });
+  const verm = pilotTextPruefen(rumpf.internVermerk, { maxLen: PILOT_TEXT_MAX_KOMMENTAR, pflicht: false });
+  if (!begr.ok || !komm.ok || !verm.ok) {
+    return jsonAntwort({ fehler: "Ungültige Textangabe (Begründung Pflicht, ohne Steuerzeichen oder Geheimnisse).", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const bewCr = pilotIntPruefen(rumpf.bewilligteCredits, { max: PILOT_MAX_CREDITS });
+  const bewMe = pilotIntPruefen(rumpf.bewilligteKostenLimitErhoehungMikroEuro, { max: PILOT_MAX_MIKRO_EURO });
+  if (!bewCr.ok || !bewMe.ok) {
+    return jsonAntwort({ fehler: "Ungültiger Bewilligungsbetrag.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  try {
+    const pilotStore = pilotStoreAus(auth, deps);
+    const unterSperre = sperreAus(deps);
+    const ergebnis = await unterSperre(PILOT_ANFRAGEN_LOCK, () => pilotNachbewilligungEntscheiden(pilotStore, {
+      anfrageId,
+      entscheidung,
+      bewilligteCredits: bewCr.wert,
+      bewilligteKostenLimitErhoehungMikroEuro: bewMe.wert,
+      kommentarKunde: komm.wert,
+      internVermerk: verm.wert,
+      von: auth.kennung,
+      begruendung: begr.wert,
+      jetzt: () => jetztMs,
+    }));
+    if (!ergebnis || ergebnis.ok !== true) {
+      await auditSchreiben(deps, auth.kennung, "abgewiesen", `pilot-anfrage: ${entscheidung} abgelehnt`, { rolle: auth.sitzung.rolle });
+      return pilotFehlerAntwort(ergebnis);
+    }
+    await auditSchreiben(deps, auth.kennung, "ok", `pilot-anfrage: ${entscheidung} (${anfrageId})`, { rolle: auth.sitzung.rolle });
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      anfrage: ergebnis.anfrage,
+      betrieb: ergebnis.betrieb,
+    }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", `pilot-anfrage: ${entscheidung} fehlgeschlagen`, { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Zentraler Verteiler für alle 14 Routen des KI-Kosten-Monitorings inkl. Pilotbudget (BE-24). */
 export async function kiKostenBehandeln(req, deps = {}) {
   const rohPfad = rohPfadAusUrl(req.url);
   if (pfadVerdaechtig(rohPfad)) {
@@ -1420,6 +2093,19 @@ export async function kiKostenBehandeln(req, deps = {}) {
       return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_MANDANT_UNGUELTIG" }, 400);
     }
     return kiKostenKundeDetailHandler(req, rest, deps);
+  }
+  if (pfad === `${KI_KOSTEN_BASIS}/pilot/uebersicht`) return kiKostenPilotUebersichtHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/pilot/export`) return kiKostenPilotExportHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/pilot/konfig`) return kiKostenPilotKonfigHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/pilot/aktion`) return kiKostenPilotAktionHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/pilot/anfrage-entscheiden`) return kiKostenPilotAnfrageEntscheidenHandler(req, deps);
+  if (pfad.startsWith(`${KI_KOSTEN_BASIS}/pilot/`)) {
+    const rest = pfad.slice(`${KI_KOSTEN_BASIS}/pilot/`.length);
+    if (rest.includes("/")) {
+      await auditSchreiben(deps, "unbekannt", "abgewiesen", "pfad: verschachtelter Pilot-Mandantenpfad");
+      return jsonAntwort({ fehler: "Ungültige Mandantenkennung.", code: "KI_KOSTEN_MANDANT_UNGUELTIG" }, 400);
+    }
+    return kiKostenPilotDetailHandler(req, rest, deps);
   }
   if (pfad === `${KI_KOSTEN_BASIS}/simulation`) return kiKostenSimulationHandler(req, deps);
   if (pfad === `${KI_KOSTEN_BASIS}/google-import`) return kiKostenGoogleImportHandler(req, deps);

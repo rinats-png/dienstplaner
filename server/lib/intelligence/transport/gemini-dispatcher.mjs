@@ -278,6 +278,7 @@ function dispatcherAusLaufzeit(laufzeit, env, jetzt) {
  * Fail-closed Funktions-Dispatcher für alle 18 LLM-Funktionscodes im BE-02-Katalog.
  * Ohne offenes Gate (inkl. EU-Datenresidenz) oder bei Gateway-Fehler wird ausschließlich
  * der deterministische Rückfall genutzt — niemals ein unautorisierter Netzaufruf.
+ * Optionale `pilotBudgetSteuerung` wird unverändert an `geminiLaufzeitFuerServer` durchgereicht.
  * @param {any} [deps]
  */
 export function erzeugeGeminiFunktionsDispatcher(deps = null) {
@@ -290,6 +291,8 @@ export function erzeugeGeminiFunktionsDispatcher(deps = null) {
  * Produktiver Dispatcher über `erzeugeProduktivesGeminiGateway` (W14).
  * Gibt strikt `null` zurück, solange BE-02-Gate (inkl. EU-Residenz),
  * Schlüsselbund oder Pflichtabhängigkeiten fehlen.
+ * Optionale `pilotBudgetSteuerung` / `pilotBudgetStore` / `pilotWarnungHaken` werden
+ * an `erzeugeProduktivesGeminiGateway` durchgereicht (Standard: Hauptstore `centric`).
  * @param {any} [optionen]
  */
 export function erzeugeProduktivenGeminiDispatcher(optionen = {}) {

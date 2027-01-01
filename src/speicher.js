@@ -3750,6 +3750,19 @@ export async function personenTrennen(rumpf) {
     { gueltig: (d) => d.ok === true, vorgabe: "Die Trennung ließ sich nicht speichern.",
       offen: "Ob die Trennung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
 }
+/* BE-25 / BE-22: Pilot-Dublettenprüfung (nur Betreiber mit 2FA, Liste ohne personenbezogene Daten). */
+export async function pilotDubletten() {
+  return lohnfreigabeAntwort(await fetch("/api/pilot-dubletten", { headers: kopf(), cache: "no-store" }));
+}
+export async function pilotDubletteOeffnen(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/pilot-dubletten-oeffnen", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf), cache: "no-store" }));
+}
+export async function pilotDubletteEntscheiden(rumpf) {
+  return betreiberSenden("/api/pilot-dubletten-entscheiden", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Die Entscheidung ließ sich nicht speichern.",
+      offen: "Ob die Entscheidung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
+}
 
 /* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg — { mandantId, zu, zustimmung, ab,
    zweifaktor }; der Server prüft alles (Zustimmung, Folgemonat, Code). Fehler mit status und code wie bei der Lohnfreigabe. */
@@ -4756,4 +4769,132 @@ export async function mitbestimmungAktion(rumpf) {
     );
   }
   return d;
+}
+
+/* BE-24: KI-Pilotbudget — Betreiber-API (/api/betreiber/ki-kosten/pilot/*, frische 2FA für POST)
+   und Kunden-Nachbewilligungsanfrage (POST /api/governance). */
+async function kiPilotRuf(pfad, opt = {}) {
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(pfad, {
+      credentials: "same-origin",
+      ...opt,
+      headers: { ...kopf(), ...(opt.headers || {}) },
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    const d401 = await a.json().catch(() => ({}));
+    if (!(d401 && (d401.zweifaktor === "erforderlich" || d401.zweifaktor === "falsch"))) {
+      sitzungEndet(gesendet);
+    }
+    const f = new Error(d401.fehler || "Nicht angemeldet.");
+    /** @type {any} */ (f).status = 401;
+    if (d401.zweifaktor) /** @type {any} */ (f).zweifaktor = d401.zweifaktor;
+    if (d401.code) /** @type {any} */ (f).code = d401.code;
+    throw f;
+  }
+  return a;
+}
+
+async function kiPilotAntwort(a) {
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const f = new Error(
+      satzBei503(a.status, d)
+        || (d && (d.fehler || d.text || d.message))
+        || `Anfrage fehlgeschlagen (HTTP ${a.status}).`,
+    );
+    /** @type {any} */ (f).status = a.status;
+    if (d && d.code) /** @type {any} */ (f).code = d.code;
+    if (d && d.grund) /** @type {any} */ (f).grund = d.grund;
+    if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+    throw f;
+  }
+  if (!d || typeof d !== "object") {
+    throw Object.assign(new Error("Unvollständige Serverantwort für das Pilotbudget."), { status: a.status });
+  }
+  return d;
+}
+
+export async function kiPilotUebersicht() {
+  const a = await kiPilotRuf("/api/betreiber/ki-kosten/pilot/uebersicht", { method: "GET", cache: "no-store" });
+  return kiPilotAntwort(a);
+}
+
+/** @param {string} mandantId @param {string} [raum] */
+export async function kiPilotDetail(mandantId, raum = "") {
+  const q = raum ? `?raum=${encodeURIComponent(raum)}` : "";
+  const a = await kiPilotRuf(`/api/betreiber/ki-kosten/pilot/${encodeURIComponent(mandantId)}${q}`, {
+    method: "GET",
+    cache: "no-store",
+  });
+  return kiPilotAntwort(a);
+}
+
+/** @param {"json"|"csv"} [format] */
+export async function kiPilotExport(format = "json") {
+  const fallbackFormat = format === "csv" ? "csv" : "json";
+  const a = await kiPilotRuf(`/api/betreiber/ki-kosten/pilot/export?format=${fallbackFormat}`, {
+    method: "GET",
+    cache: "no-store",
+  });
+  if (!a.ok) return kiPilotAntwort(a);
+  const cd = a.headers && typeof a.headers.get === "function" ? a.headers.get("content-disposition") || "" : "";
+  const m = /filename="([^"]+)"/.exec(cd);
+  const fallbackName = `ki-pilotbudget.${fallbackFormat}`;
+  const dateinameRoh = m ? m[1] : fallbackName;
+  const bereinigt = dateinameRoh.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/\.{2,}/g, "-").replace(/^[.-]+/, "");
+  const dateiname = bereinigt && bereinigt !== "." ? bereinigt : fallbackName;
+  const contentType = (a.headers && typeof a.headers.get === "function" && a.headers.get("content-type"))
+    || (fallbackFormat === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
+  const blob = await a.blob();
+  return { blob, dateiname, contentType };
+}
+
+/** @param {Record<string, any>} rumpf */
+export async function kiPilotKonfigSpeichern(rumpf) {
+  const a = await kiPilotRuf("/api/betreiber/ki-kosten/pilot/konfig", {
+    method: "POST",
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
+  });
+  return kiPilotAntwort(a);
+}
+
+/** @param {Record<string, any>} rumpf */
+export async function kiPilotAktion(rumpf) {
+  const a = await kiPilotRuf("/api/betreiber/ki-kosten/pilot/aktion", {
+    method: "POST",
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
+  });
+  return kiPilotAntwort(a);
+}
+
+/** @param {Record<string, any>} rumpf */
+export async function kiPilotAnfrageEntscheiden(rumpf) {
+  const a = await kiPilotRuf("/api/betreiber/ki-kosten/pilot/anfrage-entscheiden", {
+    method: "POST",
+    body: JSON.stringify(rumpfMitZweifaktor(rumpf)),
+  });
+  return kiPilotAntwort(a);
+}
+
+/** @param {{ begruendung: string, gewuenschteCredits?: number|null }} rumpf */
+export async function kiPilotNachbewilligungAnfragen(rumpf) {
+  const quelle = rumpf && typeof rumpf === "object" ? rumpf : {};
+  const payload = {
+    aktion: "pilot-nachbewilligung",
+    begruendung: typeof quelle.begruendung === "string" ? quelle.begruendung.trim() : "",
+    ...(quelle.gewuenschteCredits !== undefined && quelle.gewuenschteCredits !== null
+      ? { gewuenschteCredits: quelle.gewuenschteCredits }
+      : {}),
+  };
+  const a = await kiPilotRuf("/api/governance/pilot-nachbewilligung", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return kiPilotAntwort(a);
 }

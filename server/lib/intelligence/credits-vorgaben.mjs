@@ -47,6 +47,22 @@ export const NACHBUCHUNGEN_2027 = tief([
 ]);
 /** PREISARCHITEKTUR 2027 (§ 16): Warnstufen in Prozent. */
 export const WARNSTUFEN_2027 = tief([75, 90, 100]);
+/** BE-24: Verbindliche Standardvorgaben für das kostenfreie KI-Pilotbudget (keine Auto-Verlängerung/-Nachbuchung). */
+export const PILOT_BUDGET_STANDARD_BE24 = tief({
+  credits: 2500,
+  kostenLimitEuro: 20,
+  kostenLimitMikroEuro: 20 * MIKRO_JE_EURO,
+  laufzeitTage: 60,
+  globalesMonatsLimitEuro: 100,
+  globalesMonatsLimitMikroEuro: 100 * MIKRO_JE_EURO,
+  gesamtBetriebsLimitEuro: 400,
+  gesamtBetriebsLimitMikroEuro: 400 * MIKRO_JE_EURO,
+  warnstufen: [75, 90, 100],
+  autoErneuerung: false,
+  autoNachbuchung: false,
+  zahlungsdatenPflicht: false,
+  autoFortsetzung: false,
+});
 /** PREISARCHITEKTUR 2027 (§ 16): Kalkulationswerte für den Verbrauch je Aktion (regelbasierte = 0). */
 export const VERBRAUCH_KALKULATION_2027 = tief({
   regelbasierte_berechnung: 0,
@@ -69,6 +85,103 @@ export const IE_ZU_CREDITS = 1;
 /** @returns {number|null} Credits einer Modellstufe (1–3), sonst null. */
 export function creditsFuerStufe(stufe) {
   return Object.prototype.hasOwnProperty.call(ART_JE_STUFE, stufe) && Number.isInteger(stufe) ? CREDITS_JE_ART[ART_JE_STUFE[stufe]] : null;
+}
+
+/**
+ * Reine BE-24-Ausschöpfungsrechnung (Credits + internes Mikroeuro-Kostenlimit, ganzzahlig mit BigInt).
+ * Fail-closed: ungültige oder negative Eingaben liefern `warnstufe: 100, erschoepft: true`.
+ * Ein Limit unterhalb des bisherigen Verbrauchs liefert `rest = 0` und `erschoepft: true`,
+ * niemals negativen Verbrauch oder negativen Rest.
+ *
+ * @param {{
+ *   verbrauchtCredits: number,
+ *   zugewiesenCredits: number,
+ *   verbrauchtMikroEuro: number,
+ *   kostenLimitMikroEuro: number,
+ *   reserviertCredits?: number,
+ *   reserviertMikroEuro?: number,
+ *   warnstufen?: readonly number[]
+ * }} eingabe
+ */
+export function pilotAusschoepfungBerechnen(eingabe) {
+  const failClosed = {
+    creditProzent: 100,
+    kostenProzent: 100,
+    maxProzent: 100,
+    warnstufe: 100,
+    erschoepft: true,
+    erschoepfungsGrund: "beide",
+    restCredits: 0,
+    restMikroEuro: 0,
+  };
+  if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) return failClosed;
+
+  const {
+    verbrauchtCredits,
+    zugewiesenCredits,
+    verbrauchtMikroEuro,
+    kostenLimitMikroEuro,
+    reserviertCredits = 0,
+    reserviertMikroEuro = 0,
+    warnstufen = PILOT_BUDGET_STANDARD_BE24.warnstufen,
+  } = eingabe;
+
+  const validInt = (v) => Number.isSafeInteger(v) && v >= 0;
+  if (
+    !validInt(verbrauchtCredits)
+    || !validInt(zugewiesenCredits)
+    || !validInt(verbrauchtMikroEuro)
+    || !validInt(kostenLimitMikroEuro)
+    || !validInt(reserviertCredits)
+    || !validInt(reserviertMikroEuro)
+  ) {
+    return failClosed;
+  }
+
+  const belegtCr = BigInt(verbrauchtCredits) + BigInt(reserviertCredits);
+  const zugewiesenCr = BigInt(zugewiesenCredits);
+  const belegtMe = BigInt(verbrauchtMikroEuro) + BigInt(reserviertMikroEuro);
+  const limitMe = BigInt(kostenLimitMikroEuro);
+
+  const restCredits = belegtCr >= zugewiesenCr ? 0 : Number(zugewiesenCr - belegtCr);
+  const restMikroEuro = belegtMe >= limitMe ? 0 : Number(limitMe - belegtMe);
+
+  const creditErschoepft = zugewiesenCr === 0n || belegtCr >= zugewiesenCr;
+  const kostenErschoepft = limitMe === 0n || belegtMe >= limitMe;
+  const erschoepft = creditErschoepft || kostenErschoepft;
+  const erschoepfungsGrund = creditErschoepft && kostenErschoepft
+    ? "beide"
+    : (creditErschoepft ? "credits" : (kostenErschoepft ? "kosten" : null));
+
+  const prozent = (belegt, limit) => (limit === 0n ? 100 : Number((belegt * 10_000n) / limit) / 100);
+  const creditProzent = prozent(belegtCr, zugewiesenCr);
+  const kostenProzent = prozent(belegtMe, limitMe);
+  const maxProzent = Math.max(creditProzent, kostenProzent);
+
+  const stufenRoh = Array.isArray(warnstufen) && warnstufen.length
+    ? warnstufen.filter((s) => Number.isInteger(s) && s > 0 && s <= 100).sort((a, b) => a - b)
+    : [...PILOT_BUDGET_STANDARD_BE24.warnstufen];
+  const stufen = stufenRoh.length ? stufenRoh : [...PILOT_BUDGET_STANDARD_BE24.warnstufen];
+
+  let stufe = 0;
+  for (const s of stufen) {
+    const sBig = BigInt(s);
+    const crHit = zugewiesenCr === 0n || belegtCr * 100n >= zugewiesenCr * sBig;
+    const meHit = limitMe === 0n || belegtMe * 100n >= limitMe * sBig;
+    if (crHit || meHit) stufe = s;
+  }
+  if (erschoepft && stufe < 100) stufe = 100;
+
+  return {
+    creditProzent,
+    kostenProzent,
+    maxProzent,
+    warnstufe: stufe,
+    erschoepft,
+    erschoepfungsGrund,
+    restCredits,
+    restMikroEuro,
+  };
 }
 
 /** @returns {string|null} Tarifkennung, wenn bekannt. */

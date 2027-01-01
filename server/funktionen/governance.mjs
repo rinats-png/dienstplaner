@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, herkunftErlaubt, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiSteuerungLesen } from "../lib/ki-steuerung.mjs";
@@ -13,6 +15,8 @@ import { kiBuchungAuswerten, intelligenceImMonat } from "../lib/intelligence-buc
 import { aktivePreisversionId, preisversion, preisversionBekannt, preisversionFuer } from "../lib/preise.mjs";
 import { CREDITS_JE_ART, IE_ZU_CREDITS, VERBRAUCH_KALKULATION_2027, WARNSTUFEN_2027 } from "../lib/intelligence/credits-vorgaben.mjs";
 import { governanceBlaetter } from "../lib/intelligence/governance.mjs";
+import { pilotBudgetKundenSicht, pilotNachbewilligungAnfragen } from "../lib/intelligence/monitoring/pilot-budget.mjs";
+import { kanaeleSender, kundenAdressenAusStore } from "../lib/alarm-kanaele.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { RANGFOLGE } from "../lib/engine/planer.mjs";
 
@@ -44,6 +48,207 @@ const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_VERLAUF_TAGE = 30;
 const MAX_EV_LESEN = 500;
+const PILOT_NACHBEWILLIGUNG_PFAD = "/api/governance/pilot-nachbewilligung";
+const PILOT_NACHBEWILLIGUNG_MAX_BYTES = 4 * 1024;
+const PILOT_NACHBEWILLIGUNG_MAX_CREDITS = 10_000_000;
+const PILOT_NACHBEWILLIGUNG_ERLAUBTE_KEYS = new Set(["aktion", "begruendung", "gewuenschteCredits"]);
+const PILOT_NACHBEWILLIGUNG_DEDUP_MS = 60 * 60 * 1000;
+const VERBOTENE_JSON_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+
+function kundenPilotAnfrageAllowlist(a) {
+  if (!a || typeof a !== "object" || Array.isArray(a)) return null;
+  if (typeof a.anfrageId !== "string" || !a.anfrageId.trim()) return null;
+  return {
+    anfrageId: a.anfrageId.trim(),
+    status: typeof a.status === "string" ? a.status : "offen",
+    angefragtAm: typeof a.angefragtAm === "string" ? a.angefragtAm : null,
+    begruendung: typeof a.begruendung === "string" ? a.begruendung : "",
+    gewuenschteCredits: Number.isSafeInteger(a.gewuenschteCredits) && a.gewuenschteCredits > 0 ? a.gewuenschteCredits : null,
+    entschiedenAm: typeof a.entschiedenAm === "string" ? a.entschiedenAm : null,
+    bewilligteCredits: Number.isSafeInteger(a.bewilligteCredits) && a.bewilligteCredits >= 0 ? a.bewilligteCredits : null,
+    kommentarKunde: typeof a.kommentarKunde === "string" ? a.kommentarKunde : null,
+  };
+}
+
+/** Strenge Positivliste für das kundensichtbare `pilotBudget`-Objekt (niemals EUR, Limits, Margen oder fremde Betriebe). */
+function kundenPilotBudgetAllowlist(roh) {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh) || roh.istPilot !== true) {
+    return { istPilot: false };
+  }
+  const logik = roh.creditLogik && typeof roh.creditLogik === "object" && !Array.isArray(roh.creditLogik)
+    ? roh.creditLogik
+    : {};
+  const nichtNegInt = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
+  return {
+    istPilot: true,
+    zugewiesenCredits: nichtNegInt(roh.zugewiesenCredits),
+    verbrauchtCredits: nichtNegInt(roh.verbrauchtCredits),
+    restCredits: nichtNegInt(roh.restCredits),
+    prozent: typeof roh.prozent === "number" && Number.isFinite(roh.prozent)
+      ? Math.max(0, Math.min(100, roh.prozent))
+      : 0,
+    warnstufe: nichtNegInt(roh.warnstufe),
+    erschoepft: roh.erschoepft === true,
+    erschoepfungsGrundKunde: typeof roh.erschoepfungsGrundKunde === "string" ? roh.erschoepfungsGrundKunde : null,
+    pilotBeginn: typeof roh.pilotBeginn === "string" ? roh.pilotBeginn : "",
+    pilotEnde: typeof roh.pilotEnde === "string" ? roh.pilotEnde : "",
+    verbleibendeTage: nichtNegInt(roh.verbleibendeTage),
+    abgelaufen: roh.abgelaufen === true,
+    pausiert: roh.pausiert === true,
+    creditLogik: {
+      lokal: nichtNegInt(logik.lokal),
+      einfach: nichtNegInt(logik.einfach),
+      erweitert: nichtNegInt(logik.erweitert),
+      tiefenanalyse: nichtNegInt(logik.tiefenanalyse),
+    },
+    nachbewilligungen: Array.isArray(roh.nachbewilligungen)
+      ? roh.nachbewilligungen.map(kundenPilotAnfrageAllowlist).filter(Boolean)
+      : [],
+  };
+}
+
+async function pilotNachbewilligungAlarmSenden(hauptStore, raum, mandantId, zeitIso) {
+  try {
+    const jetztMs = Date.now();
+    const dedupKey = `ki:pilot:alarm-dedup:nachbewilligung:${raum}:${mandantId}`;
+    const darfSenden = await unterRaumsperre(`@ki-pilot-budget:alarm:${raum}:${mandantId}`, async () => {
+      const alt = await hauptStore.get(dedupKey, { type: "json" }).catch(() => null);
+      const zuletztMs = alt && typeof alt.am === "string" ? Date.parse(alt.am) : NaN;
+      if (Number.isFinite(zuletztMs) && jetztMs - zuletztMs < PILOT_NACHBEWILLIGUNG_DEDUP_MS) return false;
+      await hauptStore.setJSON(dedupKey, { am: new Date(jetztMs).toISOString(), art: "nachbewilligung" });
+      return true;
+    });
+    if (!darfSenden) return;
+    const senden = kanaeleSender({
+      store: hauptStore,
+      kundenAdressenLaden: () => kundenAdressenAusStore(hauptStore),
+    });
+    const standIso = typeof zeitIso === "string" && !Number.isNaN(Date.parse(zeitIso))
+      ? zeitIso
+      : new Date(jetztMs).toISOString();
+    await senden({
+      dienst: "CENTRIC",
+      art: "ki-pilot-budget-nachbewilligung",
+      stufe: "warnung",
+      betroffen: ["ki-pilotbudget:nachbewilligung-offen"],
+      zeit: standIso,
+      kiPayload: {
+        schweregrad: "warnung",
+        titel: "Neue Nachbewilligungsanfrage im KI-Pilotprogramm",
+        kurztext: "Ein Pilotbetrieb hat eine kostenfreie Nachbewilligung angefragt. Einzelheiten stehen in der Betreiberkonsole bereit.",
+        empfehlung: "Bitte die offene Anfrage in der Betreiberkonsole unter KI-Kosten / Pilotbudgets prüfen und entscheiden.",
+        standIso,
+      },
+    });
+  } catch {
+    /* Benachrichtigungsfehler blockieren niemals die Kundenanfrage. */
+  }
+}
+
+async function pilotNachbewilligungBehandeln(req) {
+  if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  const hauptStore = store();
+  const s = (await arbeitssitzungLesen(req, { store: hauptStore })).sitzung;
+  if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+  const tor = await sitzungsRaumTor(hauptStore, s);
+  if (tor) return tor;
+  if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
+    || s.intelligence === true || s.platzhalter === true || s.support === true) return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+  const gelesen = await bestandLesenStreng(hauptStore, s.bestand);
+  const bestand = gelesen && gelesen.bestand;
+  const rolle = wirksameRolle(s, bestand);
+  if (rollenSitzungOhneFaktor(s, rolle)) {
+    await sitzungBeenden(merkmalAus(req));
+    return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+  }
+  const mandant = eigenerMandant(bestand, s);
+  if (!mandant || rolle !== "leitung" || !darf(rolle, "org.edit")) {
+    return antwort({ fehler: "Nur die Leitung darf eine Nachbewilligung anfragen." }, 403);
+  }
+
+  const bz = await bremse("governance", kennungPerson(s));
+  if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+  const ct = String(req.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+  if (ct !== "application/json") return antwort({ fehler: "Content-Type application/json erforderlich." }, 415);
+  const laengeRoh = req.headers.get("content-length");
+  if (laengeRoh !== null && laengeRoh !== "") {
+    const lt = laengeRoh.trim();
+    if (!/^\d+$/.test(lt)) return antwort({ fehler: "Ungültiger Content-Length-Header." }, 400);
+    const l = Number(lt);
+    if (!Number.isSafeInteger(l) || l > PILOT_NACHBEWILLIGUNG_MAX_BYTES) return antwort({ fehler: "Anfrage ist zu groß." }, 413);
+  }
+  let roh;
+  try {
+    roh = await req.text();
+  } catch {
+    return antwort({ fehler: "Anfragerumpf konnte nicht gelesen werden." }, 400);
+  }
+  if (Buffer.byteLength(roh, "utf8") > PILOT_NACHBEWILLIGUNG_MAX_BYTES) return antwort({ fehler: "Anfrage ist zu groß." }, 413);
+  let rumpf;
+  try {
+    rumpf = JSON.parse(roh);
+  } catch {
+    return antwort({ fehler: "Ungültiger JSON-Rumpf." }, 400);
+  }
+  if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return antwort({ fehler: "JSON-Objekt erwartet." }, 400);
+  if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+  for (const k of Object.keys(rumpf)) {
+    if (VERBOTENE_JSON_SCHLUESSEL.has(k) || !PILOT_NACHBEWILLIGUNG_ERLAUBTE_KEYS.has(k)) {
+      return antwort({ fehler: "Unzulässiges Feld im Anfragerumpf." }, 400);
+    }
+  }
+  if (rumpf.aktion !== undefined && rumpf.aktion !== "nachbewilligung_anfragen" && rumpf.aktion !== "pilot-nachbewilligung") {
+    return antwort({ fehler: "Unbekannte Aktion." }, 400);
+  }
+  if (typeof rumpf.begruendung !== "string") {
+    return antwort({ fehler: "Begründung ist erforderlich." }, 400);
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(rumpf.begruendung) || rumpf.begruendung.includes("@")) {
+    return antwort({ fehler: "Begründung darf keine Steuerzeichen oder E-Mail-Adressen enthalten." }, 400);
+  }
+  const begruendung = rumpf.begruendung.trim();
+  if (begruendung.length < 1 || begruendung.length > 1000) {
+    return antwort({ fehler: "Begründung muss zwischen 1 und 1000 Zeichen lang sein." }, 400);
+  }
+  let gewuenschteCredits = null;
+  if (rumpf.gewuenschteCredits !== undefined && rumpf.gewuenschteCredits !== null) {
+    if (!Number.isSafeInteger(rumpf.gewuenschteCredits) || rumpf.gewuenschteCredits < 1 || rumpf.gewuenschteCredits > PILOT_NACHBEWILLIGUNG_MAX_CREDITS) {
+      return antwort({ fehler: "gewuenschteCredits muss eine positive ganze Zahl sein." }, 400);
+    }
+    gewuenschteCredits = rumpf.gewuenschteCredits;
+  }
+
+  const mandantId = (typeof mandant.id === "string" && mandant.id) ? mandant.id : s.mandantId;
+  const ergebnis = await pilotNachbewilligungAnfragen(hauptStore, {
+    raum: s.bestand,
+    mandantId,
+    von: kennungPerson(s),
+    begruendung,
+    gewuenschteCredits,
+  });
+  if (!ergebnis || ergebnis.ok !== true) {
+    const grund = ergebnis && ergebnis.grund;
+    if (grund === "kein_pilot") return antwort({ fehler: "Für diesen Betrieb ist kein aktives KI-Pilotkontingent hinterlegt." }, 404);
+    if (grund === "store_nicht_verfuegbar" || grund === "lesefehler") {
+      return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    }
+    return antwort({ fehler: "Nachbewilligungsanfrage konnte nicht angelegt werden." }, 400);
+  }
+
+  await pilotNachbewilligungAlarmSenden(hauptStore, s.bestand, mandantId, ergebnis.anfrage && ergebnis.anfrage.angefragtAm);
+  await protokoll("ki-kosten", kennungPerson(s), "ok", "pilot-nachbewilligung: angefragt", { rolle }).catch(() => {});
+  const pilotBudget = kundenPilotBudgetAllowlist(
+    await pilotBudgetKundenSicht(hauptStore, { raum: s.bestand, mandantId }).catch(() => ({ istPilot: false })),
+  );
+  return antwort({
+    ok: true,
+    anfrage: kundenPilotAnfrageAllowlist(ergebnis.anfrage),
+    pilotBudget,
+  }, 201);
+}
 
 /** Hash-Formel identisch zu limits.mjs (h("b", betrieb)), ohne direkten Import. */
 const betriebHash = (betrieb) => createHash("sha256").update(["b", betrieb].join("\u0001")).digest("hex").slice(0, 16);
@@ -378,20 +583,33 @@ export default (req) => governanceBehandeln(req);
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GOVERNANCE_AN) */
 export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
-  if (new URL(req.url).pathname !== "/api/governance") return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  const pfad = new URL(req.url).pathname;
+  if (pfad === PILOT_NACHBEWILLIGUNG_PFAD) {
+    if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
+    if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+    try {
+      return await pilotNachbewilligungBehandeln(req);
+    } catch (e) {
+      if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+      await protokoll("fehler", kennungPerson(null), "governance", "Fehler bei Pilot-Nachbewilligung").catch(() => {});
+      return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+    }
+  }
+  if (pfad !== "/api/governance") return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (req.method !== "GET") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
   if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
 
   try {
-    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    const hauptStore = store();
+    const s = (await arbeitssitzungLesen(req, { store: hauptStore })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* BE-E7b: Löschbuch-Freigabe des Raums, bevor der Raum gelesen wird (Schalter aus: kein Lesen, null). */
-    const tor = await sitzungsRaumTor(store(), s);
+    const tor = await sitzungsRaumTor(hauptStore, s);
     if (tor) return tor;
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
       || s.intelligence === true || s.platzhalter === true || s.support === true) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesenStreng(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(hauptStore, s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolle = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolle)) {
@@ -416,7 +634,11 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
       ? await kiCreditsAusStore(kiLaufStore(), eigenerBetriebKey, heuteTag, aktuellerMonat)
       : null;
     const credits = kundenCreditStandAusBuchung(buchung, mandant, aktuellerMonat, storeStand);
-    return antwort({ ...blaetter, kiAnbieterBereit, ...(credits ? { credits } : {}) });
+    const mandantId = (typeof mandant.id === "string" && mandant.id) ? mandant.id : s.mandantId;
+    const pilotBudget = kundenPilotBudgetAllowlist(
+      await pilotBudgetKundenSicht(hauptStore, { raum: s.bestand, mandantId }).catch(() => ({ istPilot: false })),
+    );
+    return antwort({ ...blaetter, kiAnbieterBereit, ...(credits ? { credits } : {}), pilotBudget });
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
     await protokoll("fehler", kennungPerson(null), "governance", "Fehler im Erklär- und Änderungsblatt").catch(() => {});
@@ -425,7 +647,7 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
 }
 
 export const config = {
-  path: ["/api/governance"],
+  path: ["/api/governance", "/api/governance/pilot-nachbewilligung"],
   aktiv: () => GOVERNANCE_AN === true,
   lesegrenze: true,
 };

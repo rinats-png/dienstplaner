@@ -32,9 +32,9 @@ const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert di
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
 import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../lib/raumkennung.mjs";
-import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort, sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort, sitzungsRaumTor, LOESCHBUCH_ANKER, LOESCHBUCH_NACHTRAG, erfassungAn, loeschbuchGeprueft, loeschbuchLage, kennungen as lbKennungenS9 } from "../lib/loeschbuch.mjs";
 import { angewandtSeit, leseFolgeVon } from "../lib/anwendungsfolge.mjs";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, protokoll as protokollDirekt, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Moeglich, betreiberStufe2Durchlassen, betreiberHerkunftMerken,
@@ -89,6 +89,8 @@ import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen
 import { exportUebergabePruefen, loeschfreigabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
+import { slaLesen, kontaktPaar } from "../lib/sla-ablage.mjs";
+import { s9AnkerPfad, s9GenehmigungSpeichern, s9SperreSetzen, s9NachweisAusLoeschbuchErfassen, s9LesenVerankert } from "../lib/s9-ablage.mjs";
 import { laufzeitAm, kuendigungZum, monatsendeVereinbart, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen, mitnahmeTermine } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
@@ -134,7 +136,7 @@ import { ZUGANG_NICHT_BEENDET } from "../lib/rueckkehr.mjs";
 import { monateMitAbschlussGeschichte } from "../lib/stundenkonto-beginn.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, loeschlaufTeilplan, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
-import { stichtage, aufbewahrungFehler, SPERR_CODES } from "../lib/aufbewahrung.mjs";
+import { stichtage, aufbewahrungFehler, SPERR_CODES, datenschutzModus } from "../lib/aufbewahrung.mjs";
 import {
   bestandRechnungenInTrackBSynchronisieren,
   kanonischenAbrechnungZustandLaden,
@@ -331,6 +333,17 @@ import { vierAugenAendern, vierAugenAnsicht, personName, standardWiederherstelle
 import { selbeIdentitaet, gleicheIdentitaet, eigenIdentitaeten, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
+import { hatSteuerzeichen } from "../lib/adressen.mjs";
+import { PILOT_FREITAGE } from "../lib/testbetrieb.mjs";
+import { pilotStartVerknuepfen } from "../lib/pilot-start.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
+import {
+  FALL_PRAEFIX as DUBLETTEN_FALL_PRAEFIX,
+  faelleAuflisten,
+  fallLesen,
+  fallIdGueltig,
+  fallEntscheidungSpeichern,
+} from "../lib/dublettenpruefung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
 import { klaerraumPruefen, klaerListe, klaerBetriebOeffnen } from "../lib/klaerraeume.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
@@ -1582,7 +1595,7 @@ async function behandeln(req, context, ctx) {
          und Standvermerke ab — Waisen ohne Kern. Der Löschlauf für
          abgelaufene Testbetriebe (aufraeumen.mjs) geht noch ohne sie. */
       /* Vergleich mit der Vorschau und Löschung unter derselben Sperre — dazwischen schreibt niemand in den Raum. */
-      const { v, ergebnis, richtlinie, pilotBestaetigtAm } = await unterRaumsperre(raum, async () => {
+      const { v, ergebnis, richtlinie, pilotBestaetigtAm, geloeschteMandanten } = await unterRaumsperre(raum, async () => {
         const v = await loeschVorschau(store, raum);
         const passt = v.stand === vorschau && v.bestaetigung === bestaetigung;
         if (!passt) return { v, ergebnis: null, richtlinie: null, pilotBestaetigtAm: null };
@@ -1671,7 +1684,7 @@ async function behandeln(req, context, ctx) {
             }
           }
         }
-        return { v, richtlinie: null, pilotBestaetigtAm: richtlinieGeprueftAm, ergebnis: await raumLoeschen(store, sitzungen(), raum, {
+        return { v, richtlinie: null, pilotBestaetigtAm: richtlinieGeprueftAm, geloeschteMandanten: [...mandantMap.keys()].sort(), ergebnis: await raumLoeschen(store, sitzungen(), raum, {
           kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
         }) };
       }).catch(async (e) => { await protokoll("loeschen", kR, "fehler", `${raum}: abgebrochen`); throw e; });
@@ -1699,6 +1712,29 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Der Datenraum wurde nicht vollständig gelöscht.",
           text: "Bitte noch einmal versuchen. Was liegen blieb, steht in der Antwort.",
           raum, geloescht: ergebnis.geloescht, offen: ergebnis.fehler }, 500);
+      }
+      if (vertragsdatenAn() && Array.isArray(geloeschteMandanten) && geloeschteMandanten.length > 0) {
+        try {
+          await unterRaumsperre("betreiber:vertrag", () => unterRaumsperre("betreiber:s9", async () => {
+            const durchS9 = `betreiber-${betreiberZweifaktorId(String(sB.konto || "")).slice(0, 12)}`;
+            for (const mid of geloeschteMandanten) {
+              try {
+                const vrS9 = await vertragLesen(store, raum, mid, { mitAnker: true });
+                if (!vrS9 || vrS9.ok !== true || !vrS9.vertrag || vrS9.verankert !== true) continue;
+                const vidS9 = kuendigungsVorgangId(vrS9.vertrag);
+                const ankS9 = Array.isArray(vrS9.vertrag.historie) ? vrS9.vertrag.historie.at(-1)?.hash : null;
+                if (!vidS9 || !ankS9) continue;
+                const s9Stand = await s9LesenVerankert(store, raum, mid, { mitAnker: true });
+                if (!s9Stand || s9Stand.ok !== true || !s9Stand.ledger) continue;
+                const vorg = s9Stand.ledger.eintraege.filter((e) => e.vorgangId === vidS9 && e.anker === ankS9);
+                if (vorg.length === 0 || vorg[vorg.length - 1].art !== "genehmigung") continue;
+                await s9NachweisAusLoeschbuchErfassen(store, {
+                  raum, mandantId: mid, vorgangId: vidS9, anker: ankS9, durch: durchS9, ankerOpt: { mitAnker: true },
+                });
+              } catch { /* nicht-fatal; manuell über POST /api/s9-nachweis-erfassen nachholbar */ }
+            }
+          }));
+        } catch { /* nicht-fatal; manuell über POST /api/s9-nachweis-erfassen nachholbar */ }
       }
       await protokoll("loeschen", kR, "erfolg",
         `${raum}: ${v.art}, ${ergebnis.geloescht} Einträge${pilotBestaetigtAm ? ` [bestätigtAm=${pilotBestaetigtAm}]` : ""}`);
@@ -7754,6 +7790,315 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------ S-9-Persistenz: Löschfreigabe, Sperre und Löschbuch-Nachweis (lib/s9-ablage.mjs) ------
+       Nur mit CENTRIC_VERTRAGSDATEN (sonst 404). Nur regulärer Betreiber mit zweitem Faktor, frisch angemeldet,
+       ohne Demo/Sicherung/Intelligence/Platzhalter/Support. Vollständige Trockenprüfung VOR betreiberFaktorFrisch
+       (eine Absage verbraucht keinen Code). Geordnete Sperren `betreiber:vertrag` -> `betreiber:s9`.
+       Protokoll ohne Raum, Betrieb, Vermerk oder Personenangaben. */
+    if ((pfad === "s9-genehmigung" && req.method === "POST") || (pfad === "s9-nachweis-erfassen" && req.method === "POST")) {
+      if (!vertragsdatenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kS9 = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kS9, "abgewiesen", `S-9 · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "S-9-Entscheidungen bearbeitet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bS9 = await bremse("schreiben", kS9);
+      if (!bS9.frei) return zuVielAntwort(bS9.wartet);
+      const qaRaumS9 = qaBetreiberRaum(s);
+      const ankerOptS9 = { mitAnker: true };
+      const HEX64_S9 = /^[0-9a-f]{64}$/;
+      const ID32_S9 = /^[0-9a-f]{32}$/;
+      const VORGANG_S9 = /^k-[1-9]\d*-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}$/;
+      const TAG_S9 = /^\d{4}-\d{2}-\d{2}$/;
+      const kennungS9 = (x) => { try { vertragSchluessel(x, "m"); return typeof x === "string"; } catch { return false; } };
+      const tagOkS9 = (t) => typeof t === "string" && TAG_S9.test(t)
+        && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+        && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+      // eslint-disable-next-line no-control-regex -- Steuer-, C1-, Bidi- und BOM-Zeichen müssen gezielt abgewiesen werden
+      const STEUER_S9 = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
+      const vermerkOkS9 = (v) => typeof v === "string" && v.trim().length >= 5 && v.trim().length <= 200
+        && !v.includes("@") && ![...v].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+        && !STEUER_S9.test(v);
+      const hexGleichS9 = (a, b) => typeof a === "string" && typeof b === "string"
+        && HEX64_S9.test(a) && HEX64_S9.test(b)
+        && timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+      const istPlainObjS9 = (x) => {
+        if (!x || typeof x !== "object" || Array.isArray(x)) return false;
+        const proto = Object.getPrototypeOf(x);
+        return proto === Object.prototype || proto === null;
+      };
+      const durchS9 = `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}`;
+      const heuteS9 = betriebstag();
+
+      const loeschbuchPruefenS9 = async () => {
+        const buchAnker = await store.get(LOESCHBUCH_ANKER, { type: "json" });
+        if (!istPlainObjS9(buchAnker) || !ID32_S9.test(buchAnker.id)) {
+          return { ok: false, status: 503, code: "LOESCHBUCH_NICHT_PRUEFBAR", grund: "Löschbuch-Anker fehlt oder ist ungültig." };
+        }
+        const nachtrag = await store.get(LOESCHBUCH_NACHTRAG, { type: "json" });
+        if (nachtrag !== null && nachtrag !== undefined) {
+          return { ok: false, status: 503, code: "LOESCHBUCH_NICHT_PRUEFBAR", grund: "Offener Löschbuch-Nachtrag vorhanden." };
+        }
+        const lageVor = loeschbuchLage();
+        if (Array.isArray(lageVor.ursachen) && (lageVor.ursachen.includes("buch") || lageVor.ursachen.includes("nachtrag"))) {
+          return { ok: false, status: 503, code: "LOESCHBUCH_NICHT_PRUEFBAR", grund: "Löschbuch ist nicht prüfbar oder hat einen offenen Nachtrag." };
+        }
+        let buch;
+        try { buch = await loeschbuchGeprueft(store, { lesend: true }); }
+        catch { return { ok: false, status: 503, code: "LOESCHBUCH_NICHT_PRUEFBAR", grund: "Löschbuch ist nicht prüfbar." }; }
+        const lageNach = loeschbuchLage();
+        if (Array.isArray(lageNach.ursachen) && (lageNach.ursachen.includes("buch") || lageNach.ursachen.includes("nachtrag"))) {
+          return { ok: false, status: 503, code: "LOESCHBUCH_NICHT_PRUEFBAR", grund: "Löschbuch ist nicht prüfbar oder hat einen offenen Nachtrag." };
+        }
+        if (!buch || !Array.isArray(buch.ids) || !buch.ids.includes(buchAnker.id) || !Array.isArray(buch.eintraege)) {
+          return { ok: false, status: 503, code: "LOESCHBUCH_NICHT_PRUEFBAR", grund: "Löschbuch passt nicht zum Anker." };
+        }
+        return { ok: true, buch };
+      };
+
+      const rumpfS9 = istPlainObjS9(rumpf) ? rumpf : {};
+      if (pfad === "s9-genehmigung") {
+        const { aktion: aktionS9, raum: raumS9, mandantId: mandantS9, vorgangId: vorgangIdS9, anker: ankerS9, zweifaktor: codeS9, ...restS9 } = rumpfS9;
+        const ERLAUBT_S9 = Object.freeze({
+          freigeben: ["zulaessigAm", "aufbewahrungGeprueft", "gesperrt", "vermerk", "antrag"],
+          sperren: ["vermerk"],
+        });
+        if (!Object.hasOwn(ERLAUBT_S9, aktionS9)
+          || Object.keys(restS9).some((k) => !ERLAUBT_S9[aktionS9].includes(k))
+          || !kennungS9(raumS9) || !kennungS9(mandantS9)
+          || typeof vorgangIdS9 !== "string" || !VORGANG_S9.test(vorgangIdS9)
+          || typeof ankerS9 !== "string" || !HEX64_S9.test(ankerS9)) {
+          return antwort({ fehler: "Angaben: aktion (freigeben oder sperren), raum, mandantId, vorgangId, anker, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
+        }
+        if (qaRaumS9 && raumS9 !== qaRaumS9) {
+          await protokoll("schreiben", kS9, "abgewiesen", "QA-Raum-Bindung: S-9 verweigert", wer);
+          return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+        }
+        const serverBestaetigtAmS9 = new Date().toISOString();
+        const vorabPruefenS9 = async () => {
+          if (!vermerkOkS9(restS9.vermerk)) {
+            return { ok: false, status: 422, code: "VERMERK", grund: "Vermerk: 5 bis 200 Zeichen, keine Adressen oder Steuerzeichen." };
+          }
+          let zielS9;
+          try { zielS9 = await s9AnkerPfad(ankerOptS9); }
+          catch (e) { return { ok: false, status: 503, code: "S9_ANKER_UNGUELTIG", grund: /** @type {Error} */ (e).message }; }
+          if (!zielS9) return { ok: false, status: 503, code: "S9_ANKER_NICHT_KONFIGURIERT", grund: "Externer S-9-Anker ist nicht konfiguriert." };
+          const vrS9 = await vertragLesen(store, raumS9, mandantS9, ankerOptS9);
+          if (!vrS9.ok) return { ok: false, status: 503, code: "VERTRAG_UNGUELTIG", grund: "Der Vertragsdatensatz ist nicht unversehrt." };
+          if (!vrS9.vertrag) return { ok: false, status: 404, code: "KEIN_VERTRAG", grund: "Kein Vertragsdatensatz." };
+          if (vrS9.verankert !== true) return { ok: false, status: 409, code: "VERTRAG_NICHT_VERANKERT", grund: "Der Vertragsdatensatz ist nicht extern verankert." };
+          const vS9 = vrS9.vertrag;
+          if (kuendigungsVorgangId(vS9) !== vorgangIdS9 || vS9.historie.at(-1)?.hash !== ankerS9) {
+            return { ok: false, status: 409, code: "VORGANG_ODER_ANKER_ABWEICHUNG", grund: "Vorgangskennung oder Vertragsanker stimmt nicht mit dem aktuellen Vertragsstand überein." };
+          }
+          const s9Stand = await s9LesenVerankert(store, raumS9, mandantS9, ankerOptS9);
+          if (!s9Stand.ok) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: "Die S-9-Ablage ist nicht unversehrt." };
+          if (s9Stand.ledger && s9Stand.ledger.eintraege.length > 0 && heuteS9 < s9Stand.ledger.eintraege.at(-1).am) {
+            return { ok: false, status: 422, code: "DATUM", grund: "Datum liegt vor dem letzten S-9-Eintrag." };
+          }
+          if (aktionS9 === "sperren") {
+            return { ok: true, v: vS9, antrag: null, kontakte: null };
+          }
+          if (restS9.aufbewahrungGeprueft !== true || restS9.gesperrt !== false) {
+            return { ok: false, status: 422, code: "AUFBEWAHRUNG_ODER_SPERRE", grund: "Aufbewahrungsprüfung muss bestätigt und gesperrt muss false sein." };
+          }
+          if (!tagOkS9(restS9.zulaessigAm)) {
+            return { ok: false, status: 422, code: "ZULAESSIG_AM_UNGUELTIG", grund: "Ungültiges zulässiges Löschdatum." };
+          }
+          if (!istPlainObjS9(restS9.antrag)) {
+            return { ok: false, status: 422, code: "ANTRAG_UNGUELTIG", grund: "Löschantrag fehlt oder ist ungültig." };
+          }
+          if (datenschutzModus() !== "an" || !loeschbuchAn() || !erfassungAn()) {
+            return { ok: false, status: 409, code: "LOESCHLAUF_INAKTIV", grund: "Datenschutzlauf oder Löschbuch-Erfassung ist nicht aktiv." };
+          }
+          const buchP = await loeschbuchPruefenS9();
+          if (!buchP.ok) return buchP;
+          const aS9 = await annahmeLesenVerankert(store, raumS9, mandantS9, ankerOptS9);
+          if (!aS9.ok) return { ok: false, status: 503, code: "ANNAHME_UNGUELTIG", grund: "Die Vertragsannahme ist nicht unversehrt." };
+          if (aS9.verankert !== true) return { ok: false, status: 409, code: "ANNAHME_NICHT_VERANKERT", grund: "Die Vertragsannahme ist nicht extern verankert." };
+          const planS9 = mitnahmeTermine(vS9, genehmigteExportVerlaengerungTage(vS9));
+          if (!planS9 || restS9.zulaessigAm < planS9.loeschziel || restS9.zulaessigAm <= planS9.exportEnde) {
+            return { ok: false, status: 422, code: "ZULAESSIG_AM_UNGUELTIG", grund: "zulaessigAm muss ab dem Löschziel und nach dem Ende der Exportfrist liegen." };
+          }
+          const antragMitZeitS9 = { ...restS9.antrag, bestaetigtAm: serverBestaetigtAmS9 };
+          const lfS9 = loeschfreigabePruefen(vS9.pilotRichtlinie, antragMitZeitS9);
+          if (!lfS9.ok) {
+            return { ok: false, status: 403, code: lfS9.code || "RICHTLINIE_ABGEWIESEN", grund: "Die Löschfreigabe erfüllt die hinterlegte Pilot-Richtlinie nicht.", hinweise: [...lfS9.fehler] };
+          }
+          if (lfS9.mandantId !== mandantS9) {
+            return { ok: false, status: 403, code: "MANDANT_ABWEICHUNG", grund: "Kontaktprofil passt nicht zu diesem Betrieb." };
+          }
+          if (s9Stand.ledger && s9Stand.ledger.eintraege.some((e) => e.vorgangId === vorgangIdS9 && e.anker === ankerS9 && e.art === "nachweis")) {
+            return { ok: false, status: 409, code: "NACHWEIS_VORHANDEN", grund: "Für diesen Vorgang liegt bereits ein Löschbuch-Nachweis vor." };
+          }
+          let slaStandS9;
+          try { slaStandS9 = await slaLesen(store, vS9); }
+          catch { return { ok: false, status: 503, code: "SLA_UNGUELTIG", grund: "Die Kontaktablage ist nicht lesbar." }; }
+          const paarS9 = await kontaktPaar(store, vS9, slaStandS9?.buch?.kontakte);
+          if (!paarS9 || !paarS9[0]?.email || !paarS9[1]?.email
+            || paarS9[0].email.toLowerCase() === paarS9[1].email.toLowerCase()) {
+            return { ok: false, status: 409, code: "KONTAKTE_FEHLEN", grund: "Zwei live bestätigte, verschiedene E-Mail-Kontakte sind erforderlich." };
+          }
+          return {
+            ok: true,
+            v: vS9,
+            antrag: {
+              mandantId: lfS9.mandantId,
+              berechtigtePersonId: lfS9.berechtigtePersonId,
+              primaerKanal: lfS9.primaerKanal,
+              bestaetigungsKanal: lfS9.bestaetigungsKanal,
+              zweiterKontaktwegBestaetigt: lfS9.zweiterKontaktwegBestaetigt,
+              bestaetigtAm: lfS9.bestaetigtAm,
+              bestaetigungsRef: lfS9.bestaetigungsRef,
+            },
+            kontakte: {
+              hauptkontakt: { personId: paarS9[0].personId, email: paarS9[0].email.toLowerCase(), inAppErreichbar: false },
+              vertretung: { personId: paarS9[1].personId, email: paarS9[1].email.toLowerCase(), inAppErreichbar: false },
+            },
+          };
+        };
+
+        const vorabS9 = await vorabPruefenS9();
+        if (!vorabS9.ok) {
+          await protokoll("schreiben", kS9, "abgewiesen", `S-9 ${aktionS9}: ${vorabS9.code}`, wer);
+          return antwort({ fehler: vorabS9.grund, code: vorabS9.code, ...(vorabS9.hinweise ? { hinweise: vorabS9.hinweise } : {}) }, vorabS9.status);
+        }
+        const faktorS9 = await betreiberFaktorFrisch({ store, k: kS9, sitzung: s0, code: codeS9 });
+        if (faktorS9.antwort) return faktorS9.antwort;
+        if (faktorS9.aktiv !== true) {
+          await protokoll("schreiben", kS9, "abgewiesen", `S-9 ${aktionS9}: kein zweiter Faktor eingerichtet`, wer);
+          return antwort({ fehler: "S-9-Entscheidungen brauchen einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+        }
+        return await unterRaumsperre("betreiber:vertrag", () => unterRaumsperre("betreiber:s9", async () => {
+          const nachPruefS9 = await vorabPruefenS9();
+          if (!nachPruefS9.ok) {
+            await protokoll("schreiben", kS9, "abgewiesen", `S-9 ${aktionS9}: ${nachPruefS9.code}`, wer);
+            return antwort({ fehler: nachPruefS9.grund, code: nachPruefS9.code, ...(nachPruefS9.hinweise ? { hinweise: nachPruefS9.hinweise } : {}) }, nachPruefS9.status);
+          }
+          const ergS9 = aktionS9 === "freigeben"
+            ? await s9GenehmigungSpeichern(store, {
+              raum: raumS9, mandantId: mandantS9, vorgangId: vorgangIdS9, anker: ankerS9,
+              am: heuteS9, durch: durchS9, vermerk: restS9.vermerk,
+              zulaessigAm: restS9.zulaessigAm, aufbewahrungGeprueft: true, gesperrt: false,
+              antrag: nachPruefS9.antrag,
+              hauptkontakt: nachPruefS9.kontakte.hauptkontakt,
+              vertretung: nachPruefS9.kontakte.vertretung,
+              ankerOpt: ankerOptS9,
+            })
+            : await s9SperreSetzen(store, {
+              raum: raumS9, mandantId: mandantS9, vorgangId: vorgangIdS9, anker: ankerS9,
+              am: heuteS9, durch: durchS9, vermerk: restS9.vermerk,
+              ankerOpt: ankerOptS9,
+            });
+          if (!ergS9.ok) {
+            await protokoll("schreiben", kS9, ergS9.status >= 500 ? "fehler" : "abgewiesen", `S-9 ${aktionS9}: ${ergS9.code}`, wer);
+            return antwort({ fehler: ergS9.grund, code: ergS9.code }, ergS9.status);
+          }
+          await protokoll("schreiben", kS9, "erfolg", aktionS9 === "freigeben" ? "S-9 Genehmigung · gespeichert" : "S-9 Sperre · gesetzt", wer);
+          return antwort({ ok: true, aktion: aktionS9, nr: ergS9.eintrag.nr, art: ergS9.eintrag.art, am: ergS9.eintrag.am });
+        }));
+      }
+
+      /* POST /api/s9-nachweis-erfassen — strikt ohne Client-Nachweisfelder. */
+      const { raum: raumN9, mandantId: mandantN9, vorgangId: vorgangIdN9, anker: ankerN9, zweifaktor: codeN9, ...restN9 } = rumpfS9;
+      if (Object.keys(restN9).length > 0
+        || !kennungS9(raumN9) || !kennungS9(mandantN9)
+        || typeof vorgangIdN9 !== "string" || !VORGANG_S9.test(vorgangIdN9)
+        || typeof ankerN9 !== "string" || !HEX64_S9.test(ankerN9)) {
+        return antwort({ fehler: "Angaben: ausschließlich raum, mandantId, vorgangId, anker und ein frischer Code (zweifaktor)." }, 400);
+      }
+      if (qaRaumS9 && raumN9 !== qaRaumS9) {
+        await protokoll("schreiben", kS9, "abgewiesen", "QA-Raum-Bindung: S-9-Nachweis verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const vorabNachweisS9 = async () => {
+        let zielN9;
+        try { zielN9 = await s9AnkerPfad(ankerOptS9); }
+        catch (e) { return { ok: false, status: 503, code: "S9_ANKER_UNGUELTIG", grund: /** @type {Error} */ (e).message }; }
+        if (!zielN9) return { ok: false, status: 503, code: "S9_ANKER_NICHT_KONFIGURIERT", grund: "Externer S-9-Anker ist nicht konfiguriert." };
+        const vrN9 = await vertragLesen(store, raumN9, mandantN9, ankerOptS9);
+        if (!vrN9.ok) return { ok: false, status: 503, code: "VERTRAG_UNGUELTIG", grund: "Der Vertragsdatensatz ist nicht unversehrt." };
+        if (!vrN9.vertrag) return { ok: false, status: 404, code: "KEIN_VERTRAG", grund: "Kein Vertragsdatensatz." };
+        if (vrN9.verankert !== true) return { ok: false, status: 409, code: "VERTRAG_NICHT_VERANKERT", grund: "Der Vertragsdatensatz ist nicht extern verankert." };
+        if (kuendigungsVorgangId(vrN9.vertrag) !== vorgangIdN9 || vrN9.vertrag.historie.at(-1)?.hash !== ankerN9) {
+          return { ok: false, status: 409, code: "VORGANG_ODER_ANKER_ABWEICHUNG", grund: "Vorgangskennung oder Vertragsanker stimmt nicht mit dem aktuellen Vertragsstand überein." };
+        }
+        const s9StandN9 = await s9LesenVerankert(store, raumN9, mandantN9, ankerOptS9);
+        if (!s9StandN9.ok) return { ok: false, status: 503, code: "S9_UNGUELTIG", grund: "Die S-9-Ablage ist nicht unversehrt." };
+        if (!s9StandN9.ledger) return { ok: false, status: 409, code: "KEINE_GENEHMIGUNG", grund: "Keine aktive S-9-Genehmigung vorhanden." };
+        const vorgN9 = s9StandN9.ledger.eintraege.filter((e) => e.vorgangId === vorgangIdN9 && e.anker === ankerN9);
+        if (vorgN9.length === 0) return { ok: false, status: 409, code: "KEINE_GENEHMIGUNG", grund: "Keine S-9-Genehmigung für diesen Vorgang vorhanden." };
+        const letzterN9 = vorgN9[vorgN9.length - 1];
+        if (letzterN9.art === "sperre") return { ok: false, status: 409, code: "S9_GESPERRT", grund: "Der S-9-Vorgang ist gesperrt." };
+        let genN9 = null;
+        for (let i = vorgN9.length - 1; i >= 0; i--) {
+          if (vorgN9[i].art === "genehmigung") { genN9 = vorgN9[i]; break; }
+        }
+        if (!genN9) return { ok: false, status: 409, code: "KEINE_GENEHMIGUNG", grund: "Keine S-9-Genehmigung für diesen Vorgang vorhanden." };
+        const buchP = await loeschbuchPruefenS9();
+        if (!buchP.ok) return { ok: false, status: 409, code: buchP.code, grund: buchP.grund };
+        const kLb = lbKennungenS9(buchP.buch, { art: "raum", raum: raumN9 });
+        const treffer = buchP.buch.eintraege.filter((e) => e && e.art === "raum"
+          && hexGleichS9(e.raum, kLb.raum) && hexGleichS9(e.mandant, kLb.mandant) && hexGleichS9(e.ziel, kLb.ziel));
+        if (treffer.length === 0) return { ok: false, status: 409, code: "KEIN_LOESCHBUCH_EINTRAG", grund: "Kein bestätigter Raumlöschungs-Eintrag im Löschbuch vorhanden." };
+        const bEintrag = treffer[0];
+        if (!tagOkS9(bEintrag.am) || bEintrag.am < genN9.zulaessigAm || bEintrag.am > heuteS9 || bEintrag.am < genN9.am) {
+          return { ok: false, status: 409, code: "LOESCHDATUM_UNZULAESSIG", grund: "Löschdatum erfüllt die S-9-Genehmigungsbedingungen nicht." };
+        }
+        if (letzterN9.art === "nachweis") {
+          if (buchP.buch.ids.includes(letzterN9.loeschbuchId) && letzterN9.loeschbuchN === bEintrag.n && hexGleichS9(letzterN9.loeschbuchMac, bEintrag.mac)) {
+            return { ok: true };
+          }
+          return { ok: false, status: 409, code: "NACHWEIS_ABWEICHEND", grund: "Für diesen Vorgang liegt bereits ein abweichender Nachweis vor." };
+        }
+        if (letzterN9.art !== "genehmigung") {
+          return { ok: false, status: 409, code: "S9_GESPERRT", grund: "Der S-9-Vorgang ist nicht aktiv genehmigt." };
+        }
+        if (bEintrag.am < s9StandN9.ledger.eintraege.at(-1).am) {
+          return { ok: false, status: 409, code: "LOESCHDATUM_UNZULAESSIG", grund: "Löschdatum liegt vor dem letzten S-9-Eintrag." };
+        }
+        return { ok: true };
+      };
+      const vorabN9 = await vorabNachweisS9();
+      if (!vorabN9.ok) {
+        await protokoll("schreiben", kS9, "abgewiesen", `S-9 Nachweis: ${vorabN9.code}`, wer);
+        return antwort({ fehler: vorabN9.grund, code: vorabN9.code }, vorabN9.status);
+      }
+      const faktorN9 = await betreiberFaktorFrisch({ store, k: kS9, sitzung: s0, code: codeN9 });
+      if (faktorN9.antwort) return faktorN9.antwort;
+      if (faktorN9.aktiv !== true) {
+        await protokoll("schreiben", kS9, "abgewiesen", "S-9 Nachweis: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "S-9-Nachweise brauchen einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre("betreiber:vertrag", () => unterRaumsperre("betreiber:s9", async () => {
+        const vrN9 = await vertragLesen(store, raumN9, mandantN9, ankerOptS9);
+        if (!vrN9.ok) return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt.", code: "VERTRAG_UNGUELTIG" }, 503);
+        if (!vrN9.vertrag) return antwort({ fehler: "Kein Vertragsdatensatz.", code: "KEIN_VERTRAG" }, 404);
+        if (vrN9.verankert !== true) return antwort({ fehler: "Der Vertragsdatensatz ist nicht extern verankert.", code: "VERTRAG_NICHT_VERANKERT" }, 409);
+        if (kuendigungsVorgangId(vrN9.vertrag) !== vorgangIdN9 || vrN9.vertrag.historie.at(-1)?.hash !== ankerN9) {
+          return antwort({ fehler: "Vorgangskennung oder Vertragsanker stimmt nicht mit dem aktuellen Vertragsstand überein.", code: "VORGANG_ODER_ANKER_ABWEICHUNG" }, 409);
+        }
+        const ergN9 = await s9NachweisAusLoeschbuchErfassen(store, {
+          raum: raumN9, mandantId: mandantN9, vorgangId: vorgangIdN9, anker: ankerN9,
+          durch: durchS9, ankerOpt: ankerOptS9,
+        });
+        if (!ergN9.ok) {
+          await protokoll("schreiben", kS9, ergN9.status >= 500 ? "fehler" : "abgewiesen", `S-9 Nachweis: ${ergN9.code}`, wer);
+          return antwort({ fehler: ergN9.grund, code: ergN9.code }, ergN9.status);
+        }
+        await protokoll("schreiben", kS9, "erfolg", ergN9.idempotent ? "S-9 Nachweis · idempotent" : "S-9 Nachweis · erfasst", wer);
+        return antwort({
+          ok: true,
+          idempotent: ergN9.idempotent === true,
+          nr: ergN9.eintrag.nr,
+          belegId: ergN9.eintrag.belegId,
+          am: ergN9.eintrag.am,
+          umfang: ergN9.eintrag.umfang,
+        });
+      }));
+    }
+
     /* ------ W212 (N-05 a): Klärungsbericht für die berechtigte Lohnbuchhaltung ------
        Nur mit CENTRIC_KLAERUNGSBERICHT (sonst 404). Nur lesend. Berechtigt ist, wer den Lohnexport freigeben darf
        (freigabeBerechtigte: Leitung mit org.edit, mit CENTRIC_LOHN_FREIGABE_PERSON dazu das Einzelrecht Lohnfreigabe) — keine neuen
@@ -7853,6 +8198,152 @@ async function behandeln(req, context, ctx) {
         }
       }
       return antwort({ vergaben });
+    }
+
+    /* ------ BE-25 / BE-22: Pilot-Dublettenprüfung (nur Betreiber mit 2FA, kein QA-Raum) ------
+       Liste ohne personenbezogene Daten; Öffnen und Entscheiden mit frischem Einmalcode.
+       Kein automatisches Ablehnen; Ablehnung löscht niemals automatisch den Datenraum. */
+    if (pfad === "pilot-dubletten" && req.method === "GET") {
+      const kD = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kD, "abgewiesen", `Pilot-Dubletten Liste · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Pilot-Dublettenprüfung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      if (qaBetreiberRaum(s)) {
+        await protokoll("zugang", kD, "abgewiesen", "QA-Raum-Bindung: Pilot-Dubletten Liste verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const bD = await bremse("bestandlesen", kD);
+      if (!bD.frei) return zuVielAntwort(bD.wartet);
+      try {
+        const faelle = await faelleAuflisten(store);
+        return antwort({ faelle });
+      } catch {
+        await protokoll("zugang", kD, "fehler", "Pilot-Dubletten Liste: nicht lesbar", wer);
+        return antwort({ fehler: "Die Dublettenfälle lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
+      }
+    }
+
+    if (pfad === "pilot-dubletten-oeffnen" && req.method === "POST") {
+      const kDO = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kDO, "abgewiesen", `Pilot-Dubletten öffnen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Pilot-Dublettenprüfung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      if (qaBetreiberRaum(s)) {
+        await protokoll("zugang", kDO, "abgewiesen", "QA-Raum-Bindung: Pilot-Dubletten öffnen verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const bDO = await bremse("bestandlesen", kDO);
+      if (!bDO.frei) return zuVielAntwort(bDO.wartet);
+      const rDO = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (Object.keys(rDO).some((x) => !["fallId", "zweifaktor"].includes(x)) || !fallIdGueltig(rDO.fallId)) {
+        return antwort({ fehler: "Angaben: gültige fallId und ein frischer Code (zweifaktor). Keine weiteren Felder." }, 400);
+      }
+      const faktorDO = await betreiberFaktorFrisch({ store, k: kDO, sitzung: s0, code: rDO.zweifaktor });
+      if (faktorDO.antwort) return faktorDO.antwort;
+      if (faktorDO.aktiv !== true) {
+        await protokoll("zugang", kDO, "abgewiesen", "Pilot-Dubletten öffnen: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Das Öffnen braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      try {
+        const fall = await fallLesen(store, rDO.fallId);
+        if (!fall) return antwort({ fehler: "Prüffall nicht gefunden." }, 404);
+        await protokoll("zugang", kDO, "erfolg", `Pilot-Dublette geöffnet · ${fall.fallId}`, wer);
+        return antwort({ fall });
+      } catch {
+        await protokoll("zugang", kDO, "fehler", "Pilot-Dubletten öffnen: nicht lesbar", wer);
+        return antwort({ fehler: "Der Prüffall lässt sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
+      }
+    }
+
+    if (pfad === "pilot-dubletten-entscheiden" && req.method === "POST") {
+      const kDE = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kDE, "abgewiesen", `Pilot-Dubletten entscheiden · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Pilot-Dublettenfälle entscheidet nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      if (qaBetreiberRaum(s)) {
+        await protokoll("zugang", kDE, "abgewiesen", "QA-Raum-Bindung: Pilot-Dubletten entscheiden verweigert", wer);
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const bDE = await bremse("schreiben", kDE);
+      if (!bDE.frei) return zuVielAntwort(bDE.wartet);
+      const rDE = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const erlaubtDE = ["fallId", "entscheidung", "grund", "pilotTage", "pilotNummer", "zweifaktor"];
+      const grundDE = typeof rDE.grund === "string" ? rDE.grund.trim() : "";
+      const hatPilotTage = rDE.pilotTage !== undefined && rDE.pilotTage !== null;
+      const hatPilotNummer = rDE.pilotNummer !== undefined && rDE.pilotNummer !== null;
+      if (Object.keys(rDE).some((x) => !erlaubtDE.includes(x))
+        || !fallIdGueltig(rDE.fallId)
+        || (rDE.entscheidung !== "genehmigen" && rDE.entscheidung !== "ablehnen")
+        || grundDE.length < 5 || grundDE.length > 200 || grundDE.includes("@") || hatSteuerzeichen(grundDE)
+        || (hatPilotTage && (!Number.isInteger(rDE.pilotTage) || rDE.pilotTage < 1 || rDE.pilotTage > 365))
+        || (hatPilotNummer && (!Number.isInteger(rDE.pilotNummer) || rDE.pilotNummer < 1 || rDE.pilotNummer > 10))) {
+        return antwort({ fehler: "Angaben: gültige fallId, entscheidung (genehmigen|ablehnen), grund (5–200 Zeichen ohne @/Steuerzeichen), "
+          + "optional pilotTage (1–365), pilotNummer (1–10) und ein frischer Code (zweifaktor)." }, 400);
+      }
+      const faktorDE = await betreiberFaktorFrisch({ store, k: kDE, sitzung: s0, code: rDE.zweifaktor });
+      if (faktorDE.antwort) return faktorDE.antwort;
+      if (faktorDE.aktiv !== true) {
+        await protokoll("zugang", kDE, "abgewiesen", "Pilot-Dubletten entscheiden: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Entscheidung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre(`${DUBLETTEN_FALL_PRAEFIX}${rDE.fallId}`, async () => {
+        try {
+          const fall = await fallLesen(store, rDE.fallId);
+          if (!fall) return antwort({ fehler: "Prüffall nicht gefunden." }, 404);
+          if (fall.status !== "offen") return antwort({ fehler: "Dieser Prüffall wurde bereits entschieden." }, 409);
+          const vonDE = betreiberKuerzel(s0);
+          let pilotStartDE = null;
+          if (rDE.entscheidung === "genehmigen") {
+            pilotStartDE = await pilotStartVerknuepfen(store, {
+              raum: fall.raum,
+              mandantId: fall.mandantId,
+              seit: betriebstag(),
+              von: vonDE,
+              grund: grundDE,
+              dubletteGeklaert: true,
+              einrichtungAbgeschlossen: true,
+              ...(hatPilotTage ? { pilotTage: rDE.pilotTage } : {}),
+              ...(hatPilotNummer ? { pilotNummer: rDE.pilotNummer } : {}),
+              durch: "Pilot-Dublettenpruefung",
+              pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
+            });
+            if (!pilotStartDE || pilotStartDE.ok !== true) {
+              const gDE = pilotStartDE && pilotStartDE.grund ? String(pilotStartDE.grund) : "fehler";
+              const stDE = gDE === "bestand-nicht-lesbar" || gDE === "pilotnummern-nicht-pruefbar" ? 503
+                : gDE === "mandant-fehlt" ? 404
+                  : gDE === "pilot-tage-ungueltig" || gDE === "pilotnummer-ungueltig" || gDE === "angaben" ? 400 : 409;
+              await protokoll("zugang", kDE, "abgewiesen", `Pilot-Dublette genehmigen: ${gDE} · ${fall.fallId}`, wer);
+              return antwort({ fehler: `Pilotstart konnte nicht verknüpft werden (${gDE}).`, code: gDE }, stDE);
+            }
+          }
+          const ergDE = await fallEntscheidungSpeichern(store, {
+            fallId: fall.fallId,
+            entscheidung: rDE.entscheidung,
+            grund: grundDE,
+            von: vonDE,
+            pilotTage: rDE.entscheidung === "genehmigen" ? (pilotStartDE?.pilotTage ?? PILOT_FREITAGE) : null,
+            pilotNummer: rDE.entscheidung === "genehmigen" ? (pilotStartDE?.pilotNummer ?? null) : null,
+          });
+          if (!ergDE.ok) return antwort({ fehler: ergDE.fehler }, ergDE.status);
+          await protokoll("zugang", kDE, "erfolg", `Pilot-Dublette ${rDE.entscheidung === "genehmigen" ? "genehmigt" : "abgelehnt"} · ${fall.fallId}`, wer);
+          return antwort({
+            ok: true,
+            fall: ergDE.fall,
+            ...(rDE.entscheidung === "genehmigen" ? { pilotStart: pilotStartDE } : { raumGeloescht: false }),
+          });
+        } catch {
+          await protokoll("zugang", kDE, "fehler", "Pilot-Dubletten entscheiden: Ablage nicht lesbar oder schreibbar", wer);
+          return antwort({ fehler: "Die Entscheidung ließ sich gerade nicht speichern. Bitte erneut versuchen." }, 503);
+        }
+      });
     }
 
     /* ------ Identitätsklärung der Leitungspersonen (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A) ------

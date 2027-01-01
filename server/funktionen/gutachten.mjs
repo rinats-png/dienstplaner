@@ -6,11 +6,13 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift, gutachtenSchalterAn } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
+import { pilotAktiv } from "../lib/paketstand-basis.mjs";
+import { pilotBudgetAktivPruefen } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
 import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -43,7 +45,42 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true;
 
-function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
+const PILOT_INTERN_LECK_RE = /(€|\bEUR\b|\beuro\b|mikroeuro|marge|finanzierung|global(?:es|en|er|e)?\s*(?:monats|betriebs|kosten)?limit|gesamt(?:betriebs)?limit|api-?budget)/i;
+
+function pilotFehlerText(pilotStatus) {
+  if (pilotStatus?.abgelaufen) {
+    return "Ihr 60-tägiger Pilotzeitraum ist beendet. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+  }
+  if (pilotStatus?.pausiert) {
+    return "Ihr KI-Pilotkontingent ist derzeit pausiert. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+  }
+  const hinweis = pilotStatus?.kundenStand?.erschoepfungsGrundKunde;
+  if (typeof hinweis === "string" && hinweis.trim() && !PILOT_INTERN_LECK_RE.test(hinweis)) {
+    return hinweis.trim();
+  }
+  return "Ihr verfügbares KI-Pilotkontingent ist ausgeschöpft. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+}
+
+async function pilotStatusLaden(s, mandant) {
+  if (!s || !mandant || s.demo === true) return null;
+  const raum = typeof s.bestand === "string" ? s.bestand : "";
+  const mandantId = mandant.id !== undefined && mandant.id !== null ? String(mandant.id) : "";
+  if (!raum || !mandantId || raum.startsWith("demo-") || raum.startsWith("pt-") || mandantId.startsWith("pt-")) {
+    return null;
+  }
+  try {
+    return await pilotBudgetAktivPruefen(store(), { raum, mandantId });
+  } catch {
+    return pilotAktiv(mandant)
+      ? { istPilot: true, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null }
+      : null;
+  }
+}
+
+function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7), pilotStatus = null) {
+  if (pilotStatus && pilotStatus.istPilot === true) {
+    return pilotStatus.aktiv !== true;
+  }
   const b = kiBuchungAuswerten(mandant, monat);
   if (b.quelle === "keine") return false;
   if (b.gesperrt) return true;
@@ -128,7 +165,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     if (!frisch.ok) return frisch.response;
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
     const frischMandant = frisch.mandant;
-    const injiziert = !creditsGesperrt(frischMandant) && opt && opt.dispatcher
+    const frischPilot = await pilotStatusLaden(s, frischMandant);
+    const injiziert = !creditsGesperrt(frischMandant, undefined, frischPilot) && opt && opt.dispatcher
       && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
       ? opt.dispatcher
       : null;
@@ -149,8 +187,18 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     });
     /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Pflicht-2FA, Rolle, Betrieb, Tarif und Credit-Sperre erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
-      const nach = await frischFrei(s, an, sitzungsToken, pfad, "lesen", creditsGesperrt);
+      const nach = await frischFrei(s, an, sitzungsToken, pfad, "lesen", null, true);
       if (!nach.ok) return nach.response;
+      const nachPilot = await pilotStatusLaden(s, nach.mandant);
+      if (creditsGesperrt(nach.mandant, undefined, nachPilot)) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: nachPilot?.istPilot === true
+            ? pilotFehlerText(nachPilot)
+            : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
        Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
@@ -185,7 +233,7 @@ export const config = {
 };
 
 /** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, Pflicht-2FA, wirksamer Rolle, Betriebsfreigabe, Tarif und optional Credits (fail-closed). */
-async function frischFrei(s, an, sitzungsToken, pfad = "/api/gutachten", art = "lesen", creditsPruefen = null) {
+async function frischFrei(s, an, sitzungsToken, pfad = "/api/gutachten", art = "lesen", creditsPruefen = null, nachAufruf = typeof creditsPruefen === "function") {
   if (an !== true || !gutachtenSchalterAn()) return { ok: false, response: antwort({ fehler: "Gibt es nicht." }, 404) };
-  return kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F18"], pfad, art, tarifPruefen: true, creditsPruefen, antwort });
+  return kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F18"], pfad, art, tarifPruefen: true, creditsPruefen, nachAufruf, antwort });
 }

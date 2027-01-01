@@ -14,6 +14,7 @@ import {
 } from "./lohnfreigabe-freigaben.jsx";
 import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
 import { BetreiberKiLoeschkontrolle, kiLoeschkontrolleHerunterladen } from "./betreiber-ki-loeschkontrolle.jsx";
+import { PilotDublettenKarte } from "../komponenten/pilot-dubletten-karte.jsx";
 import "../crystal15/betreiber-governance.css";
 
 const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "ablage", "zustand", "schluessel"]);
@@ -799,6 +800,7 @@ export function BetreiberDatenschutz({
       </Card>
 
       <Identitaetsklaerung />
+      <PilotDublettenKarte sitz={sitz} />
       <LohnfreigabeFreigaben />
       <VertragsdatenKarte />
       <RegelregisterKarte />

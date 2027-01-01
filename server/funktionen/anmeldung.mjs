@@ -15,9 +15,11 @@ import {
 } from "../lib/passwortzuruecksetzen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
-import { testbetriebFuerAccountAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
+import { testbetriebFuerAccountAnlegen, selbststartVermerken, pilotStartNachPruefung } from "../lib/provisionierung.mjs";
+import { unternehmensdatenBereinigen } from "../lib/dublettenpruefung.mjs";
 import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
-import { istDemoStand } from "../lib/einwilligung.mjs";
+import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
+import { istDemoStand, freigegebenerStand } from "../lib/einwilligung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { oeffentlicheRegistrierungOffen } from "./registrierung.mjs";
 import { rollenPflicht } from "../lib/betreiber-zweifaktor.mjs";
@@ -795,11 +797,14 @@ async function testbetriebAnlegen(req, k) {
   const gelesen = await rumpfLesen(req);
   if (!gelesen.ok) return gelesen.antwort;
   const wahl = typeof gelesen.daten.branche === "string" ? gelesen.daten.branche.slice(0, 40) : undefined;
+  const metaPruef = unternehmensdatenBereinigen(gelesen.daten);
+  if (!metaPruef.ok) return antwort({ ok: false, fehler: "ungueltige-angaben", hinweis: metaPruef.fehler }, 400);
   const e = await testbetriebFuerAccountAnlegen(store(), sitzungsSpeicher(), {
     accountId: p.accountId,
     ersteinrichtung: mitCode,
     branche: wahl,
     kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
+    pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
   });
   if (!e.ok) {
     const g = String(e.grund || "");
@@ -817,6 +822,7 @@ async function testbetriebAnlegen(req, k) {
   }
   const konto = await accountLesenPerId(store(), p.accountId).catch(() => null);
   const name = konto && konto.profil && typeof konto.profil.betriebsname === "string" ? konto.profil.betriebsname : e.raum;
+  const istDemo = !!(konto && konto.einwilligung && istDemoStand(konto.einwilligung.stand));
   /* Nachfassliste des Betreibers — dieselben Felder wie der öffentliche Selbststart (starten.mjs), ohne Adresse:
      Die Kontoadresse ist kein freiwillig angegebener Kontakt. Zugänge: der Ersteinrichtungscode der Leitung, wenn es
      einen gibt.
@@ -824,9 +830,34 @@ async function testbetriebAnlegen(req, k) {
   try {
     await selbststartVermerken(store(), { raum: e.raum, name, branche: e.branche || "sonstige", email: null, zugaenge: e.ersteinrichtung ? 1 : 0,
       angelegt: new Date().toISOString(), laeuftAb: e.laeuftAb, herkunft: k,
-      demo: !!(konto && konto.einwilligung && istDemoStand(konto.einwilligung.stand)) });
+      demo: istDemo });
   } catch {
     await protokoll("starten", k, "fehler", "Konto-Testbetrieb: Nachfassliste nicht geschrieben");
+  }
+  if (!e.demo && !istDemo && freigegebenerStand() !== null) {
+    try {
+      const mandantId = e.mandantId || (e.mitgliedschaft && e.mitgliedschaft.mandantId) || null;
+      if (mandantId) {
+        const ps = await pilotStartNachPruefung(store(), {
+          raum: e.raum,
+          mandantId: String(mandantId),
+          name,
+          email: (konto && (konto.emailNorm || konto.email)) || null,
+          unternehmensdaten: metaPruef.daten,
+          demo: false,
+          einrichtungAbgeschlossen: true,
+          durch: "Selbstregistrierung",
+          pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
+        });
+        if (ps && ps.status === "pruefung_offen") {
+          await protokoll("starten", k, "abgewiesen", `BE-25 Pilotpruefung offen (${ps.grund || "verdacht"})`, { weg: e.raum }).catch(() => {});
+        } else if (ps && ps.ok !== true) {
+          await protokoll("starten", k, "fehler", `BE-22 Pilotstart nicht ausgefuehrt (${ps.grund || "fehler"})`, { weg: e.raum }).catch(() => {});
+        }
+      }
+    } catch {
+      await protokoll("starten", k, "fehler", "BE-22 Pilotstart nach Pruefung fehlgeschlagen", { weg: e.raum }).catch(() => {});
+    }
   }
   await protokoll("starten", k, "erfolg", "Konto-Testbetrieb angelegt", { weg: e.raum, verfahren: "konto" });
   return antwort({ ok: true, raum: e.raum, name, laeuftAb: e.laeuftAb,

@@ -15,6 +15,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { CentricIcon } from "../icons/CentricIcon.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { sitzungsKopf } from "../speicher.js";
+import { BetreiberPilotBudget } from "../komponenten/betreiber-pilot-budget.jsx";
 import "../crystal15/betreiber-ki-kosten.css";
 
 function aktiveIntelligenceStufen() {
@@ -1347,6 +1348,7 @@ function PraxistestBudgetKarte({
   onPraxistestAktion = () => {},
   praxistestLaeuft = false,
   praxistestFehler = null,
+  pilotBudgetSlot = null,
 }) {
   const pt = normalisierePraxistest(praxistest);
   const ptForm = praxistestForm && typeof praxistestForm === "object"
@@ -1853,6 +1855,7 @@ export function BetreiberKiKostenAnsicht({
   onPraxistestAktion = () => {},
   praxistestLaeuft = false,
   praxistestFehler = null,
+  pilotBudgetSlot = null,
 }) {
   const tabRefListe = useRef([]);
   const p1Warnung = useMemo(() => ermittleP1Warnung(uebersicht), [uebersicht]);
@@ -2595,6 +2598,8 @@ export function BetreiberKiKostenAnsicht({
             praxistestLaeuft={praxistestLaeuft}
             praxistestFehler={praxistestFehler}
           />
+
+          {pilotBudgetSlot}
 
           {/* 8 Budget-Ebenen L1-L8 */}
           <div className="c15-kik-karte">
@@ -3691,6 +3696,7 @@ export function BetreiberKiKosten({
       onPraxistestAktion={handlePraxistestAktion}
       praxistestLaeuft={praxistestLaeuft}
       praxistestFehler={praxistestFehler}
+      pilotBudgetSlot={<BetreiberPilotBudget />}
     />
   );
 }

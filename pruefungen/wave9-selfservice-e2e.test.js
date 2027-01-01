@@ -573,10 +573,11 @@ describe("Selbstbedienungs-Kette E2E (02.04 -> 02.03 -> 02.05/03.03 -> 05.02)", 
     const aKW9 = VA_MOD.annehmen([], { person: mandant1.personen[0].id, am: new Date().toISOString(), fassung: FREI_W9.fassung, dokumente: FREI_W9.dokumente, vertretungsberechtigt: true });
     if (!aKW9.ok) throw new Error(`Annahme-Seed fehlgeschlagen: ${aKW9.code}`);
     await annahmeSchreibenVerankert(laden(), raum1, mandant1.id, aKW9.kette, { mitAnker: true });
+    const { pilot: _beendeterPilot, ...pgOhnePilot } = mandant1.preisgestaltung || {};
     await B.bestandSchreiben(
       laden(),
       raum1,
-      { ...bestand1.bestand, mandanten: [{ ...mandant1, status: "aktiv" }] },
+      { ...bestand1.bestand, mandanten: [{ ...mandant1, status: "aktiv", preisgestaltung: pgOhnePilot }] },
       { erwarteterStand: bestand1.stand, durch: "betreiber-synth" },
     );
 
