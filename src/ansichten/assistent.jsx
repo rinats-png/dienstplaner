@@ -1,26 +1,82 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { planeMonat } from "../lib/fachlogik.js";
 import { offenText } from "../lib/assistentGruende.js";
+import { tageswunschZeile } from "../lib/tageswunsch-text.js";
 import { Sheet, Zelle } from "../ui/leisten.jsx";
-import { MON, fKurz } from "../lib/datum.js";
+import { MON, fKurz, heute } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Field, Inp, Btn, KpiRow, Kpi, Leer, Lab, Pill } from "../ui/bausteine.jsx";
+import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { NUM } from "../ui/thema.js";
 import { Planungsreife } from "./planungsreife.jsx";
-import { heute } from "../lib/datum.js";
+
+const MAX_MIN = 1;
+const MAX_MAX = 10;
+const clampMax = (wert) => {
+  const n = Number(wert);
+  if (!Number.isFinite(n) || wert === "") return 3;
+  return Math.min(MAX_MAX, Math.max(MAX_MIN, Math.round(n)));
+};
+const berechneVorschlag = (m, ym, max) => planeMonat(m, ym, { maxProPerson: max, abTag: heute() });
 
 /* ========================== PLANUNGSASSISTENT ============================ */
-export function Assistent({ sitz, ym, akt, onClose }) {
+export function Assistent({ sitz, ym, akt, onClose, gehZu = null }) {
   const m = sitz.mandant;
   const [max, setMax] = useState(3);
   const [ergebnis, setErgebnis] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [speichert, setSpeichert] = useState(false);
+  const timerRef = useRef(null);
+  const mountedRef = useRef(true);
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
   const rechnen = () => {
+    if (laeuft || speichert) return;
+    const begrenzt = clampMax(max);
+    setMax(begrenzt);
+    setFehler(null);
     setLaeuft(true);
-    setTimeout(() => { setErgebnis(planeMonat(m, ym, { maxProPerson: max })); setLaeuft(false); }, 30);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      if (!mountedRef.current) return;
+      try {
+        setErgebnis(berechneVorschlag(m, ym, begrenzt));
+      } catch (err) {
+        setErgebnis(null);
+        setFehler((err && err.message) || "Der Planungsvorschlag konnte nicht berechnet werden.");
+      } finally {
+        if (mountedRef.current) setLaeuft(false);
+      }
+    }, 30);
+  };
+
+  const uebernehmen = async () => {
+    if (!ergebnis || !ergebnis.gesetzt.length || speichert) return;
+    setFehler(null);
+    setSpeichert(true);
+    try {
+      const r = await akt.uebernehmeVorschlag(ergebnis);
+      if (r && (r.ok === false || r.fehler)) {
+        if (mountedRef.current) setFehler(r.fehler || "Die Einteilungen konnten nicht gespeichert werden.");
+        return;
+      }
+      onClose();
+    } catch (err) {
+      if (mountedRef.current) setFehler((err && err.message) || "Die Einteilungen konnten nicht gespeichert werden.");
+    } finally {
+      if (mountedRef.current) setSpeichert(false);
+    }
   };
 
   return (
@@ -33,10 +89,18 @@ export function Assistent({ sitz, ym, akt, onClose }) {
             Belastungsausgleich. Ruhezeiten und Einsatzeinschränkungen werden eingehalten.
             <b> Nichts wird ohne deine Freigabe übernommen.</b>
           </div>
-          <Planungsreife m={m} ym={ym} heute={heute()} />
+          <Planungsreife m={m} ym={ym} heute={heute()} sitz={sitz} gehZu={gehZu ? (z) => { onClose(); gehZu(z); } : undefined} />
           <Field label="Höchstzahl zusätzlicher Dienste je Person"
             hint="Verhindert, dass der Assistent die Last auf wenige Schultern legt.">
-            <Inp type="number" min={1} max={10} value={max} onChange={(e) => setMax(Number(e.target.value))} /></Field>
+            <Inp type="number" min={MAX_MIN} max={MAX_MAX} value={max}
+              onChange={(e) => {
+                const roh = e.target.value;
+                if (roh === "") { setMax(""); return; }
+                const n = Number(roh);
+                setMax(Number.isFinite(n) ? Math.min(MAX_MAX, Math.max(MAX_MIN, Math.round(n))) : "");
+              }}
+              onBlur={() => setMax(clampMax(max))} /></Field>
+          {fehler && <Fehlerband>{fehler}</Fehlerband>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
             <Btn kind="primary" disabled={laeuft} onClick={rechnen}>{laeuft ? "rechnet …" : "Vorschlag berechnen"}</Btn>
@@ -50,6 +114,9 @@ export function Assistent({ sitz, ym, akt, onClose }) {
           <Kpi label="Bleibt offen" value={ergebnis.offen.length} tone={ergebnis.offen.length ? "danger" : "ok"}
             sub={ergebnis.offen.length ? "nicht deckbar" : "vollständig gedeckt"} />
         </KpiRow>
+
+        {/* Tageswünsche der Beschäftigten: nur Zählwerte über den Betrieb (unter der Mindestgruppe keine Zahlen), nie eine Person. */}
+        {tageswunschZeile(ergebnis.tageswunsch) && <p>{tageswunschZeile(ergebnis.tageswunsch)}</p>}
 
         {ergebnis.gesetzt.length === 0 && ergebnis.offen.length === 0 && (
           <div style={{ marginTop: 18 }}><Leer titel="Nichts zu tun"
@@ -88,13 +155,15 @@ export function Assistent({ sitz, ym, akt, onClose }) {
           </div>
         </>)}
 
+        {fehler && <div style={{ marginTop: 14 }}><Fehlerband>{fehler}</Fehlerband></div>}
+
         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 22,
           paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
-          <Btn kind="quiet" onClick={() => setErgebnis(null)}>Neu rechnen</Btn>
-          <Btn kind="quiet" onClick={onClose}>Verwerfen</Btn>
-          <Btn kind="primary" disabled={!ergebnis.gesetzt.length}
-            onClick={() => { akt.uebernehmeVorschlag(ergebnis); onClose(); }}>
-            {ergebnis.gesetzt.length} Einteilungen übernehmen</Btn>
+          <Btn kind="quiet" disabled={speichert} onClick={() => { setFehler(null); setErgebnis(null); }}>Neu rechnen</Btn>
+          <Btn kind="quiet" disabled={speichert} onClick={onClose}>Verwerfen</Btn>
+          <Btn kind="primary" disabled={!ergebnis.gesetzt.length || speichert}
+            onClick={uebernehmen}>
+            {speichert ? "speichert …" : `${ergebnis.gesetzt.length} Einteilungen übernehmen`}</Btn>
         </div>
       </div>)}
     </Sheet>);

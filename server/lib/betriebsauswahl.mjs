@@ -4,13 +4,18 @@ import {
 } from "./accounts.mjs";
 import { HERKUNFT_KONTO } from "./arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "./bestand.mjs";
-import { wirksameRolle, eigenerMandant, sitzungsRolleBekannt } from "./rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt } from "./rechte.mjs";
 import { sitzungAnlegen, sitzungBeenden, sitzungsSchluessel, dauerFuer } from "./sitzungen.mjs";
 import { kontoSitzungFuerArbeit, kennungBrauchbar, markerAnlegen, markerLoeschen }
   from "./accountsitzungen.mjs";
 import { rollenPflicht, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
-import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { stelleDerKennung } from "./erstbefuellung.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { heuteBerlin } from "./zeiterfassung.mjs";
+import { vertragszugriffLaden } from "./vertragsstatus-ablage.mjs";
 
 /* ==========================================================================
    VOM ACCOUNT IN EINEN BETRIEB
@@ -116,18 +121,34 @@ const anzeigbar = (m) => m && m.status === "aktiv" && !!m.person;
  * @param {string} accountId
  * @returns {Promise<{ok: true, mitgliedschaften: {raum: string, name: string}[]}>}
  */
-export async function mitgliedschaftenFuerAuswahl(store, accountId) {
+export async function mitgliedschaftenFuerAuswahl(store, accountId, { vorLesen = null } = {}) {
   const alle = await mitgliedschaftenDesAccounts(store, accountId, { nurAktive: true });
+  const heute = heuteBerlin();
   const aus = [];
   for (const m of alle) {
     if (!anzeigbar(m)) continue;
+    if (m.mandantId !== undefined && m.mandantId !== null && m.mandantId !== "") {
+      const zugM = await vertragszugriffLaden(store, {
+        raum: m.raum,
+        mandantId: String(m.mandantId),
+        rolle: m.rolle,
+        zweck: "lesen",
+        quelle: "sitzung",
+        heute,
+        schalterAn: true,
+      }).catch(() => null);
+      if (zugM && !zugM.erlaubt && (zugM.fall === "abgeschlossen" || zugM.fall === "export_beendet")) continue;
+    }
     let name = m.raum;
+    /* `vorLesen` (Lesegrenze) belegt vor dem Lesen und gibt die Freigabe zurück; seine Absage wird nicht verschluckt. */
+    const frei = vorLesen ? await vorLesen(m.raum) : null;
     try {
       const gelesen = await bestandLesen(store, m.raum);
-      const mandant = gelesen && gelesen.bestand
-        ? eigenerMandant(gelesen.bestand, { betrieb: m.betrieb }) : null;
+      const stelle = gelesen && gelesen.bestand ? stelleDerKennung(gelesen.bestand, m.mandantId) : null;
+      const mandant = stelle !== null ? gelesen.bestand.mandanten[stelle] : null;
       if (mandant && mandant.name) name = String(mandant.name);
     } catch { /* Name unbekannt (auch bei vorübergehendem Lesefehler), Raum bleibt anwählbar */ }
+    finally { if (frei) frei(); }
     aus.push({ raum: m.raum, name });
   }
   return { ok: true, mitgliedschaften: aus };
@@ -166,13 +187,14 @@ function kennungZulaessig(felder, m, rolle, mandant) {
  * @param {object} store  Ablage „centric"
  * @param {{accountId?: string, raum?: unknown,
  *   kontoSitzung?: ({id?: unknown, bis?: unknown}|null),
- *   jetzt?: () => number, kontoAblage?: (object|null)}} o
+ *   jetzt?: () => number, kontoAblage?: (object|null),
+ *   vorLesen?: (((raum: string) => Promise<unknown>)|null)}} o
  * @returns {Promise<{ok: true, token: string, gueltigBis: number, raum: string,
  *     name: string, rolle: string, person: string, betrieb: number}
- *   |{ok: false, grund: string}>}
+ *   |{ok: false, grund: string, vertragsSperre?: {status: number, code: (string|null), fehler: (string|null), leseUndExportNur?: boolean, exportEnde?: string}}>}
  */
 export async function betriebWaehlen(store,
-  { accountId, raum, kontoSitzung = null, jetzt = Date.now, kontoAblage = null } = {}) {
+  { accountId, raum, kontoSitzung = null, jetzt = Date.now, kontoAblage = null, vorLesen = null } = {}) {
   /** @type {(grund: string) => {ok: false, grund: string}} */
   const absage = (grund) => ({ ok: false, grund });
 
@@ -222,6 +244,9 @@ export async function betriebWaehlen(store,
 
   /* „Nicht lesbar" oder „gerade gesperrt" ist nicht „kein Bestand": weiterreichen
      (→ 503), statt den Betrieb als fehlend abzulehnen (bestand.mjs, voruebergehend). */
+  /* Lesegrenze (lib/lesegrenze.mjs): vor dem Lesen; bei Auslastung wirft sie, angelegt ist dann nichts. */
+  if (vorLesen) await vorLesen(raum);
+  const gelesenAm = jetzt();
   const gelesen = await bestandLesen(store, raum).catch((e) => { if (voruebergehend(e)) throw e; return null; });
   if (!gelesen || !gelesen.bestand) return absage("kein-bestand");
 
@@ -230,15 +255,25 @@ export async function betriebWaehlen(store,
      und wenn es auseinanderläuft — ein Mandant wurde entfernt, die Indizes
      verschoben —, dann öffnet dieser Weg nichts: Ein falscher Index wäre ein
      Zugang zum falschen Betrieb im selben Raum. */
-  const mandant = eigenerMandant(gelesen.bestand, { betrieb: m.betrieb });
-  if (!mandant) return absage("kein-mandant");
-  if (String(mandant.id) !== String(m.mandantId)) return absage("mandant-verschoben");
+  /* W225 (Betreibervorgabe 07.12.): maßgeblich ist allein die Kennung der Mitgliedschaft. Steht sie genau einmal im
+     Raum, gilt ihre JETZIGE Stelle — auch nach Löschen oder Umsortieren davor; doppelt oder fehlend: nichts. Wurde der
+     Betrieb nach dem Entstehen der Mitgliedschaft entfernt (auch wieder eingefügt), gilt sie nicht (betriebsfolge.mjs). */
+  const stelle = stelleDerKennung(gelesen.bestand, m.mandantId);
+  if (stelle === null) return absage("kein-mandant");
+  /* Maßgeblich ist das Entstehen der Mitgliedschaft (eingeladenAm), nicht ihre Aktivierung: Eine vor der Entfernung
+     ausgesprochene Einladung, nach dem Wiedereinfügen angenommen, wäre sonst ein Erbe. */
+  if (bindungEntwertet(gelesen.bestand, m.mandantId, m.eingeladenAm)) return absage("betrieb-entfernt");
+  const mandant = gelesen.bestand.mandanten[stelle];
+  if (!mandant || typeof mandant !== "object" || String(mandant.id) !== String(m.mandantId)) return absage("kein-mandant");
 
   /* Die Person muss es wirklich geben. Ohne sie gibt es keine Rolle, die
      sich ableiten ließe. */
   const person = (Array.isArray(mandant.personen) ? mandant.personen : [])
     .find((p) => p && String(p.id) === String(m.person));
   if (!person) return absage("person-fehlt");
+  /* Dieselbe strenge Regel wie arbeitssitzungPruefen (sitzungPersonGilt → aktivePerson):
+     genau einmal im Betrieb, nicht anonymisiert, aktiv, nicht ausgetreten, Zugang ruht nicht. */
+  if (!aktivePerson(mandant, m.person, heuteBerlin(new Date(jetzt())))) return absage("person-fort");
 
   /* Die Felder der Arbeitssitzung. Gespeichert wird die Rolle der
      Mitgliedschaft; was gilt, entscheidet `wirksameRolle` bei jeder Anfrage
@@ -251,7 +286,9 @@ export async function betriebWaehlen(store,
     name: `${person.vorname || ""} ${person.nachname || ""}`.trim() || String(person.id),
     rolle: m.rolle,
     person: m.person,
-    betrieb: m.betrieb,
+    betrieb: stelle,
+    /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung (betriebsfolge.mjs, bindungSeit). */
+    bindungSeit: gelesenAm,
     einheit: m.einheit ?? null,
     /* Der Anker, an dem diese Sitzung hängt. Vier Werte, alle aus der
        Ablage: die Kennung aus der geprüften Account-Sitzung, Epoche aus dem
@@ -268,6 +305,30 @@ export async function betriebWaehlen(store,
      eine Oberfläche weiß, was sie anzeigen darf; verbindlich ist sie
      ohnehin erst wieder bei der nächsten Anfrage. */
   const rolle = wirksameRolle(felder, gelesen.bestand) || m.rolle;
+
+  /* § 11 (BE19): Nach Vertragsende / Abschluss kein Betriebsbeitritt; im Exportfenster nur berechtigte Lese-/Exportrollen. */
+  const zugW = await vertragszugriffLaden(store, {
+    raum,
+    mandantId: String(mandant.id),
+    rolle,
+    zweck: "lesen",
+    quelle: "sitzung",
+    heute: heuteBerlin(new Date(jetzt())),
+    schalterAn: true,
+  });
+  if (!zugW.erlaubt) {
+    return {
+      ok: false,
+      grund: zugW.code || "VERTRAG_UNLESBAR",
+      vertragsSperre: {
+        status: zugW.status,
+        code: zugW.code,
+        fehler: zugW.grund,
+        ...(zugW.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(zugW.exportEnde ? { exportEnde: zugW.exportEnde } : {}),
+      },
+    };
+  }
 
   /* SI-P4, Review-Auflage M1: Ein Konto kennt (noch) keinen zweiten Faktor. Unter Pflicht
      (CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1) öffnet dieser Weg deshalb keinen Betrieb mit den Rechten von Leitung,
@@ -292,6 +353,10 @@ export async function betriebWaehlen(store,
   try { faktorAktiv = await kontoFaktorAktiv(store, accountId); } catch { faktorAktiv = null; }
   const mitFaktor = faktorAktiv === true && !!(kontoMitFaktor && kontoMitFaktor.ok && kontoMitFaktor.zweifaktor === true);
   if (faktorAktiv !== false && !mitFaktor) return absage("zweifaktor-pflicht");
+  /* W30-F8 (BE-2 A1, Tiefenschutz wie accountanmeldung.mjs / arbeitssitzung.mjs): Zeigt die Ablage keinen aktiven
+     Faktor, prüft betriebWaehlen das Konto-Widerrufbuch direkt — eine Sitzung ohne Faktor öffnet keinen Betrieb,
+     wenn der Faktor laut Buch Pflicht ist (fail-closed; nicht prüfbar wirft → 503 wie kontoZugangImBuch). */
+  if (!mitFaktor && await kontoFaktorPflichtImBuch(store, accountId)) return absage("zweifaktor-pflicht");
   /* OPT-4: Die Pflicht gilt auch je Konto (`faktorPflicht`, gesetzt mit dem Ersteinrichtungscode) — unabhängig vom
      Schalter, wie `pflichtErzwungen` für einen Zugang aus der Ersteinrichtung. Maßgeblich sind wieder beide Rollen. */
   const kontoPflicht = konto.faktorPflicht === true;
@@ -314,13 +379,15 @@ export async function betriebWaehlen(store,
   if (kennungZulaessig(felder, m, rolle, mandant)) felder.mandantId = String(mandant.id);
 
   /* Die Arbeit überlebt ihre Anmeldung nicht: Die Dauer endet spätestens mit
-     der Account-Sitzung. */
-  const dauer = Math.min(dauerFuer(rolle), asBis - jetzt());
+     der Account-Sitzung. Ein einzelner Zeitstempel `nun` verhindert, dass
+     Dauerberechnung, Sitzung und Marker um eine Millisekunde auseinanderlaufen. */
+  const nun = jetzt();
+  const dauer = Math.min(dauerFuer(rolle), asBis - nun);
   if (!(dauer > 0)) return absage("konto-sitzung");
 
   let angelegt;
   try {
-    angelegt = await sitzungAnlegen(felder, dauer, { jetzt });
+    angelegt = await sitzungAnlegen(felder, dauer, { jetzt: () => nun });
   } catch {
     /* Ohne Sitzung kein Zugang. Kein halbes Ergebnis. */
     return absage("speichern");
@@ -331,7 +398,7 @@ export async function betriebWaehlen(store,
      Anmeldung gilt, und der Aufräumlauf findet sie später. */
   const arbeitsId = sitzungsSchluessel(angelegt.token).slice(2);
   await markerAnlegen(String(asId), arbeitsId,
-    { seit: jetzt(), bis: angelegt.gueltigBis }, { ablage: kontoAblage });
+    { seit: nun, bis: angelegt.gueltigBis }, { ablage: kontoAblage });
 
   /* Nachkontrolle: Zwischen der Prüfung der Anmeldung und dem Anlegen kann ein
      Logout gelaufen sein. Dann bekäme der Aufrufer ein Merkmal, das beim
@@ -347,5 +414,5 @@ export async function betriebWaehlen(store,
 
   return { ok: true, token: angelegt.token, gueltigBis: angelegt.gueltigBis,
     raum, name: mandant.name ? String(mandant.name) : raum,
-    rolle, person: m.person, betrieb: m.betrieb };
+    rolle, person: m.person, betrieb: stelle };
 }

@@ -106,11 +106,11 @@ export function sitzungAltweg(b, zugang, tag, neueId = () => uid("p")) {
 }
 
 /** Meldung, wenn ein Code ohne Person auf keine aktive Person seiner Rolle trifft. */
-export const OHNE_PERSON_TITEL = "Ihr Zugang ist keiner Person zugeordnet.";
+export const OHNE_PERSON_TITEL = "Dein Zugang ist keiner Person zugeordnet.";
 export const ohnePersonText = (betrieb, rolle) =>
   `In „${betrieb}" gibt es keine aktive Person mit der Rolle ${ROLLENBEZEICHNUNG[rolle] || rolle}, `
-  + "der dieser Zugangscode zugeordnet werden kann. Bitte wenden Sie sich an den Betreiber oder die Verwaltung "
-  + "Ihres Betriebs: Er kann den Code einer Person zuordnen oder einen personengebundenen Code ausstellen.";
+  + "der dieser Zugangscode zugeordnet werden kann. Bitte wende dich an den Betreiber oder die Verwaltung "
+  + "deines Betriebs: Er kann den Code einer Person zuordnen oder einen personengebundenen Code ausstellen.";
 
 /**
  * Löst den Zugang zu einer Sitzung der Oberfläche auf.

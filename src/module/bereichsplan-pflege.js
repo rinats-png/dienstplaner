@@ -21,11 +21,23 @@
                       Modulprotokoll, nur lesend) — nur Leitung und Planung.
    ========================================================================== */
 import { createElement as h, useState, Fragment } from "react";
+import { statusZeile, useSpeicherStatus, useEntwurf, VERALTET, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
 import {
   pruefeBereiche, zuordnungSetzen, bereichHinzufuegen, bereichAendern, bereichSollSetzen, bereichEntfernen, BEREICH_GRENZEN, BEREICH_PROTOKOLL_ART,
   bereichsprotokollLueckeOffen, bereichsprotokollLueckeHoechstzahl,
 } from "../../server/lib/modul-bereichsplan.mjs";
-import { BereichsArchiv } from "./bereichsplan-archiv.js";
+import { BereichsArchiv, ARCHIV_ENTFERNEN_FREIGEGEBEN } from "./bereichsplan-archiv.js";
+import { istRettungsprofil, FunktionenPflege, FunktionsUebersicht, BesetzungsNachweis } from "./bereichsplan-rettung.js";
+import { modulNurLesen } from "../../server/lib/branchenmodule.mjs";
+
+/**
+ * W7-6: Was bei vollem Änderungsprotokoll zu tun ist. Platz schafft nur das Archivieren (Entfernen aus dem Live-Protokoll);
+ * solange es nicht freigegeben ist (bereichsplan-archiv.js), hilft nur der Betreiber.
+ * @param {boolean} [freigegeben]
+ */
+export const archivHinweis = (freigegeben = ARCHIV_ENTFERNEN_FREIGEGEBEN) => (freigegeben === true
+  ? "Bitte archivieren."
+  : "Archivieren ist noch nicht freigegeben – bitte den Betreiber ansprechen.");
 
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
 const FELD = { display: "grid", gap: 4, maxWidth: "100%" };
@@ -47,6 +59,8 @@ export function bereichsSchreibeVon(k) {
   const akt = k && k.akt;
   const recht = k && k.bereichSchreiben;
   if (!k || (recht !== "voll" && recht !== "einheit") || !akt || typeof akt.setzeFeld !== "function") return null;
+  /* W7-5: ausgeschaltet heißt nur lesen (G3) — wie modulSchreibeVon; der Server wiese jede Änderung ab (modul-altwege.mjs). */
+  if (k.m && modulNurLesen(k.m, "bereichsplan")) return null;
   return (feld, wert) => {
     if (feld === "bereichsPlan" || (feld === "einheiten" && recht === "voll")) akt.setzeFeld(feld, wert);
   };
@@ -62,15 +76,19 @@ export function darfZuordnen(k, einheitId) {
 /** @param {{ m: any, einheitId: any, datum: string, personenImDienst: any[], schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function BereichsZuordnung({ m, einheitId, datum, personenImDienst, schreibe }) {
   const [fehler, setFehler] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
+  const konflikt = konfliktAktiv();
   const personen = Array.isArray(personenImDienst) ? personenImDienst : [];
   const einheit = einheitVon(m, einheitId);
   const bereiche = einheit && Array.isArray(einheit.bereiche) ? einheit.bereiche.filter((b) => b && b.id) : [];
   if (!schreibe || !personen.length || !bereiche.length) return null;
   const plan = m && m.bereichsPlan && typeof m.bereichsPlan === "object" ? m.bereichsPlan : {};
   const waehle = (person, wert) => {
+    if (konflikt) { setFehler(KONFLIKT_OFFEN); setStatus(""); return; }
     const r = zuordnungSetzen(m, person.id, datum, wert, einheitId);
-    if ("grund" in r) { setFehler(r.grund); return; }
+    if ("grund" in r) { setFehler(r.grund); setStatus(""); return; }
     setFehler("");
+    warte("Zuordnung übernommen — wird gespeichert.", m, "bereichsPlan", r.plan);
     schreibe("bereichsPlan", r.plan);
   };
   return h("div", { style: { ...RAHMEN, display: "grid", gap: 8 } },
@@ -79,23 +97,27 @@ export function BereichsZuordnung({ m, einheitId, datum, personenImDienst, schre
       const aktuell = plan[`${p.id}|${datum}`];
       const bekannt = bereiche.some((b) => b.id === aktuell);
       return h("label", { key: p.id, style: FELD }, personName(p),
-        h("select", { "aria-label": `Bereich für ${personName(p)} am ${datum}`, style: EINGABE,
+        h("select", { "aria-label": `Bereich für ${personName(p)} am ${datum}`, style: EINGABE, disabled: konflikt,
           value: aktuell === undefined ? "" : aktuell, onChange: (e) => waehle(p, e.target.value) },
         h("option", { value: "" }, "— nicht zugeordnet —"),
         aktuell !== undefined && !bekannt && h("option", { value: aktuell }, "anderer Bereich"),
         bereiche.map((b) => h("option", { key: b.id, value: b.id }, b.name))));
     }),
-    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler));
+    konfliktZeile(konflikt),
+    fehler && h("p", { role: "alert", style: { margin: 0 } }, fehler),
+    statusZeile(status));
 }
 
 /** @param {{ m: any, einheitId: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function BereichsPflege({ m, einheitId, schreibe }) {
   const gespeichert = Array.isArray(m && m.einheiten) ? m.einheiten : [];
-  const [entwurf, setEntwurf] = useState(gespeichert);
+  const [entwurf, setEntwurf, veraltet, verwerfen] = useEntwurf(gespeichert);
   const [meldung, setMeldung] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", null, "Die Bereiche einer Einheit pflegt die Leitung oder die Planung.");
   const einheit = einheitVon({ einheiten: entwurf }, einheitId);
   if (!einheit) return null;
+  const konflikt = konfliktAktiv();
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const bereiche = Array.isArray(einheit.bereiche) ? einheit.bereiche : [];
   const fehler = pruefeBereiche(entwurf);
@@ -111,15 +133,20 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
         h("input", { value: b.name, maxLength: BEREICH_GRENZEN.textMax, style: EINGABE,
           onChange: (e) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { name: e.target.value })) })),
       dienstarten.map((d) => h("label", { key: d.id, style: FELD }, `Soll im Dienst ${d.name || d.id}`,
-        h("input", { type: "number", min: 0, max: BEREICH_GRENZEN.sollMax, step: 1, style: EINGABE,
+        h("input", { type: "number", inputMode: "numeric", min: 0, max: BEREICH_GRENZEN.sollMax, step: 1, style: EINGABE,
           value: b.soll && b.soll[d.id] !== undefined ? b.soll[d.id] : "",
           onChange: (e) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { soll: bereichSollSetzen(b.soll, d.id, e.target.value === "" ? undefined : Number(e.target.value)) })) }))),
+      istRettungsprofil(m) && h(FunktionenPflege, { m, bereich: b,
+        aendere: (funktionen) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { funktionen })) }),
       h("div", null, knopf(`Bereich ${b.name} entfernen`, () => entferne(b.id))))),
     h("div", { style: ZEILE }, knopf("Bereich hinzufügen", () => setEntwurf(bereichHinzufuegen(entwurf, einheitId, "", m.bereichsPlan)))),
-    (meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, fehler || meldung),
+    (veraltet || fehler) ? h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler)
+      : meldung ? h("p", { role: "status", "aria-live": "polite", style: { margin: 0 } }, meldung) : null,
+    konfliktZeile(konflikt),
+    statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Änderungen übernehmen", () => { schreibe("einheiten", entwurf); setMeldung("Übernommen — wird gespeichert."); }, { disabled: !geaendert || !!fehler }),
-      knopf("Verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); }, { disabled: !geaendert })));
+      knopf("Änderungen übernehmen", () => { if (veraltet || konflikt) { setMeldung(konflikt ? KONFLIKT_OFFEN : VERALTET); return; } schreibe("einheiten", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "einheiten", entwurf); }, { disabled: !geaendert || !!fehler || veraltet || konflikt }),
+      knopf("Verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 
 /** Höchstens so viele Einträge zeigt die Liste (die jüngsten zuerst). */
@@ -157,10 +184,10 @@ export function BereichsProtokoll({ m, einheitId }) {
   return h("section", { "aria-label": "Änderungsprotokoll der Zuordnungen", style: { ...RAHMEN, display: "grid", gap: 6 } },
     h("h3", { style: { margin: 0, fontSize: 15 } }, "Änderungsprotokoll der Zuordnungen"),
     luecke && h("p", { role: "status", style: { margin: 0 } },
-      `Kontingent erschöpft – Änderungen von Leitung und Planung ab ${String(luecke.am || "").slice(0, 16).replace("T", " ")} ohne Einzelnachweis, bitte archivieren.`),
+      `Kontingent erschöpft – Änderungen von Leitung und Planung ab ${String(luecke.am || "").slice(0, 16).replace("T", " ")} ohne Einzelnachweis. ${archivHinweis()}`),
     hoechstzahl && h("p", { role: "status", style: { margin: 0 } },
       "Höchstzahl der Lückenvermerke erreicht – ist das Kontingent von Leitung und Planung erschöpft, entstehen Änderungen ohne Einzelnachweis "
-      + "und ohne weiteren Vermerk. Bitte regelmäßig archivieren."),
+      + `und ohne weiteren Vermerk. ${ARCHIV_ENTFERNEN_FREIGEGEBEN ? "Bitte regelmäßig archivieren." : archivHinweis()}`),
     !eintraege.length ? h("p", { style: { margin: 0 } }, "Keine Änderungen der Zuordnungen in dieser Einheit.")
       : h("ul", { style: { margin: 0, paddingLeft: 18, display: "grid", gap: 4 } }, eintraege.map((x, i) => h("li", { key: `${x.am}-${i}` },
         `${String(x.am || "").slice(0, 16).replace("T", " ")} · ${wer(x.von)} (${rolleWort(x)}`
@@ -173,10 +200,14 @@ export function BereichsErgaenzung({ k }) {
   const schreibe = bereichsSchreibeVon(k);
   const zuordnen = schreibe && darfZuordnen(k, k.einheitId) ? schreibe : null;
   const pflegen = k.bereichSchreiben === "voll" ? schreibe : null;
+  const rettung = istRettungsprofil(k.m);
   return h(Fragment, null,
+    /* WP-19.R: nur im Rettungsdienst. Funktionen nur, wo die Rolle die Qualifikationen der Eingeteilten vollständig bekommt. */
+    rettung && darfZuordnen(k, k.einheitId) && h(FunktionsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
     h(BereichsZuordnung, { m: k.m, einheitId: k.einheitId, datum: k.datum, personenImDienst: k.personenImDienst, schreibe: zuordnen }),
     pflegen && h(BereichsPflege, { key: String(k.einheitId), m: k.m, einheitId: k.einheitId, schreibe: pflegen }),
     pflegen && h(BereichsProtokoll, { m: k.m, einheitId: k.einheitId }),
+    rettung && h(BesetzungsNachweis, { k }),
     /* Archivierung des Protokolls (E7 b): nur Leitung (k.protokollArchiv), Export; das Entfernen ist gesperrt (bereichsplan-archiv.js). */
     pflegen && h(BereichsArchiv, { k }));
 }

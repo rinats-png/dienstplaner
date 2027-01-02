@@ -67,7 +67,7 @@ beforeAll(async () => {
   D = await import("../server/lib/datenschutzlauf.mjs");
   A = await import("../server/lib/aufbewahrung.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [
-    betrieb("m1", [person("a1", "mitarbeiter", { notfallkontakt: "Mutter 0151", iban: "DE00 1234" }),
+    betrieb("m1", [person("a1", "mitarbeiter", { notfallkontakt: "Mutter 0151", iban: "DE00 1234", thema: "dunkel", weckzeit: { aktiv: true } }),
       person("b1"), person("l1", "leitung"), person("s1", "subplaner"), person("r1", "betriebsrat"), person("p1", "planer")], {
       abweichungen: { [`a1|${HEUTE}`]: "F", [`b1|${HEUTE}`]: "F" },
       erfassung: { "a1|2026-10-05": { start: "06:00", ende: "14:10", bestaetigt: true, grund: "" } },
@@ -121,7 +121,9 @@ describe("Art. 15: GET /api/auskunft", () => {
   it("M3: als Tauschpartner einen fremden Antrag nur im Gerüst — ohne Text, Antwort, Interessenten", async () => {
     const a = await anfrage("/api/auskunft", { token: await sitzung(RAUM, "a1", "mitarbeiter", "m1") });
     const q2 = a.antraege.find((x) => x.id === "q2");
-    expect(q2).toEqual({ id: "q2", typ: "tausch", von: "2026-12-05", bis: "2026-12-05", status: "offen", personId: "b1", partnerId: "a1" });
+    /* W57 (A5, Betreiberentscheidung 04.12. Nr. 7): Dritte nur in eigenen Anträgen und Mitteilungen — das Gerüst eines
+       fremden Antrags nennt die antragstellende Person nicht mehr (vorher personId: "b1"), sondern fremderAntrag: true. */
+    expect(q2).toEqual({ id: "q2", typ: "tausch", von: "2026-12-05", bis: "2026-12-05", status: "offen", partnerId: "a1", fremderAntrag: true });
     expect(JSON.stringify(a)).not.toContain("Arzttermin");
     expect(a.antraege.find((x) => x.id === "q1")).toMatchObject({ typ: "urlaub" });
   });
@@ -150,9 +152,14 @@ describe("Art. 15: GET /api/auskunft", () => {
     expect(a.person.id).toBe("a1");
     expect(a.stempel.length).toBeGreaterThan(0);
     for (const f of ["protokoll", "pushAnmeldung", "kalenderverweis", "konto"]) expect(a[f], f).toBeUndefined();
+    /* C1 (2026-12-01): persönliche Anzeige- und Benachrichtigungseinstellungen sieht die Leitung nicht (sicht.mjs
+       EIGENE_EINSTELLUNGEN) — sie fehlen und der Hinweis nennt sie; die eigene Auskunft enthält sie. */
+    for (const f of ["thema", "weckzeit"]) expect(a.person[f], f).toBeUndefined();
+    expect(a.hinweis).toMatch(/persönliche Anzeige- und Benachrichtigungseinstellungen/);
     expect((await anfrage("/api/auskunft?person=x1", { token: t })).status).toBe(404);
     /* Die Person sieht in ihrer eigenen Auskunft, dass die Leitung Auskunft erteilt hat (Empfänger). */
     const selbst = await anfrage("/api/auskunft", { token: await sitzung(RAUM, "a1", "mitarbeiter", "m1") });
+    expect([selbst.person.thema, selbst.person.weckzeit]).toEqual(["dunkel", { aktiv: true }]);
     /* N-2: nur Rolle, Zeit und Art — keine Kennung, keine Herkunft der Leitung. */
     const ueberMich = selbst.protokoll.filter((r) => r.art === "auskunft" && r.rolle === "leitung");
     expect(ueberMich.length).toBeGreaterThan(0);
@@ -281,6 +288,21 @@ describe("Löschlauf nach Aufbewahrungsfristen auf dem Server", () => {
     expect((await B.bestandLesen(laden(), R)).stand).toBe(vorher);
   });
 
+  it("WP-I24: Der Lauf räumt den Stand „zuletzt gesehen“ der Änderungsübersicht einer anonymisierten Person ab, nicht den anderer", async () => {
+    const R = "dsgvo-aenderungsstand";
+    await B.bestandSchreiben(laden(), R, alterBetrieb(), { durch: "Pruefung" });
+    const S = { ...(await import("../server/lib/aenderungsstand.mjs")), ...(await import("../server/lib/engine/aenderungen.mjs")) };
+    const zellen = { version: S.AENDERUNGEN_VERSION, von: "2026-10-05", bis: "2026-10-06", personen: ["p1"], zellen: { p1: ["F", "-"] }, dienste: { F: { kurz: "F", beginn: "06:00", ende: "14:00" } } };
+    const jetzt = FEST.getTime();
+    expect(await S.standSchreiben(laden(), { raum: R, person: "p1", betrieb: "m1", art: "eigen" }, zellen, jetzt)).toBe(true);
+    expect(await S.standSchreiben(laden(), { raum: R, person: "p2", betrieb: "m1", art: "eigen" }, { ...zellen, personen: ["p2"], zellen: { p2: ["F", "-"] } }, jetzt)).toBe(true);
+    const v = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    expect(v.fehler.filter((f) => f.raum === R)).toEqual([]);
+    expect((await B.bestandLesen(laden(), R)).bestand.mandanten[0].personen.find((p) => p.id === "p2").anonym).toBe(true);
+    expect(await laden().get(S.standSchluessel(R, "p2"), { type: "json" })).toBeNull();
+    expect(await laden().get(S.standSchluessel(R, "p1"), { type: "json" })).not.toBeNull();
+  });
+
   it("H2: Frist 1 Monat (in der Ablage) löscht trotzdem keine Plan-, Zeit- oder Stempeldaten unter 24 Monaten", async () => {
     const R = "dsgvo-untergrenze";
     await B.bestandSchreiben(laden(), R, alterBetrieb({ aufbewahrung: { plandatenMonate: 1 } }), { durch: "Pruefung" });
@@ -376,7 +398,12 @@ describe("In-App-Sicherungen nach festem Plan (F-26)", () => {
     await laden().setJSON(`sicherung:${R}:${alt}`, { x: 1 }, { metadata: { zeit: "2026-06-01T10:00:00.000Z", automatisch: "ja" } });
     await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "vorschau" });
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
-    await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    /* S-8: die Regel der In-App-Sicherungen ist vorläufig — im Modus „an“ bleibt die Sicherung, nur gezählt. */
+    const an = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
+    expect(an.sicherungenZurueckgehalten).toBeGreaterThanOrEqual(1);
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an", regeln: alleBestaetigt() });
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toBeNull();
   }, 30000);                 // zwei Läufe über alle Räume dieser Ablage, unter Windows-Last über 5 s
   it("T-15: der Plan zählt Sicherungen über 90 Tage — auch die, die als neueste behalten werden", () => {
@@ -399,6 +426,114 @@ describe("In-App-Sicherungen nach festem Plan (F-26)", () => {
     expect(v.sicherungenGeloescht).toBe(0);
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
   }, 30000);
+  it("S-9 Block 6.1: CENTRIC_RESTIC_STAFFEL=variante1 steuert den wirksamen 30-Tage-Plan (nicht nur Vergleichszähler)", async () => {
+    expect(D.sicherungsplanAusUmgebung(undefined)).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN });
+    expect(D.sicherungsplanAusUmgebung("")).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN });
+    expect(D.sicherungsplanAusUmgebung("variante1")).toMatchObject({ staffel: "variante1", gewahlterPlan: D.SICHERUNGS_PLAN_VARIANTE_1 });
+    expect(D.sicherungsplanAusUmgebung("ungueltig")).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, ungueltig: true });
+    expect(D.sicherungsplanAusUmgebung("ist")).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, ungueltig: true });
+
+    const erstelleIsoStore = () => {
+      const m = new Map();
+      const s = {
+        async get(k, opt) {
+          const entry = m.get(k);
+          if (!entry) return null;
+          return opt && opt.type === "json" ? JSON.parse(entry.data) : entry.data;
+        },
+        async getMetadata(k) {
+          const entry = m.get(k);
+          return entry ? { metadata: entry.metadata, etag: entry.etag } : null;
+        },
+        async getWithMetadata(k, opt) {
+          const entry = m.get(k);
+          if (!entry) return null;
+          return { data: opt && opt.type === "json" ? JSON.parse(entry.data) : entry.data, metadata: entry.metadata, etag: entry.etag };
+        },
+        async setJSON(k, v, opt) {
+          m.set(k, { data: JSON.stringify(v), metadata: (opt && opt.metadata) || {}, etag: '"1"' });
+        },
+        async setJSONWennNeu(k, v, opt) {
+          if (m.has(k)) return false;
+          await s.setJSON(k, v, opt);
+          return true;
+        },
+        async delete(k) { m.delete(k); },
+        async list({ prefix = "" } = {}) {
+          return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })) };
+        },
+      };
+      return { store: s, keys: () => [...m.keys()].sort() };
+    };
+    const befuelle = async (s) => {
+      await s.setJSON("kern:r-v1", { version: 9, mandanten: [betrieb("m1", [person("p1")])] });
+      for (let i = 0; i < 20; i++) {
+        const zeit = new Date(JETZT.getTime() - (40 + i) * 86400000).toISOString();
+        await s.setJSON(`sicherung:r-v1:v1-${String(i).padStart(2, "0")}`, { i }, {
+          metadata: { zeit, mandantId: "m1", ...(i === 0 ? { verwendbar: true } : {}) },
+        });
+      }
+    };
+
+    const vorherEnv = process.env.CENTRIC_RESTIC_STAFFEL;
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    try {
+      process.env.CENTRIC_RESTIC_STAFFEL = "variante1";
+      const iso1 = erstelleIsoStore();
+      await befuelle(iso1.store);
+      const vor = await D.datenschutzLauf(iso1.store, { jetzt: JETZT, spur: false, modus: "vorschau" });
+      expect(vor.sicherungsplanAuswahl).toMatchObject({ staffel: "variante1", gewahlterPlan: D.SICHERUNGS_PLAN_VARIANTE_1, quelle: "umgebung" });
+      expect(vor.sicherungsplanAuswahl.grund).toMatch(/CENTRIC_RESTIC_STAFFEL=variante1/);
+      expect(vor.sicherungenFaellig).toBe(19);
+      expect(vor.sicherungenGeloescht).toBe(0);
+      expect(vor.sicherungenZurueckgehalten).toBe(0);
+      expect(vor.sicherungenAelterHoechstalter).toBe(20);
+      expect(vor.sicherungenAelterHoechstalterBehalten).toBe(1);
+      expect(vor.sicherungenLetzteGeschuetzt).toBe(1);
+      expect(vor.sicherungenAlterWarnung).toBe(true);
+      expect(vor.s9ErstfreigabeHinweis.sicherungenAelterAls30Tage).toBe(20);
+      expect(vor.s9ErstfreigabeHinweis.sicherungenAelterAls90Tage).toBe(0);
+      expect(iso1.keys().filter((k) => k.startsWith("sicherung:r-v1:"))).toHaveLength(20);
+
+      /* Vorläufige Regel hält auch bei modus „an“ und Variante 1 alle 19 zurück. */
+      const gesperrt = await D.datenschutzLauf(iso1.store, { jetzt: JETZT, spur: false, modus: "an" });
+      expect(gesperrt.sicherungenZurueckgehalten).toBe(19);
+      expect(gesperrt.sicherungenGeloescht).toBe(0);
+      expect(iso1.keys().filter((k) => k.startsWith("sicherung:r-v1:"))).toHaveLength(20);
+
+      /* Bestätigte Regel: Variante 1 entfernt die 19 >30 T., schützt aber die letzte brauchbare Sicherung. */
+      const scharf = await D.datenschutzLauf(iso1.store, { jetzt: JETZT, spur: false, modus: "an", regeln: alleBestaetigt() });
+      expect(scharf.sicherungenGeloescht).toBe(19);
+      expect(scharf.sicherungenLetzteGeschuetzt).toBe(1);
+      expect(iso1.keys().filter((k) => k.startsWith("sicherung:r-v1:"))).toEqual(["sicherung:r-v1:v1-00"]);
+
+      /* Unbekannter Umgebungswert fällt fail-closed auf 90d-Standard zurück (keine stille Verkürzung). */
+      process.env.CENTRIC_RESTIC_STAFFEL = "ungueltig";
+      const iso2 = erstelleIsoStore();
+      await befuelle(iso2.store);
+      const ungueltig = await D.datenschutzLauf(iso2.store, { jetzt: JETZT, spur: false, modus: "vorschau" });
+      expect(ungueltig.sicherungsplanAuswahl).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, quelle: "umgebung-ungueltig", ungueltig: true });
+      expect(ungueltig.fehler.some((f) => /CENTRIC_RESTIC_STAFFEL/.test(f.grund))).toBe(true);
+      expect(ungueltig.sicherungenFaellig).toBe(0);
+      expect(ungueltig.sicherungenAelterHoechstalter).toBe(0);
+      expect(ungueltig.s9ErstfreigabeHinweis.sicherungenAelterAls30Tage).toBe(20);
+
+      /* Explizite Option steuert unabhängig von der Umgebung; ungültige Option fällt fail-closed zurück. */
+      delete process.env.CENTRIC_RESTIC_STAFFEL;
+      const optV1 = await D.datenschutzLauf(iso2.store, { jetzt: JETZT, spur: false, modus: "vorschau", sicherungsplan: D.SICHERUNGS_PLAN_VARIANTE_1 });
+      expect(optV1.sicherungsplanAuswahl).toMatchObject({ staffel: "variante1", gewahlterPlan: D.SICHERUNGS_PLAN_VARIANTE_1, quelle: "option" });
+      expect(optV1.sicherungenFaellig).toBe(19);
+      expect(optV1.sicherungenLetzteGeschuetzt).toBe(1);
+
+      const optBad = await D.datenschutzLauf(iso2.store, { jetzt: JETZT, spur: false, modus: "vorschau", sicherungsplan: "variante1" });
+      expect(optBad.sicherungsplanAuswahl).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, quelle: "option-ungueltig", ungueltig: true });
+      expect(optBad.fehler.some((f) => /sicherungsplan-Option/.test(f.grund))).toBe(true);
+      expect(optBad.sicherungenFaellig).toBe(0);
+    } finally {
+      if (vorherEnv === undefined) delete process.env.CENTRIC_RESTIC_STAFFEL;
+      else process.env.CENTRIC_RESTIC_STAFFEL = vorherEnv;
+    }
+  }, 30000);
 });
 
 describe("Spur und Zeitsteuerung", () => {
@@ -408,7 +543,11 @@ describe("Spur und Zeitsteuerung", () => {
     await spur.setJSON("2020-01-01/schreiben/alt", { zeit: "2020-01-01T00:00:00Z" });
     await D.datenschutzLauf(laden(), { spur: true, modus: "vorschau" });
     expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeTruthy();
+    /* S-8: die Regel der Spur ist vorläufig — erst bestätigt wird gelöscht. */
     await D.datenschutzLauf(laden(), { spur: true, modus: "an" });
+    expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeTruthy();
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    await D.datenschutzLauf(laden(), { spur: true, modus: "an", regeln: alleBestaetigt() });
     expect(await spur.get("2020-01-01/schreiben/alt", { type: "json" })).toBeNull();
   }, 30000);
   it("server.mjs führt den Datenschutzlauf täglich aus, gesteuert über CENTRIC_DATENSCHUTZLAUF", async () => {
@@ -448,7 +587,9 @@ describe("Review-Auflagen der Nachprüfung (N-1 bis N-4, M5-Rest)", () => {
     expect([A.fristWert(1.5), A.fristWert(0), A.fristWert(-3), A.fristWert(1e9), A.fristWert("x"), A.fristWert("36")])
       .toEqual([2, 1, 1, 600, 1, 36]);
     const app = appQuelle();
-    expect(app).toMatch(/\[k\]: fristWert\(v\)/);
+    const aufbQuelle = await readFile(new URL("../server/lib/aufbewahrung.mjs", import.meta.url), "utf8");
+    expect(app).toMatch(/setzeAufbewahrung:\s*\(k,\s*v\)\s*=>\s*mUpd\(\(m\)\s*=>\s*aufbewahrungSetzen\(m,\s*k,\s*v\),\s*null\)/);
+    expect(aufbQuelle).toMatch(/\[k\]: fristWert\(v\)/);
     expect(app).toMatch(/min=\{FRIST_GRENZEN\.min\} max=\{FRIST_GRENZEN\.max\} step="1"/);
     expect(app).not.toMatch(/Math\.max\(1, Number\(v\) \|\| 1\)/);
   });

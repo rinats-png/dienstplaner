@@ -49,21 +49,109 @@ export const ANBIETER_FEHLERKLASSEN = Object.freeze(["zeit", "begrenzt", "nicht_
 /** Felder, die ein Adapter vom Gateway bekommt (WP-I18: inkl. Modellkennung und Ausgabegrenze), ohne `signal`. */
 export const ANBIETER_EINGABE_FELDER = Object.freeze(["funktion", "stufe", "schemaVersion", "paket", "fremdtext", "modellKennung", "maxAusgabeTokens"]);
 const WIEDERHOLBAR = new Set(["begrenzt", "nicht_verfuegbar"]);
+const RETRY_AFTER_MAX_MS = 60_000;
+const VOR_TRANSPORT_KLASSEN = new Set(["nicht_freigegeben", "begrenzt", "nicht_verfuegbar"]);
 export const ANBIETER_ID_MUSTER = /^[a-z0-9][a-z0-9_.:-]{0,39}$/;
+export const AUFRUF_META_SYMBOL = Symbol.for("centric.ki.aufrufMeta");
+
+const META_KOSTENQUELLEN = new Set([
+  "anbieter_usage",
+  "batch_usage",
+  "nicht_abgerechnet_prompt_block",
+  "nicht_abgerechnet_fehler",
+  "nicht_abgerechnet_vor_transport",
+  "schaetzung_reservierung",
+  "unbekannt",
+]);
+const META_STATUS_SET = new Set([
+  "ok",
+  "fehler",
+  "zeit",
+  "begrenzt",
+  "nicht_verfuegbar",
+  "ungueltig",
+  "schema",
+  "zu_gross",
+  "nicht_freigegeben",
+  "safety_block",
+  "prompt_block",
+  "vor_transport",
+]);
+const META_VERSION_RE = /^[A-Za-z0-9._:/-]{1,128}$/;
+const META_ENUM_RE = /^[A-Z0-9_]{1,64}$/;
+
+const metaInt = (v, max = 1e9) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0);
+
+function metaBereinigen(roh) {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const t = roh.tokens && typeof roh.tokens === "object" && !Array.isArray(roh.tokens) ? roh.tokens : null;
+  const tokens = t ? Object.freeze({
+    eingabeUncached: metaInt(t.eingabeUncached),
+    cache: metaInt(t.cache),
+    toolUse: metaInt(t.toolUse),
+    eingabeGesamt: metaInt(t.eingabeGesamt),
+    ausgabeKandidaten: metaInt(t.ausgabeKandidaten),
+    thinking: metaInt(t.thinking),
+    ausgabeGesamt: metaInt(t.ausgabeGesamt),
+    gesamt: metaInt(t.gesamt),
+  }) : null;
+  const httpStatus = typeof roh.httpStatus === "number" && Number.isInteger(roh.httpStatus) && roh.httpStatus >= 100 && roh.httpStatus <= 599
+    ? roh.httpStatus
+    : null;
+  const modellVersion = typeof roh.modellVersion === "string" && META_VERSION_RE.test(roh.modellVersion) ? roh.modellVersion : null;
+  const finishReason = typeof roh.finishReason === "string" && META_ENUM_RE.test(roh.finishReason) ? roh.finishReason : null;
+  const promptBlockReason = typeof roh.promptBlockReason === "string" && META_ENUM_RE.test(roh.promptBlockReason) ? roh.promptBlockReason : null;
+  const kostenQuelle = typeof roh.kostenQuelle === "string" && META_KOSTENQUELLEN.has(roh.kostenQuelle) ? roh.kostenQuelle : "unbekannt";
+  const status = typeof roh.status === "string" && META_STATUS_SET.has(roh.status) ? roh.status : null;
+  const antwortzeitMs = typeof roh.antwortzeitMs === "number" && Number.isSafeInteger(roh.antwortzeitMs) && roh.antwortzeitMs >= 0 && roh.antwortzeitMs <= 3_600_000
+    ? roh.antwortzeitMs
+    : null;
+  return Object.freeze({
+    httpStatus,
+    modellVersion,
+    finishReason,
+    promptBlockReason,
+    kostenQuelle,
+    tokens,
+    vorTransport: roh.vorTransport === true,
+    antwortzeitMs,
+    status,
+  });
+}
+
+function metaKopieren(ziel, quelle) {
+  const m = quelle && typeof quelle === "object" ? metaBereinigen(quelle[AUFRUF_META_SYMBOL]) : null;
+  if (m) Object.defineProperty(ziel, AUFRUF_META_SYMBOL, { value: m, enumerable: false });
+  return ziel;
+}
 
 export class AnbieterFehler extends Error {
-  /** @param {string} klasse @param {string} [meldung] */
-  constructor(klasse, meldung = "Anbieterfehler") {
+  /** @param {string} klasse @param {string} [meldung] @param {{ vorTransport?: boolean, nichtWiederholbar?: boolean, retryAfterMs?: number | null }} [optionen] */
+  constructor(klasse, meldung = "Anbieterfehler", optionen = {}) {
     super(meldung);
     this.name = "AnbieterFehler";
     this.klasse = ANBIETER_FEHLERKLASSEN.includes(klasse) ? klasse : "nicht_verfuegbar";
+    this.vorTransport = VOR_TRANSPORT_KLASSEN.has(this.klasse) && optionen?.vorTransport === true;
+    this.nichtWiederholbar = optionen?.nichtWiederholbar === true;
+    this.retryAfterMs = Number.isSafeInteger(optionen?.retryAfterMs)
+      && optionen.retryAfterMs >= 0
+      && optionen.retryAfterMs <= RETRY_AFTER_MAX_MS
+      ? optionen.retryAfterMs
+      : null;
   }
-  get wiederholbar() { return WIEDERHOLBAR.has(this.klasse); }
+  get wiederholbar() { return !this.nichtWiederholbar && WIEDERHOLBAR.has(this.klasse); }
 }
 
 /** Jeder andere Fehler wird zu einer Klasse ohne seinen Text (A3). */
 export function alsAnbieterFehler(e) {
-  if (e instanceof AnbieterFehler) return new AnbieterFehler(e.klasse, "Anbieterfehler");
+  if (e instanceof AnbieterFehler) {
+    const kopie = new AnbieterFehler(e.klasse, "Anbieterfehler", {
+      vorTransport: e.vorTransport === true,
+      nichtWiederholbar: e.nichtWiederholbar === true,
+      retryAfterMs: e.retryAfterMs,
+    });
+    return metaKopieren(kopie, e);
+  }
   return new AnbieterFehler("nicht_verfuegbar", "Anbieterfehler");
 }
 
@@ -100,11 +188,11 @@ function einmal(anbieter, eingabe, ms, ausstehend, aussen) {
   let timer;
   let hoeren;
   const frist = new Promise((_, nein) => {
-    timer = setTimeout(() => { ctrl.abort(); nein(new AnbieterFehler("zeit", "Frist")); }, Math.max(1, ms));
+    timer = setTimeout(() => { ctrl.abort(new DOMException("Frist", "TimeoutError")); nein(new AnbieterFehler("zeit", "Frist")); }, Math.max(1, ms));
     if (timer && typeof timer.unref === "function") timer.unref();
     /* A6: Ein äußeres Abbruchsignal (Notschalter, Pause) bricht den laufenden Aufruf sofort ab. */
     if (aussen) {
-      const ab = () => { ctrl.abort(); nein(new AnbieterFehler("zeit", "abgebrochen")); };
+      const ab = () => { ctrl.abort(new DOMException("Abbruch", "AbortError")); nein(new AnbieterFehler("zeit", "abgebrochen")); };
       if (aussen.aborted) ab(); else { aussen.addEventListener("abort", ab, { once: true }); hoeren = () => aussen.removeEventListener("abort", ab); }
     }
   });
@@ -130,13 +218,17 @@ function einmal(anbieter, eingabe, ms, ausstehend, aussen) {
  * `maxWiederholungen` Mal und nur, wenn bis zur Deadline noch `minRestMs` bleiben.
  * @param {{ anbieter: any, eingabe: object, zeitJeVersuchMs: number, maxWiederholungen: number, deadline: number,
  *   minRestMs?: number, jetzt: () => number, schlafen: (ms: number) => Promise<void>,
- *   vorVersuch?: () => Promise<void>|void, signal?: AbortSignal, ausstehend?: { fertig: boolean, p: Promise<void> }[] }} o
+ *   vorVersuch?: () => Promise<void>|void, aufVersuchEnde?: (info: any) => void, signal?: AbortSignal, ausstehend?: { fertig: boolean, p: Promise<void> }[] }} o
  * @returns {Promise<{ ausgabe: unknown, nutzung: { eingabeToken: number|null, ausgabeToken: number|null }, versuche: number }>}
  */
 export async function aufrufen(o) {
   const { anbieter, eingabe, zeitJeVersuchMs, maxWiederholungen, deadline, jetzt, schlafen } = o;
   const minRest = o.minRestMs ?? 0;
   const kopie = deepFreeze(structuredClone(eingabe));
+  const melden = (info) => {
+    if (typeof o.aufVersuchEnde !== "function") return;
+    try { o.aufVersuchEnde(info); } catch { /* Beobachter stört nie */ }
+  };
   let versuch = 0;
   for (;;) {
     versuch++;
@@ -144,26 +236,60 @@ export async function aufrufen(o) {
     if (rest <= 0) throw new AnbieterFehler("zeit", "Frist");
     /* Vor JEDEM Versuch (nicht nur dem ersten): der Aufrufer prüft Schalter/Pause; seine Ausnahme geht unverändert nach oben. */
     if (typeof o.vorVersuch === "function") await o.vorVersuch();
+    const versuchStart = jetzt();
+    let schonGemeldet = false;
+    const einmalMelden = (info) => {
+      if (schonGemeldet) return;
+      schonGemeldet = true;
+      melden(info);
+    };
     try {
       const r = await einmal(anbieter, kopie, Math.min(zeitJeVersuchMs, rest), o.ausstehend, o.signal);
-      if (!r || typeof r !== "object") throw new AnbieterFehler("ungueltig", "leer");
+      const dauerMs = Math.max(0, Math.round(jetzt() - versuchStart));
+      if (!r || typeof r !== "object") {
+        einmalMelden({ versuch, stufe: kopie.stufe, dauerMs, ok: false, fehlerKlasse: "ungueltig", vorTransport: false, nutzung: null, meta: null });
+        throw new AnbieterFehler("ungueltig", "leer");
+      }
       const nutzung = nutzungBereinigen(r.nutzung);
+      const meta = metaBereinigen(r[AUFRUF_META_SYMBOL]);
       /* WP-I18/I15: eine Antwort über der Ausgabegrenze wird verworfen (nie gekürzt, nie eskaliert). */
       const max = kopie.maxAusgabeTokens;
       if (Number.isInteger(max) && max > 0) {
         if (nutzung.ausgabeToken !== null) {
-          if (nutzung.ausgabeToken > max) throw new AnbieterFehler("zu_gross", "Ausgabegrenze");
+          if (nutzung.ausgabeToken > max) {
+            einmalMelden({ versuch, stufe: kopie.stufe, dauerMs, ok: false, fehlerKlasse: "zu_gross", vorTransport: false, nutzung, meta });
+            throw new AnbieterFehler("zu_gross", "Ausgabegrenze");
+          }
         } else if (!ausgabeSicherInnerhalb(r.ausgabe, max)) {
           /* Review-Auflage A: kein (brauchbarer) Zählwert → Nachprüfung der Antwortlänge; was nicht sicher
              innerhalb der Grenze liegt, gilt als Überschreitung (fail closed, nie ungeprüft durchlassen). */
+          einmalMelden({ versuch, stufe: kopie.stufe, dauerMs, ok: false, fehlerKlasse: "zu_gross", vorTransport: false, nutzung, meta });
           throw new AnbieterFehler("zu_gross", "Ausgabegrenze");
         }
       }
+      einmalMelden({ versuch, stufe: kopie.stufe, dauerMs, ok: true, fehlerKlasse: null, vorTransport: false, nutzung, meta });
       return { ausgabe: r.ausgabe, nutzung, versuche: versuch };
     } catch (e) {
       const f = alsAnbieterFehler(e);
-      if (!f.wiederholbar || versuch > maxWiederholungen || deadline - jetzt() < minRest) throw f;
-      await schlafen(Math.min(50 * 2 ** (versuch - 1), Math.max(0, deadline - jetzt())));
+      if (!schonGemeldet) {
+        const dauerMs = Math.max(0, Math.round(jetzt() - versuchStart));
+        einmalMelden({
+          versuch,
+          stufe: kopie.stufe,
+          dauerMs,
+          ok: false,
+          fehlerKlasse: f.klasse,
+          vorTransport: f.vorTransport === true,
+          nutzung: null,
+          meta: metaBereinigen(f[AUFRUF_META_SYMBOL]),
+        });
+      }
+      const rest = deadline - jetzt();
+      if (!f.wiederholbar || versuch > maxWiederholungen || rest < minRest) throw f;
+      const backoff = 50 * 2 ** (versuch - 1);
+      const warte = f.retryAfterMs !== null && f.retryAfterMs > 0 ? Math.max(backoff, f.retryAfterMs) : backoff;
+      if (rest - warte <= 0 || rest - warte < minRest) throw f;
+      await schlafen(warte);
     }
   }
 }

@@ -824,7 +824,7 @@ describe("Handler: 20-Stunden-Grenze beim Ausstempeln", { timeout: 20000 }, () =
     expect(e.eintrag).toMatchObject({ startAm: s.eintrag.startAm });
     expect(e.eintrag.endeAm).toMatch(iso);
     expect(uhrzeitBerlin(new Date(s.eintrag.startAm))).toBe(s.zeit);
-    expect(Object.keys(e.erfassung).sort()).toEqual(["bestaetigt", "ende", "grund", "start"]);
+    expect(Object.keys(e.erfassung).sort()).toEqual(["bestaetigt", "ende", "grund", "pruefstand", "start"]);
   });
   it("startAm ist maßgeblich: ein Beginn mit Uhrzeit von eben, aber startAm vor 21 Stunden, ist veraltet", async () => {
     const { bestand } = await B.bestandLesen(laden(), RAUM);

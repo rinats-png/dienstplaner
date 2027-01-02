@@ -1,6 +1,6 @@
 # Datenexport und Anbieterwechsel (Data Act)
 
-**Status: ENTWURF — nicht veröffentlichen.** Revision R2, Stand 2026-11-07. Keine Rechtsberatung, kein Kanzleigutachten. Ob und in welchem Umfang Kapitel VI der Verordnung (EU) 2023/2854 (Wechsel zwischen Datenverarbeitungsdiensten) auf CENTRIC anwendbar ist, wurde **nicht** gegen die amtliche Fassung geprüft; es werden hier keine Fristen, Entgeltregeln oder Ausnahmen der Verordnung behauptet. [ZU_KLAEREN: Anwendbarkeit, Pflichtinhalte der Verträge, Wechselfristen, Entgelte, Ausnahmen]
+**Status: ENTWURF — nicht veröffentlichen.** Revision R3.9, Stand 01.01.2027 (R3: 2026-12-28, R2: 2026-11-07). Keine Rechtsberatung, kein Kanzleigutachten (interne Betreiberprüfung in eigener Verantwortung; dauerhaftes Budget für freiwillige externe Prüfungen: 0,00 €). Nach Kapitel VI der Verordnung (EU) 2023/2854 (Data Act, insb. Art. 25 und Art. 29) gelten für erfasste Datenverarbeitungsdienste nach Art. 25 höchstens zwei Monate Ankündigungsfrist, regulär höchstens 30 Tage Übergangsphase (bei belegter technischer Unmöglichkeit die gesetzlichen Verlängerungsregeln) und danach mindestens 30 Kalendertage Abruf sowie ab dem **12.01.2027** ein **Wechselentgelt von 0,00 €** nach Art. 29 (keine Wechselgebühren mehr; Volltext-Gegenprüfung ausstehend). Ob und in welchem Umfang Kapitel VI auf CENTRIC anwendbar ist, wurde noch nicht abschließend gegen die amtliche Fassung geprüft. [ZU_KLAEREN: Anwendbarkeit, Pflichtinhalte der Verträge, Wechselfristen, etwaige Zusatzleistungen außerhalb des gesetzlichen Wechsels, Ausnahmen]
 
 ## 1. Ist-Stand der Exportfunktionen (Quelltext)
 
@@ -16,22 +16,23 @@
 
 ## 2. Lücken gegenüber einem geordneten Anbieterwechsel
 
-- Kein veröffentlichtes Formatschema (Feldkatalog, Versionierung) für die JSON-Vollausgabe; kein Importwerkzeug für einen anderen Anbieter. [ZU_KLAEREN: ob Dokumentation des Formats geschuldet ist]
-- Der Export ist nicht als Wiederherstellungs- oder Migrationsformat zugesagt; Zeit- und Änderungsprotokolle, Anhänge und Branchenmodule: Vollständigkeit der Vollausgabe je Modul nicht geprüft. [ZU_KLAEREN: Vollständigkeitsprüfung je Modul, besonders Zeiterfassung, Wachbuch, Branchenmodule]
-- Kein dokumentierter Wechselprozess (Ankündigung, Übergangsphase, parallele Unterstützung, Löschbestätigung). [ZU_KLAEREN]
-- Keine festgelegte Abrufzeit nach Vertragsende (Altbestand: 30 Tage, danach 60 Tage Löschung einschließlich Sicherungskopien) und kein Nachweis, dass die Löschung einschließlich Sicherungen technisch umgesetzt ist (`loeschkonzept.md`).
-- Entgeltfragen für Wechsel und Export (falls solche erhoben werden sollen) sind nicht geregelt. [ZU_KLAEREN]
-- Der Zugriff auf die Vollausgabe setzt ein Leitungs- oder Sicherungsschlüssel-Konto voraus; fällt der Kundenzugang weg, gibt es keinen dokumentierten Notweg. [ZU_KLAEREN]
+- Vor dem Wechsel Formate, Schnittstellen, Versionsstand und Feldbedeutungen für den konkret freigegebenen Export zugänglich machen. [OFFEN: Veröffentlichtes Formatschema und Umfang der Pflichten je Dienst nach Art. 25, 26 und 30 bestätigen.]
+- [OFFEN: Für Zeit- und Änderungsprotokolle, Anhänge und jedes aktivierte Branchenmodul den exportierbaren Umfang und begründete Ausschlüsse anhand des Versionsstands dokumentieren.] Die Vollausgabe ist kein Wiederherstellungsverfahren.
+- **Wechselverfahren.** Wechselwunsch über den vereinbarten Ansprechpartner erfassen und Berechtigung, Ziel, Umfang und Fristen bestätigen. Soweit Kapitel VI greift, beträgt die Ankündigungsfrist höchstens zwei Monate und die Übergangsfrist regelmäßig höchstens 30 Kalendertage. Technische Unmöglichkeit begründen und nach Art. 25 rechtzeitig mitteilen. Verlängerungsrechte wahren. Dienste und Sicherheit während des Übergangs aufrechterhalten. Übergabe, Empfang, Ende des Abrufs und Löschbestätigung dokumentieren.
+- Ab Vertragsende ist für 30 Kalendertage Lesen und Export vorgesehen. Der Betreiber kann auf begründeten Antrag je Vorgang einmal persönlich eine kostenlose Verlängerung um bis zu 14 Tage bewilligen. Sie eröffnet keinen Schreibzugriff. Für jeden Betrieb werden Berechtigte namentlich festgelegt. Eine berechtigte Person und die Bestätigung über einen zweiten Kontaktweg sind für die Vollausgabe erforderlich. Der Betreiber stellt sie bevorzugt in CENTRIC, ersatzweise als verschlüsseltes Archiv über einen getrennt abgesicherten Weg bereit. Die Beteiligten dokumentieren Empfänger und Übergabe je Betrieb. Der benannte Vertragsempfänger erhält Mitteilungen bei Eingang der Kündigung und zum wirksamen Vertragsende, 14 und 3 Tage vor dem jeweils wirksamen Exportende, 7 Tage vor der tatsächlich zulässigen Löschung und nach ihrem Vollzug. Bei einer Verlängerung oder Sperre sind ausstehende Termine neu zu bestimmen. Eine Löschbestätigung setzt die dokumentierte Durchführung voraus. Ziel für die Löschung aktiver Daten ist Tag 60. Laufende Wechsel-, Rückgabe- und Abruffristen, dokumentierte Weisungen, gesetzliche Aufbewahrung und Löschsperren gehen vor. Isolierte Sicherungen laufen nach dem belegten Sicherungszyklus aus. Nach einer Wiederherstellung sind vor erneuter Nutzung wirksame Löschungen und Sperren erneut anzuwenden. [OFFEN: Speicherorte und Auslaufzeiten externer Sicherungskopien anhand des gebuchten Dienstes ergänzen.]
+- Für KI-Eingaben gelten die dienstbezogenen Fristen. Die Missbrauchskontrolle von bis zu 55 Tagen ist vom Exportfenster getrennt. Der Vertrag für den bezahlten Dienst bezieht den Google-Auftragsverarbeitungszusatz ein. Der belegte Beginn der Nutzung des bezahlten Google-Dienstes am 30.12.2026 ist kein gesondertes Annahmedatum. [OFFEN: Kontobezogene Vertragskontinuität nach dem Abrechnungswechsel, tatsächliche weitere Empfänger, Aufgaben, Speicher- und Zugriffsländer, Löschgrenzen und Benachrichtigungskanal je Dienst belegen.] Eine ausschließliche Verarbeitung im EWR ist nicht zugesichert. Vor einer Übermittlung sind Kundenautorisierung, Rechtsgrundlage, Schutzmaßnahmen und gegebenenfalls die Übermittlungsgrundlage für den konkreten Empfänger zu dokumentieren.
+- Soweit Kapitel VI der Verordnung (EU) 2023/2854 gilt, bleiben die gesetzlichen Wechselrechte einschließlich mindestens 30 Kalendertagen für den Abruf nach Ende der Übergangsfrist gewahrt. Ab 12.01.2027 beträgt das Wechselentgelt in diesem Anwendungsbereich 0,00 Euro. Freiwillige Zusatzleistungen außerhalb der gesetzlichen Wechselpflichten bedürfen einer eigenen Vereinbarung.
+- Fällt der Kundenzugang aus, erfolgt die Übergabe durch den Betreiber nur nach gesicherter Berechtigungsprüfung über den vereinbarten zweiten Kontaktweg. Passwort und Archiv getrennt zustellen. Geheimnisse gehören weder in URLs noch in Protokolle.
 
 ## 3. Vertragliche Verknüpfung
 
-- AGB § 5 Abs. 5 und § 11 verweisen auf zwingende Wechselrechte, ohne Fristen zu nennen.
-- AVV § 11: Rückgabe oder Löschung nach Weisung; Fristen offen.
+- AGB und Einzelvertrag müssen Leistungsumfang, Exportformate und zwingende Wechselrechte übereinstimmend ausweisen.
+- Die Rückgabe nach Wahl des Kunden und die Ausnahmen von der Löschung regelt § 11 AVV.
 - Rechnungs- und Vertragsunterlagen des Anbieters sind getrennt zu behandeln.
 
 ## 4. Abnahmetests
 
 - Vollständigkeit: Export eines Testbetriebs enthält alle Datenarten aller aktiven Module und lässt sich maschinell einlesen.
 - Rollen: Leitung erhält den Katalog „leitung“, Sicherungsschlüssel den Katalog „sicherung“, Demo erhält nichts.
-- Löschung nach Export und Ablauf der vereinbarten Frist, einschließlich Sicherungen.
+- Löschung im aktiven Bestand und gesondertes Auslaufen von Sicherungen einschließlich der Wiederanwendung von Sperren nach Wiederherstellung.
 - Kollision mit Aufbewahrungspflichten des Kunden wird vor Löschung gemeldet.

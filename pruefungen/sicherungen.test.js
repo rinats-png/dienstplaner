@@ -231,14 +231,18 @@ describe("Wiederherstellen: nur der eigene Betrieb, an seiner Stelle", () => {
       { datenschutz: "an", heute: new Date("2026-12-31T23:30:00Z") });             // Berlin: 1. Januar 2027
     expect(erg.bestand.mandanten[1].aufbewahrung.zuletztGeraeumt).toBe("2027-01-01");
   });
-  it("N-1: eine ungültige Altfrist löscht beim Zurückspielen nie — gemeldet statt geräumt", () => {
+  it("N-1: eine ungültige Altfrist verweigert die Wiederherstellung fail-closed (422)", () => {
     const jetzt = raum();
     jetzt.mandanten[1].aufbewahrung = { plandatenMonate: 1.5 };
     const s = alteSicherung();
     s.mandant.einstempeln = { "b-x|2023-01-05": { start: "06:00", ende: "14:00" } };
     const erg = zurueck(jetzt, s, LEITUNG_B, { datenschutz: "an" });
-    expect(Object.keys(erg.bestand.mandanten[1].einstempeln)).toEqual(["b-x|2023-01-05"]);
-    expect(erg.fristen.text).toMatch(/Nicht nach Fristen bereinigt/);
+    expect(erg).toMatchObject({
+      status: 422,
+      code: "WIEDERHERSTELLUNG_SCHUTZ_FEHLER",
+      wiederaufnahmeGesperrt: true,
+    });
+    expect(erg.schutzCheckliste.kategorien.find((k) => k.schluessel === "aufbewahrungsregeln")?.status).toBe("fehler");
   });
   it("eine Sicherung holt keine Rolle zurück, die die Leitung nicht vergeben dürfte", () => {
     const s = alteSicherung();
@@ -267,16 +271,16 @@ describe("Wiederherstellen: nur der eigene Betrieb, an seiner Stelle", () => {
 
 describe("Vollausgabe: der eigene Betrieb", () => {
   it("Leitung: der Betrieb ihrer Sitzung", () => {
-    expect(vollausgabeBetrieb(raum(), LEITUNG_B).betrieb.id).toBe("m-b");
+    expect(vollausgabeBetrieb(raum(), LEITUNG_B, { freigabePflicht: false }).betrieb.id).toBe("m-b");
   });
   it("Sicherungsschlüssel mit Betriebskennung: genau dieser Betrieb", () => {
-    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "m-c" }).betrieb.id).toBe("m-c");
-    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "weg" }).status).toBe(404);
+    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "m-c" }, { freigabePflicht: false }).betrieb.id).toBe("m-c");
+    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "weg" }, { freigabePflicht: false }).status).toBe(404);
   });
   it("älterer Schlüssel ohne Kennung: nur in einem Raum mit genau einem Betrieb", () => {
-    expect(vollausgabeBetrieb(raum(), { nurSicherung: true }).status).toBe(403);
+    expect(vollausgabeBetrieb(raum(), { nurSicherung: true }, { freigabePflicht: false }).status).toBe(403);
     const einer = { ...raum(), mandanten: [raum().mandanten[0]] };
-    expect(vollausgabeBetrieb(einer, { nurSicherung: true }).betrieb.id).toBe("m-a");
+    expect(vollausgabeBetrieb(einer, { nurSicherung: true }, { freigabePflicht: false }).betrieb.id).toBe("m-a");
   });
 });
 

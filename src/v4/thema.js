@@ -16,6 +16,43 @@ import { v4Stil } from "./stil.js";
 const SCHLUESSEL = "centric.thema";
 const WAHL = ["hell", "dunkel", "auto"];
 
+const GLAS_SCHLUESSEL = "centric.glas";
+const GLAS_WAHL = ["dezent", "standard", "intensiv"];
+
+/** Die gemerkte Glasintensität dieses Geräts, oder null. */
+export function v4GlasGemerkt() {
+  try {
+    const w = localStorage.getItem(GLAS_SCHLUESSEL);
+    return GLAS_WAHL.includes(w) ? w : null;
+  } catch { return null; }
+}
+
+/** Die gewählte Glasintensität für dieses Gerät merken. Unbekanntes wird ignoriert. */
+export function v4GlasMerken(wahl) {
+  if (!GLAS_WAHL.includes(wahl)) return;
+  try { localStorage.setItem(GLAS_SCHLUESSEL, wahl); } catch { /* privater Modus: ohne Merken */ }
+}
+
+/**
+ * Reine Auflösung, ohne Browser: welche Glasintensität gilt?
+ * @param {string|null|undefined} wahl
+ * @returns {"dezent"|"standard"|"intensiv"}
+ */
+export function v4GlasAufloesen(wahl) {
+  return GLAS_WAHL.includes(wahl) ? wahl : "standard";
+}
+
+/** Setzt data-c15-glas am Wurzelelement für „dezent“/„intensiv“, entfernt es für „standard“. */
+export function v4GlasAnwenden(wahl) {
+  const stufe = v4GlasAufloesen(wahl !== undefined ? wahl : v4GlasGemerkt());
+  try {
+    const wurzel = document.documentElement;
+    if (stufe === "dezent" || stufe === "intensiv") wurzel.setAttribute("data-c15-glas", stufe);
+    else wurzel.removeAttribute("data-c15-glas");
+  } catch { /* ohne DOM */ }
+  return stufe;
+}
+
 /** Die gemerkte Wahl dieses Geräts, oder null. */
 export function v4ThemaGemerkt() {
   try {
@@ -50,6 +87,16 @@ export function v4ThemaAufloesen(wahl, systemIstDunkel) {
 /** Das für den Einstieg gültige Erscheinungsbild dieses Geräts. */
 export const v4ThemaEinstieg = () => v4ThemaAufloesen(v4ThemaGemerkt(), systemDunkel());
 
+/** Setzt theme-color-Metas ohne im Auto-Modus das Gegen-Schema zu überschreiben. */
+export function v4ThemeColorMetasSetzen(dunkel, { folgtSystem = false } = {}) {
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    const media = String(meta.getAttribute("media") || "").toLowerCase();
+    if (folgtSystem && media.includes("dark")) meta.setAttribute("content", V4_FARBEN.dunkel.bg);
+    else if (folgtSystem && media.includes("light")) meta.setAttribute("content", V4_FARBEN.hell.bg);
+    else meta.setAttribute("content", dunkel ? V4_FARBEN.dunkel.bg : V4_FARBEN.hell.bg);
+  });
+}
+
 /**
  * Den Einstieg in dieses Erscheinungsbild setzen: Stil einhängen, Attribute am
  * Wurzelelement, Grundfarbe, theme-color, und die gemeinsame Palette C auf V4
@@ -68,11 +115,13 @@ export function v4EinstiegAnwenden() {
     }
     wurzel.setAttribute("data-v4-aktiv", "");
     wurzel.setAttribute("data-v4-thema", thema);
+    v4GlasAnwenden();
     wurzel.style.colorScheme = thema === "dunkel" ? "dark" : "light";
-    document.body.style.background = V4_FARBEN[thema].bg;
+    document.body.style.backgroundColor = V4_FARBEN[thema].bg;
+    document.body.style.backgroundImage = "";
     document.body.style.margin = "0";
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", V4_FARBEN[thema].bg);
+    const gemerkt = v4ThemaGemerkt();
+    v4ThemeColorMetasSetzen(thema === "dunkel", { folgtSystem: gemerkt === null || gemerkt === "auto" });
   } catch { /* ohne DOM: nur die Palette */ }
   return thema;
 }

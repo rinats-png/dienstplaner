@@ -3,7 +3,7 @@
 
    Geprüft wird: Serverschalter aus => 404 für alles; Rollen wie bei den übrigen Wegen (Leitung/Planung ja, andere nein);
    Analyse und Vorschau liefern Modelle, Zykluslänge, Zuordnung zu den Dienstarten des Betriebs, unbekannte Bezeichnungen
-   und Konflikte; die Übernahme schreibt für Modelle nichts (Bestand unverändert) und meldet es; feindliche Eingaben
+   und Konflikte; die Übernahme ohne Vorschau mit Prüfzeitraum schreibt nichts (Bestand unverändert, 409; A2); feindliche Eingaben
    (Formeln, riesige Zyklen, „krank (Grippe)“) ergeben begrenzte Ausgaben ohne zurückgegebene Bezeichnungen.
 
    Nur synthetische Daten („Testperson“, example.invalid). Aufruf:
@@ -137,8 +137,8 @@ describe("IMP-6 Vorschau: Analyse und Vorschau", { timeout: 120000 }, () => {
     const { t } = await neuerRaum();
     const up = await hochladen(t.LT, DATEI());
     const an = await schritt(t.LT, "analyse", { vorgang: up.vorgang });
-    expect(an).toMatchObject({ status: 200, art: "schichtzyklus", unterstuetzt: false, nurVorschau: true, blatt: 0, zuordnungBlatt: 1, zyklenGesamt: 3 });
-    expect(an.hinweis).toMatch(/noch nicht übernommen/);
+    expect(an).toMatchObject({ status: 200, art: "schichtzyklus", unterstuetzt: true, nurVorschau: true, blatt: 0, zuordnungBlatt: 1, zyklenGesamt: 3 });
+    expect(an.hinweis).toMatch(/Prüfzeitraum/);   // A2: übernommen wird erst nach der Prüfung mit Zeitraum
     const [zwei, drei, defekt] = an.zyklen;
     expect(zwei).toMatchObject({ nr: 1, laenge: 2, dienste: 1, freieTage: 1, pruefbar: true, konflikte: [] });
     expect(zwei.dienstarten).toEqual([{ kurz: "F", tage: 1 }]);
@@ -185,8 +185,11 @@ describe("IMP-6 Vorschau: Analyse und Vorschau", { timeout: 120000 }, () => {
   });
 });
 
-describe("IMP-6 Vorschau: Übernahme schreibt nichts", { timeout: 120000 }, () => {
-  it("Übernahme von Modellen: 422 mit Hinweis, Bestand unverändert (auch mit erfundener Bestätigung)", async () => {
+describe("IMP-6 Vorschau: Übernahme ohne geprüfte Vorschau schreibt nichts", { timeout: 120000 }, () => {
+  /* A2 (2026-11-30): Die Übernahme der Art schichtzyklus ist gebaut, setzt aber die Vorschau MIT Prüfzeitraum voraus
+     (arbeitszeitrechtliche Prüfung). Die reine Strukturvorschau (ohne von/bis) reicht nie: 409, Bestand byte-gleich.
+     Der Weg mit Prüfung: pruefungen/import-schichtzyklus-uebernahme.test.js. */
+  it("Übernahme nach Strukturvorschau: 409 VORSCHAU_FEHLT, Bestand unverändert (auch mit erfundener Bestätigung)", async () => {
     const { raum, t } = await neuerRaum();
     const vorher = await stand(raum);
     const up = await hochladen(t.LT, DATEI());
@@ -194,8 +197,8 @@ describe("IMP-6 Vorschau: Übernahme schreibt nichts", { timeout: 120000 }, () =
     await schritt(t.LT, "vorschau", { vorgang: up.vorgang });
     for (const bestaetigung of [undefined, "x", "0".repeat(64)]) {
       const ue = await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung });
-      expect(ue).toMatchObject({ status: 422, code: "ART_NICHT_FREIGEGEBEN", schichtmodelleUebernommen: false });
-      expect(ue.fehler).toMatch(/Schichtmodelle werden noch nicht übernommen/);
+      expect(ue).toMatchObject({ status: 409, code: "VORSCHAU_FEHLT" });
+      expect(ue.fehler).toMatch(/Prüfzeitraum/);
     }
     expect(await stand(raum)).toEqual(vorher);
   });

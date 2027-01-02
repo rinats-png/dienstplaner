@@ -1,7 +1,7 @@
 # Infrastruktur-Vorbereitung: Staging-VM, Sicherung und Wiederherstellung
 
 Stand 2026-11-15, Basis `integration/release-v4` @ `19f3ac8b` (enthält #313 BE-3 und #299 Staging O2).
-Auftrag: Betreiber, Vorbereitung der offenen Betreiberaufgaben für Staging, Backup und Wiederherstellung, zunächst nur lesend.
+Technische Referenz für Staging, Backup und Wiederherstellung. Hieraus folgen weder eine Beschaffung noch eine Freigabe für Änderungen der Infrastruktur.
 
 **Art dieses Dokuments:** Vorbereitung im Repository. **Nichts wurde ausgeführt:** keine VM bestellt, keine Verbindung zu einem
 VPS, kein DNS, kein Speicherziel, keine Zugangsdaten gelesen, erzeugt oder geändert, keine GitHub-Variable, kein Deployment.
@@ -46,13 +46,13 @@ Neu in diesem Paket (alles andere ist vorhanden und wird nur verwendet):
 Ergebnis: Von diesem Rechner ist **keine** Infrastrukturhandlung möglich oder vorgesehen. Alles auf VM, VPS, DNS, Speicherziel
 und Alarmdienst braucht den Betreiber (Abschnitt 8 C).
 
-## 3. Voraussetzungen: erfüllt / fehlen wirklich
+## 3. Voraussetzungen der Variante O2 zum Prüfzeitpunkt
 
 **Erfüllt (im Repository, geprüft):** Staging-Stack per Digest mit TLS-Caddy und IP-Liste; Betriebsskript mit Rücksprung gegen
 die Sperrliste; beide Sicherungsjobs mit getrennten Konfigurationen, Sperren, Statusdateien und Alarmpunkten; Probe der Ablage;
 **neu** Probe der Widerrufbücher mit Gegenprobe; Vorlagen für die Staging-Übung; CI mit echtem restic für die Ablage.
 
-**Fehlen wirklich (keine Repository-Arbeit kann sie ersetzen):**
+**Zum Prüfzeitpunkt offene Voraussetzungen der Variante O2**
 
 1. Staging-VM, Cloud-Firewall, DNS-Eintrag, SSH-Schlüssel (Betreiber, Kosten).
 2. Entscheidung TLS-Ausstellung bei IP-begrenztem Staging (§4.3).
@@ -65,7 +65,7 @@ die Sperrliste; beide Sicherungsjobs mit getrennten Konfigurationen, Sperren, St
 
 ## 4. Isolierte Staging-VM — Einrichtungsplan
 
-Grundlage `STAGING-O2-VORBEREITUNG.md` §2–7 (bleibt maßgeblich); hier nur Ergänzungen, Reihenfolge und Risiken.
+Die Abschnitte 2 bis 7 von `STAGING-O2-VORBEREITUNG.md` beschreiben die geprüfte Variante.
 
 ### 4.1 Isolation (Pflicht)
 
@@ -230,7 +230,7 @@ Nachweis: Statusdateien (enthalten keine Geheimnisse), Logauszüge, Datum, Diges
   shellcheck und die Ende-zu-Ende-Prüfung der Ablage mit echtem restic 0.18.1 laufen in CI (`betrieb-sicherung.yml`, löst bei
   Änderungen unter `deploy/sicherung/**` aus). Der BE-3-Job und die neue Probe mit echtem restic: offen (B-1 bzw. §5.5).
 
-## 8. Priorisierte Checkliste
+## 8. Technische Abgrenzung der Variante O2
 
 ### A. Bereits technisch vorbereitet und nachgewiesen
 
@@ -243,7 +243,7 @@ Nachweis: Statusdateien (enthalten keine Geheimnisse), Logauszüge, Datum, Diges
 | A-5 | **Neu:** Probe der Widerrufbücher mit Prüfsummen und Rollback-Gegenprobe (Stubs) | dieses Paket, `pruefung:be3-widerrufbuch-sicherung` |
 | A-6 | **Neu:** Vorlagen der Staging-Übung mit zwei lokalen Repositorys | dieses Paket, `pruefung:staging-o2` |
 
-### B. Durch Claude ohne weitere Betreiberentscheidung ausführbar
+### B. Im freigegebenen Rahmen technisch ausführbar
 
 | Nr. | Schritt | Befehl / Aktion | Zugang | Risiko | Dauer |
 |---|---|---|---|---|---|
@@ -258,7 +258,7 @@ Nachweis: Statusdateien (enthalten keine Geheimnisse), Logauszüge, Datum, Diges
 | Nr. | Schritt | Befehl / Aktion | Zugang | Risiko | Dauer |
 |---|---|---|---|---|---|
 | C-1 | P1-5 klären: welches Bild läuft | lesende Kommandos `PROD-DIGEST-ABWEICHUNG.md` §4 | SSH Produktion | keins (nur lesen) | 15 min |
-| C-2 | Staging-VM bestellen (2 vCPU, 4 GB, 40 GB, Ubuntu LTS), eigene Firewall-Richtlinie, kein privates Netz zur Produktion | IONOS Cloud Panel | IONOS-Konto | Kosten | 30 min |
+| C-2 | Isolierte Staging-VM (2 vCPU, 4 GB, 40 GB, Ubuntu LTS), eigene Firewall-Richtlinie, kein privates Netz zur Produktion | IONOS Cloud Panel | IONOS-Konto | Kosten | 30 min |
 | C-3 | TLS-Weg wählen (Empfehlung T1) und Firewall setzen: 22 nur Betreiber-IP, 80/443 nach Wahl | Cloud Panel | IONOS | T1: Caddy öffentlich erreichbar | 15 min |
 | C-4 | DNS `staging.<domain>` A-Eintrag (kein AAAA ohne IPv6 in der IP-Liste) | DNS-Verwaltung | Domain | Fehlkonfiguration nur Staging | 15 min + TTL |
 | C-5 | SSH-Schlüssel nur für Staging, Docker installieren, `admin` uid 1000, UTC | `ssh-keygen -t ed25519 -f ~/.ssh/centric-staging`; Docker-Anleitung | VM | gering | 1 h |
@@ -266,11 +266,11 @@ Nachweis: Statusdateien (enthalten keine Geheimnisse), Logauszüge, Datum, Diges
 | C-7 | **Speicherziel(e)** außer Haus wählen: zwei Repositorys, getrennte Zugangsdaten, **Löschschutz** (anbieterseitige Snapshots/Versionierung oder append-only + Prune extern), Region EU, Kosten | Anbieterkonto | Anbieter | Kosten; ohne Löschschutz S-1 | 1–2 h |
 | C-8 | Totmannschalter: vier Checks (§5.3), Benachrichtigung | Alarmdienst | Konto | ohne: stiller Ausfall | 30 min |
 | C-9 | Aufbewahrung rechtlich entscheiden (A/B/C in `BACKUP-AUFBEWAHRUNG-ENTSCHEIDUNG.md`) **vor** produktivem Lauf | Entscheidung | — | Rechtsrisiko | — |
-| C-10 | Staging-Übung mit echtem restic nach §5.5 (oder Claude per Staging-SSH nach Freigabe) | §5.5 | Staging-SSH | gering | 2 h |
+| C-10 | Staging-Übung mit echtem restic nach §5.5 (oder Entwicklung per Staging-SSH nach Freigabe) | §5.5 | Staging-SSH | gering | 2 h |
 | C-11 | Produktion: restic 0.18.1 gepinnt, Skripte (ganzer Ordner), zwei Passwörter, `restic init` ×2 (zuerst Test-Repositorys), Konfigurationen, Handläufe, Fehlalarm-Proben | `BETRIEB-SICHERUNG.md` §2, §7 | SSH Produktion, Speicherziel | Last/Platz auf dem VPS; Sperre | 2–3 h |
 | C-12 | Cron einkommentieren (4 Zeilen), Status-Mounts + Variablen in `deploy/compose.yml`, Dienst neu starten | `crontab -e`; Compose | SSH Produktion | Neustart = kurze Auszeit | 30 min |
 | C-13 | `STAGING_GATE_AKTIV=true` und erster Gate-Lauf | GitHub Einstellungen | Admin | keins für Produktion | 30 min |
 | C-14 | Branch-Schutz (P3-3) | `BETREIBER-BRANCHSCHUTZ.md` | Admin | — | 30 min |
 
-**Echte Blocker:** C-2/C-3/C-4 (keine VM), C-7 (kein Speicherziel, kein Löschschutz), C-9 (Aufbewahrung rechtlich offen),
+**Offene Punkte der Variante zum Prüfzeitpunkt.** C-2/C-3/C-4 (keine VM), C-7 (kein Speicherziel, kein Löschschutz), C-9 (Aufbewahrung rechtlich offen),
 C-1 (Bild ungeklärt). B3-8 ist ohne VM über B-1 schließbar.

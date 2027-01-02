@@ -77,7 +77,11 @@ afterEach(() => {
 
 /* ---------------------------------- Betrieb ---------------------------------- */
 const STAB = [["l1", "leitung"], ["l2", "leitung"], ["pl1", "planer"], ["s1", "subplaner"], ["a1", "mitarbeiter"], ["b1", "betriebsrat"], ["k1", "kunde"]];
-/** Kleiner Betrieb: vier planbare Personen; `fruehBedarf` Personen je Tag im Frühdienst (mehr als vier ergibt offene Stellen). */
+/** Kleiner Betrieb: vier planbare Personen; `fruehBedarf` Personen je Tag im Frühdienst. */
+/* Bedarf über der Zahl aller Personen des Betriebs (vier planbare und sieben im Stab): bleibt offen, gleich wie viele Dienste eine Person
+   bekommen darf. Bis zur Soll-orientierten Höchstzahl des Planvorschlags (planer.mjs, `sollOrientiert`) genügte 6, weil jede Person
+   höchstens drei Dienste bekam; jetzt füllt der Vorschlag bis zum Monatssoll. */
+const BEDARF_ZU_HOCH = 12;
 function bestandFuer(id = "m1", { fruehBedarf = 1, verteilung = false, kleineGruppe = false } = {}) {
   const g = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" });
   const m = g.mandanten[0];
@@ -132,7 +136,11 @@ const SCHLUESSEL = new Set(["ok", "ym", "startwert", "massgeblich", "kategorie",
   "verletzt", "offen", "nichtBewertbar", "stellen", "gesamt", "voll", "bedarfOffen", "qualifikation", "eigeneEinteilungen", "konflikte", "gelistet", "abgeschnitten", "mitWegen",
   "wegeUnvollstaendig", "ursacheUnvollstaendig", "rang", "umfang", "bestandGeprueft", "geprueft", "vorgaben", "aussage", "grund", "bedarf", "fehlt", "nachgelagert",
   "summeUeberschreitung", "vorgabeId", "staerke", "groesse", "maxAbweichung", "spannweite", "ueberschreitung", "kleineGruppe", "personen", "ausserhalb", "datum", "dienstId",
-  "art", "qualFehlt", "fehlendeQualifikationen", "qid", "noetig", "ist", "ursache", "regeln", "vorgabenUnvollstaendig", "wegeStatus", "wege", "deckt"]);
+  "art", "qualFehlt", "fehlendeQualifikationen", "qid", "noetig", "ist", "ursache", "regeln", "vorgabenUnvollstaendig", "wegeStatus", "wege", "deckt",
+  /* Personalkapazität (Planer, Option sollOrientiert): drei Summen über den Betrieb, keine Werte je Person (pruefungen/intelligence-planer-umbesetzen.test.js). */
+  "kapazitaet", "fehltVorher", "bisSoll", "hoechstens",
+  /* Verwendete Mehrarbeit (Einstellung des Betriebs): Zahl, Quelle (Werteliste), Kontogrenze, Zahl gekürzter Personen — nur Summen. */
+  "mehrarbeit", "dienste", "quelle", "kontoGrenze", "kontoGekuerzt"]);
 /** Alle Schlüssel und alle Zeichenketten eines Berichts, flach. */
 function flach(x, aus = { schluessel: [], werte: [] }) {
   if (Array.isArray(x)) x.forEach((y) => flach(y, aus));
@@ -183,7 +191,7 @@ describe("1. Antwort des Vorschlags mit Erfüllungsbericht", { timeout: 300000 }
     ohnePersonenbezug(v.bericht, (await lesen(r.name)).bestand.mandanten[0].personen);
   });
   it("offene Stellen mit Wo, Warum und Wegen stehen in der Antwort — nur Kennungen und Zahlen", async () => {
-    const r = await raum({ fruehBedarf: 6 });
+    const r = await raum({ fruehBedarf: BEDARF_ZU_HOCH });
     frei(true);
     const v = await vorschlag(r);
     expect(v.status, JSON.stringify(v).slice(0, 300)).toBe(201);
@@ -390,7 +398,7 @@ describe("3. Kein Bericht: feste Kennung, der Vorschlag bleibt", { timeout: 3000
     expect(f(BM, {}, () => GUT(), { knoten: 1000 }).berichtGrund).toBeNull();
   });
   it("die echte Berichtsform des Kerns besteht das Schema (kein bericht_ungueltig, kein aufwand) — Grün- und Rotfall", async () => {
-    for (const o of [{}, { fruehBedarf: 6 }]) {
+    for (const o of [{}, { fruehBedarf: BEDARF_ZU_HOCH }]) {
       const r = await raum(o);
       frei(true);
       const v = await vorschlag(r);
@@ -476,7 +484,7 @@ describe("4. Der Client reicht keinen Bericht ein; der Bericht gehört zum Vorsc
   });
   it("Mandantentrennung: der Bericht wird aus dem Bestand des eigenen Betriebs gerechnet; Betrieb B sieht nie den Bericht oder Vorschlag von Betrieb A", async () => {
     const a = await raum({ id: "m-a" });
-    const b = await raum({ id: "m-b", fruehBedarf: 6 });
+    const b = await raum({ id: "m-b", fruehBedarf: BEDARF_ZU_HOCH });
     frei(true);
     S.A._pruefhaken.bericht = zaehlen();
     const vA = await vorschlag(a);
@@ -494,7 +502,7 @@ describe("4. Der Client reicht keinen Bericht ein; der Bericht gehört zum Vorsc
   });
   it("im selben Raum: gleiche Person-Kennung in Betrieb B bekommt nur den Bericht des eigenen Betriebs", async () => {
     const g = bestandFuer("m-a");
-    g.mandanten.push(bestandFuer("m-b", { fruehBedarf: 6 }).mandanten[0]);
+    g.mandanten.push(bestandFuer("m-b", { fruehBedarf: BEDARF_ZU_HOCH }).mandanten[0]);
     const r = await raum({ bestand: g });
     const tB = (await S.sitzungAnlegen({ bestand: r.name, name: "Stab l1", rolle: "leitung", person: "l1", betrieb: 1, mandantId: "m-b", einheit: null }, 30 * 24 * 3600 * 1000)).token;
     frei(true);

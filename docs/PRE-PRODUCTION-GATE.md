@@ -319,6 +319,13 @@ Aufruf nur so, im laufenden Staging-Container:
     docker exec centric-staging-web node /app/werkzeug/staging-geo.mjs
     docker exec centric-staging-web node /app/werkzeug/staging-aufraeumen.mjs
 
+Alte Gate-Räume aus der Zeit vor W60 (Kennzeichnung „PPG-GATE“) lassen das Aufräumen mit Exit 3
+enden. Für sie gibt es seit W72 einen ausdrücklichen Weg: `--altmarker-ppg` ist ein Trockenlauf
+(nennt die Räume, löscht nichts), erst `--altmarker-ppg --ausfuehren` löscht. Gelöscht werden
+nur Räume der festen Liste mit exakt dem Altmuster und dem Wegwerf-Kennzeichen „(Wegwerf)“ im
+Betriebsnamen. Bei jeder Abweichung wird in keinem Raum gelöscht (Exit 3). Die Muster stehen im
+Kopf des Werkzeugs, die Prüfung in `pruefungen/w72-altmarker-aufraeumen.test.js`.
+
 **`CENTRIC_ADMIN` nur auf Staging und nur für die Dauer der Proben.** Die Proben legen
 ihre Wegwerfzugänge über `/einrichten` mit dem Ursprungsschlüssel an und brechen ohne ihn ab
 (Exit 2). Deshalb steht er in der `.env` des Staging-Containers, solange geprobt wird, und
@@ -378,7 +385,7 @@ eigener Gate-Schritt.
 - Feste Liste `ppg-gate-a`, `ppg-gate-b`, `ppg-gate-geo` — kein Muster, keine Suche.
   Namensähnliche Räume (z. B. `ppg-gate-ab`) bleiben unberührt.
 - Vor dem Löschen je Raum: genau der erwartete Betrieb (`ppg-gate-…-m`) mit Namen
-  „PPG-GATE …“; jeder Zugang des Raums mit „PPG-GATE“; keine persönlichen Mitgliedschaften.
+  „WEGWERFPROBE …“; jeder Zugang des Raums mit „WEGWERFPROBE“; keine persönlichen Mitgliedschaften.
   Eine Abweichung in irgendeinem Raum: nichts gelöscht, Exit 3.
 - Gelöscht wird mit `raumLoeschen` (lib/raumloeschung.mjs), dazu der Index
   `feedperson:<raum>:*`, den diese Funktion nicht kennt (siehe unten).

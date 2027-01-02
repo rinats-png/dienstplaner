@@ -32,6 +32,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { rateverzoegerungVerkuerzen } from "./hilfen/rateverzoegerung.mjs";
 
 /* Gezielte Störungen der Ablage (wie bremse-lokal.test.js): `wirft` lässt einen Aufruf wie einen Plattenfehler (EIO)
    scheitern, `verzoegert` hält ihn so viele Millisekunden auf. Ohne Angabe läuft alles unverändert durch. */
@@ -71,6 +72,8 @@ vi.mock("../server/lib/ablage.mjs", async (original) => {
 
 const WIRT = "127.0.0.1:3000";
 const LIMIT = 60000;
+/* daten.mjs wartet 240 ms je unbekanntem Code; hier geht es um Zählung und Sperre (je Test bis zu 60 Fehlversuche). */
+let verzoegerung;
 let wurzel, laden, daten, kontoSchreiben, ablageSchluessel, B, SCH;
 
 let nr = 0;
@@ -107,6 +110,7 @@ const frischerCode = async (opt) => code(`SPAA-${String(++codeNr).padStart(4, "0
 const unbekannt = () => `UNBK-${String(++codeNr).padStart(4, "0")}-NIXX`;
 
 beforeAll(async () => {
+  verzoegerung = rateverzoegerungVerkuerzen(240);
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-anmeldesperre-"));
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -123,7 +127,11 @@ beforeAll(async () => {
   await B.bestandSchreiben(laden(), "sperre-raum", { version: 9, mandanten: [
     { id: "m1", name: "Haus", einheiten: [{ id: "e1" }], personen: [{ id: "l", rolle: "leitung", bereich: "ALLE" }] }] }, { durch: "Pruefung" });
 }, LIMIT);
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => {
+  verzoegerung.ende();
+  await rm(wurzel, { recursive: true, force: true });
+  expect(verzoegerung.anzahl, "die Verzögerung je unbekanntem Code (240 ms) wurde angefordert").toBeGreaterThan(0);
+});
 afterEach(() => { vi.restoreAllMocks(); stoerung.wirft = null; stoerung.verzoegert = null; });
 beforeEach(async () => {
   SCH.sperrversuchZuruecksetzen();

@@ -48,4 +48,4 @@ CENTRIC soll sich wie ein präzises, belastbares Planungsinstrument anfühlen, n
 | Betreiberkonsole | Mandanten, Verträge, Betrieb, Fehler | Strikte Trennung zu betrieblichen Personaldaten; kritische Aktionen abgesichert |
 | Öffentliche Website | Nutzen, Funktionen, Zielgruppen, Preise, Datenschutz/Kontakt | Identische Marke, deutlich weniger Glas als App, responsive Storytelling |
 
-Diese Matrix ist ein **Integrationsleitfaden**, keine behauptete abschließende Inventarliste. Vor dem Einbau muss Claude tatsächliche Routen, Dialoge, Zustände und Rollen aus dem zu diesem Zeitpunkt aktuellen Code erfassen und die Matrix ergänzen.
+Diese Matrix ist ein **Integrationsleitfaden**, keine behauptete abschließende Inventarliste. Der tatsächliche Bestand ergibt sich aus den Routen, Dialogen, Zuständen und Rollen im jeweiligen Code.

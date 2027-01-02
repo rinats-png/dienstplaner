@@ -91,12 +91,14 @@ describe("Krankmeldung: Beschäftigte melden, die Planung plant Ersatz", () => {
 });
 
 describe("Ansichten mit gekürzten Daten", () => {
-  it("8. OffeneSchichten: Meldungen, Zähler und Eignung nur für wer vergibt", () => {
+  it("8. OffeneSchichten: Meldungen, Zähler und Eignung nur für wer die Ausschreibung verantwortet", () => {
     const q = funktion("OffeneSchichten");
     expect(q).toContain('const darfVergeben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all");');
-    expect(q).toContain("{!darfVergeben ? null : lage.anzahl === 0 ? (");
-    expect(q).toMatch(/!darfVergeben \? \(l\.dringend \? "offen · dringend" : "offen"\)/);
-    expect(q).toContain("{darfVergeben && <span>{zahl(lage.moeglich)} kämen infrage</span>}");
+    expect(q).toContain('const kannVerwalten = (x) => darfAlle || (darf(sitz, "plan.edit.unit") && ausschreibungDerEinheit(x, eigeneEinheit));');
+    expect(q).toContain("const verwaltetAktuelle = !!a && kannVerwalten(a);");
+    expect(q).toContain("{!verwaltetAktuelle ? null : lage.anzahl === 0 ? (");
+    expect(q).toMatch(/!verwaltet \? \(l\.dringend \? "offen · dringend" : "offen"\)/);
+    expect(q).toContain("{verwaltetAktuelle && <span>{zahl(lage.moeglich)} kämen infrage</span>}");
   });
   it("9. Lenkzeiten: ohne Pflegerecht nur die eigene Person", () => {
     const q = funktion("Lenkzeiten");
@@ -109,7 +111,7 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(q).toContain("const zeigt = kontoSichtbar(sitz, p);");
     expect(APP).toContain('const kontoSichtbar = (sitz, p) => sitz.person.id === p.id\n  || (darf(sitz, "account.view.all")');
     const von = q.indexOf("{zeigt && (<>");
-    const bis = q.indexOf("Abwesenheiten {jahr}");
+    const bis = q.indexOf(">Abwesenheiten</Lab>");
     expect(von).toBeGreaterThan(0);
     expect(bis).toBeGreaterThan(von);
     /* Jede Anzeige von Urlaubsanspruch und Stundenkonto liegt im zeigt-Block. */
@@ -140,9 +142,21 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(funktion("befundeFuer")).toContain('if (darf(sitz, "plan.edit.unit"))');
     expect(funktion("befundeFuer")).toContain("personFremd(sitz.mandant, b.personId)");
     expect(funktion("tagesaufgaben")).toContain("befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13)))");
-    expect(funktion("Lagebild")).toContain("befundeFuer(sitz, pruefen(m, d0, addDays(d0, 13)))");
-    expect(funktion("Pruefung")).toContain("befundeFuer(sitz, pruefen(m, von, bis))");
-    expect(APP).toContain('const bef = befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13)))');
+    /* Pin nachgeführt (Koordinator 2026-12-03): Seit E-15 Schritt 5 (09bb0fa8, Bereichsfilter) rechnet das Lagebild über
+       befundeImBereich. Die Aussage bleibt: befundeFuer(sitz, …) umschließt beide Zweige (Bereich und ganzer Betrieb),
+       keiner geht an der Rollenprüfung vorbei; das Lagebild ruft genau diesen Weg für die nächsten 14 Tage. */
+    expect(funktion("Lagebild")).toContain("befundeImBereich(sitz, m, bereich, d0, addDays(d0, 13), { ohneBereich })");
+    const imBereich = funktion("befundeImBereich");
+    expect(imBereich).toContain("return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));");
+    expect(imBereich.match(/\breturn\b/g)).toHaveLength(2);
+    expect(imBereich).toContain("if (ohneBereich) return [];");
+    /* Ebenso die Prüfansicht (E-15 Schritt 5): über pruefBefunde, befundeFuer(sitz, …) umschließt beide Zweige. */
+    expect(funktion("Pruefung")).toContain("pruefBefunde(sitz, bereich, von, bis, { ohneBereich })");
+    const pb = funktion("pruefBefunde");
+    expect(pb).toContain("return befundeFuer(sitz, einheit ? pruefenEinheit(m, einheit, von, bis) : pruefen(m, von, bis));");
+    expect(pb.match(/\breturn\b/g)).toHaveLength(2);
+    expect(pb).toContain("if (ohneBereich) return [];");
+    expect(APP).toContain("befundeFuer(sitz, pruefen(m, heute(), addDays(heute(), 13)))");
   });
   it("Tagesnotizen nur mit Planungsrecht", () => {
     expect(APP).toMatch(/\{darf\(sitz, "plan\.edit\.unit"\) && \(\n\s+<div[^\n]*\n\s+<Btn size="sm" kind="quiet" onClick=\{\(\) => akt\.oeffneNotizen\(`tag\|/);
@@ -163,7 +177,7 @@ describe("11. Navigation: nur die drei Ansichten mit vollständigem Datenbedarf 
     const erwartet = { start: null, lage: "plan.view.unit", plan: "plan.view.all", einsatz: "plan.view.unit",
       notrufe: "plan.view.unit", offene: null, antraege: "req.approve.unit", boerse: "req.create",
       personal: "staff.view", pruef: "plan.view.all", /* WP-27: für den Betriebsrat gesperrt, Recht sonst gleich */ lenkzeiten: "OHNE_BR:plan.view.unit",
-      belastung: "plan.view.unit", nachweis: "OHNE_BR:plan.view.unit", selbstplan: "plan.edit.unit" };
+      belastung: "plan.edit.unit", nachweis: "plan.edit.unit", selbstplan: "plan.edit.unit" };
     for (const [view, r] of Object.entries(erwartet)) expect(recht(view), view).toBe(r);
   });
 });
@@ -209,7 +223,7 @@ describe("Zeiten bestätigen", () => {
   const q = APP.slice(i, APP.indexOf("\n      setzeEinschraenkung:", i));
   it("die eigene Zeit geht an POST /api/zeit-bestaetigen", () => {
     expect(i).toBeGreaterThan(0);
-    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund)");
+    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund, pause, zweiterAbschnitt)");
     const sp = readFileSync(path.join(HIER, "..", "src", "speicher.js"), "utf8");
     expect(sp).toContain('fetch("/api/zeit-bestaetigen"');
   });
@@ -263,14 +277,50 @@ describe("Konten und Befunde nach sichtbereich", () => {
     expect(funktion("Personal")).toContain("zeigt && kontoSichtbar(sitz, p)");
     expect(funktion("Personalakte")).toContain("const zeigt = kontoSichtbar(sitz, p);");
     expect(funktion("Lagebild")).toContain("kontoSichtbar(sitz, p) && stundenkonto(");
-    expect(funktion("tagesaufgaben")).toContain("kontoSichtbar(sitz, x) && stundenkonto(");
+    expect(funktion("tagesaufgaben")).toMatch(/!kontoSichtbar\(sitz, x\)\) continue;\s*const k = stundenkonto\(m, x, ym, kontoOpt\);/);
   });
 });
 
 /* Commit 1e.2: Abrechnungsdaten rechnen mit der Zeiterfassung, die die
    Schichtverantwortung für andere Bereiche nicht mehr bekommt. */
 describe("Abrechnungsdaten nach sichtbereich", () => {
-  it("nur Personen mit sichtbaren Kontodaten", () => {
-    expect(funktion("Abrechnungsdaten")).toContain("imDienst(p, `${ym}-28`) && kontoSichtbar(sitz, p)");
+  it("nur Personen mit sichtbaren Kontodaten (A-5 Variante A: personAktivInLohnausgabe)", async () => {
+    const fn = funktion("Abrechnungsdaten");
+    expect(fn).toContain("const st = freezeStatus(m, ym);");
+    expect(fn).toContain("personAktivInLohnausgabe(m, p, ym, st) && kontoSichtbar(sitz, p)");
+    const { readFileSync } = await import("node:fs");
+    const ausgabenSrc = readFileSync("src/app/aktionen/ausgaben.js", "utf8");
+    expect(ausgabenSrc).toContain("const st = freezeStatus(m, ym2);");
+    expect(ausgabenSrc).toContain("personAktivInLohnausgabe(m, x, ym2, st) && kontoSichtbar(k.sitz, x)");
+  });
+
+  it("A-5 Variante A & P07: Austritt vor dem 28. zählt offen und im neuen Freeze, Alt-Freeze i: 0 bleibt ausgeschlossen", async () => {
+    const { personAktivInLohnausgabe } = await import("../src/lib/fachlogik.js");
+    const mOffen = {
+      id: "m1",
+      monatsabschluss: {},
+      istEingefroren: {},
+      personen: [
+        { id: "p-aus", eintritt: "2026-01-01", austritt: "2026-10-15" },
+        { id: "p-vor", eintritt: "2026-01-01", austritt: "2026-09-30" },
+        { id: "p-neu", eintritt: "2026-10-29", austritt: null },
+      ],
+    };
+    expect(personAktivInLohnausgabe(mOffen, mOffen.personen[0], "2026-10", null)).toBe(true);
+    expect(personAktivInLohnausgabe(mOffen, mOffen.personen[1], "2026-10", null)).toBe(false);
+    expect(personAktivInLohnausgabe(mOffen, mOffen.personen[2], "2026-10", null)).toBe(true);
+    // Historischer Alt-Freeze (i: 0) bleibt ausgeschlossen (P07), unbekannter/gelöschter Freeze fail-closed false.
+    const mAlt = {
+      ...mOffen,
+      monatsabschluss: { "2026-10": { abgeschlossen: true, schema: 3 } },
+      istEingefroren: {
+        "*|2026-10": { v: 3, da: {}, la: {} },
+        "p-aus|2026-10": { i: 0 },
+        "p-neu|2026-10": { i: 1 },
+      },
+    };
+    expect(personAktivInLohnausgabe(mAlt, mAlt.personen[0], "2026-10")).toBe(false);
+    expect(personAktivInLohnausgabe(mAlt, mAlt.personen[2], "2026-10")).toBe(true);
+    expect(personAktivInLohnausgabe(mAlt, mAlt.personen[0], "2026-10", { unbekannt: true, grund: "geloescht" })).toBe(false);
   });
 });

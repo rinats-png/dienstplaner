@@ -14,9 +14,9 @@
    ein Teil-Ergebnis. Dieses Modul öffnet keine Netzverbindung und schreibt keine Dateien.
    ========================================================================== */
 import { STANDARD_GRENZEN } from "./parser-kern.mjs";
-import { fuehreKindAus } from "./parser-prozess.mjs";
+import { fuehreKindAus, PARSER_GLEICHZEITIG_MAX, _parserAktiv, mitParserPlatz } from "./parser-prozess.mjs";
 
-export { STANDARD_GRENZEN };
+export { STANDARD_GRENZEN, PARSER_GLEICHZEITIG_MAX, _parserAktiv };
 
 const MB = 1024 * 1024;
 const KIND_SKRIPT = new URL("./parser-worker.mjs", import.meta.url);
@@ -44,42 +44,58 @@ function pruefeErgebnis(w) {
   return FEHLGESCHLAGEN();
 }
 
+function pruefeAltplanErgebnis(w) {
+  const basis = pruefeErgebnis(w);
+  if (basis.ok !== true) return basis;
+  if (w.modellVersion !== 1 || !Array.isArray(w.eintraege) || !Array.isArray(w.ausgelasseneBereiche) || !w.vollstaendigkeit) {
+    return FEHLGESCHLAGEN();
+  }
+  return w;
+}
+
 /**
  * @param {{ buffer?: Uint8Array, name?: string, grenzen?: object }} [eingabe]
  * @param {{ skript?: URL|string, ausgabeMax?: number, beiStart?: (pid: number) => void }} [intern]
  *   nur für Prüfungen (Testdouble des Kindskripts, kleinere Ergebnisgrenze, Prozessnummer); der Server übergibt nichts.
  */
-/* Globale Grenze gleichzeitiger Parser-Kindprozesse (IMP-3-Auflage 3). Überzählige Aufrufe warten nicht, sondern werden
-   sofort mit ZU_VIEL_GLEICHZEITIG abgewiesen (Endpunkt antwortet 503). Der Kindprozess bleibt (IMP-2, Befund H1). */
-export const PARSER_GLEICHZEITIG_MAX = 2;
-let aktiv = 0;
-export const _parserAktiv = () => aktiv;
-
 export async function parseDatei(eingabe = {}, intern = {}) {
-  if (aktiv >= PARSER_GLEICHZEITIG_MAX) {
-    return fehler("ZU_VIEL_GLEICHZEITIG", "Gerade werden zu viele Dateien gleichzeitig gelesen. Bitte in einigen Sekunden noch einmal versuchen.");
-  }
-  aktiv += 1;
-  try { return await parseDateiKind(eingabe, intern); } finally { aktiv -= 1; }
+  return mitParserPlatz(() => parseDateiKind(eingabe, intern));
 }
 
-async function parseDateiKind({ buffer, name, grenzen } = {}, intern = {}) {
+/**
+ * ALT-01: Altplan-Parser im isolierten Kindprozess (xlsx, xls, makrofreies xlsm, ods, csv, tsv, txt).
+ * `xlsb` und makro-behaftete Dateien werden fail-closed mit `NICHT_UNTERSTUETZT` abgewiesen.
+ */
+export async function parseAltplanDatei(eingabe = {}, intern = {}) {
+  return mitParserPlatz(() => parseDateiKind(eingabe, intern, "datei"));
+}
+
+/**
+ * ALT-01: Copy-Paste-Text-Parser im isolierten Kindprozess (`,`, `;`, `\t`, `|`).
+ */
+export async function parseAltplanTextDatei({ text, name = "", grenzen } = {}, intern = {}) {
+  if (typeof text !== "string") return fehler("EINGABE_UNGUELTIG", "Es wurde kein Text übergeben.");
+  return mitParserPlatz(() => parseDateiKind({ buffer: Buffer.from(text, "utf8"), name, grenzen }, intern, "text"));
+}
+
+async function parseDateiKind({ buffer, name, grenzen } = {}, intern = {}, altplanModus = null) {
   if (!buffer || !(buffer instanceof Uint8Array)) return fehler("EINGABE_UNGUELTIG", "Es wurde keine Datei übergeben.");
   const g = grenzenZusammen(grenzen);
   if (buffer.length === 0) return fehler("LEER", "Die Datei ist leer.");
   if (buffer.length > g.dateiBytes) {
     return fehler("DATEI_ZU_GROSS", `Die Datei ist zu groß (erlaubt sind höchstens ${Math.round(g.dateiBytes / MB)} MB).`);
   }
+  const kopfGrenzen = altplanModus ? { ...g, __altplanModus: altplanModus } : g;
   const lauf = await fuehreKindAus({
     skript: intern.skript ?? KIND_SKRIPT,
-    kopf: { name: String(name ?? ""), grenzen: g },
+    kopf: { name: String(name ?? ""), grenzen: kopfGrenzen },
     daten: buffer,
     zeitMs: g.zeitMs,
     ausgabeMax: intern.ausgabeMax,
     beiStart: intern.beiStart,
   });
   switch (lauf.art) {
-    case "ergebnis": return pruefeErgebnis(lauf.wert);
+    case "ergebnis": return altplanModus ? pruefeAltplanErgebnis(lauf.wert) : pruefeErgebnis(lauf.wert);
     case "zeitlimit": return fehler("ZEITLIMIT", "Die Verarbeitung der Datei hat zu lange gedauert und wurde abgebrochen. Bitte eine kleinere oder einfachere Datei verwenden.");
     case "speicher": return fehler("SPEICHERLIMIT", "Die Datei benötigt zu viel Arbeitsspeicher und wurde abgebrochen.");
     case "ausgabe": return fehler("TEXT_ZU_GROSS", "Das Ergebnis der Datei ist zu groß (zu viel Text). Sie wird aus Sicherheitsgründen nicht verarbeitet.");

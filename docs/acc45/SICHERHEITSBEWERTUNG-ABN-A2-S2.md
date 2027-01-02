@@ -153,6 +153,14 @@ Regeln für `einladung-nachweis`: gezählt **vor** dem Vergleich (kein Rennfenst
 
 **Aus PR #277 übernommen / nicht übernommen.** Übernommen: X-Z (`zugang-sperren` je Betrieb ohne Gesamtgrenze), `kennungBetrieb`, gelungene Einladungen nicht mehr in `WEITERE.zugaenge`, die Nachweis-Erkennung (`mitNachweis`). Nicht übernommen (Folgepaket, Grenzwerte = Betreiberentscheidung): Rateschutz je **Person** (`einladung-nachweis` 10 je Person, Raum 25), Kontingente `einladung-ausstellen` 30 je Person und `einladung-betrieb` 40 je Betrieb (R-A2-2), Entlastung des Personenzählers, `GLEICHZEITIG_DICHT`, X1, G1/G3/G5.
 
+### 3.6 Nachtrag 2026-12-12: Rest R-A2-1R hinter Schalter (BREMSE-1 C)
+
+Stand der Prüfung am Code (Zweig `rel4/kandidat-1112`): ABN-S2-b (§4.6, eigene Art `einladung-annehmen`, Gesamt 200 je 300 s, F5 04.12.) und ABN-S2-a für Stufe 1 (§4.7) sind umgesetzt und durch `pruefungen/abn-a2-s2-sicherheit.test.js` gebunden (34 Prüfungen grün vor diesem Nachtrag). Offen waren R-A2-1R, R-A2-2 und der Rest von S2-a (Stufe 2).
+
+**R-A2-1R.** Neuer Schalter `CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT` (`server/lib/schalter.mjs`, Vorgabe aus, nur genau `true`; `docs/BETRIEBSHANDBUCH.md`, `docs/acc45/RELEASE-SCHALTER.json`). Aus: Verhalten unverändert. An: Nachweisversuche beim Ausstellen zählen nur je Raum, die installationsweite Gesamtgrenze `einladung-nachweis:gesamt` entfällt; Raumzähler, Sperre, Steigerung und fail-closed bleiben. Damit können Leitungen anderer Betriebe das Ausstellen mit Nachweis nicht mehr verzögern. Es entfällt eine Grenze, deshalb ist das Einschalten eine Betreiberentscheidung (X1, §8 Nr. 2); der Schalter bleibt bis dahin aus. Prüfungen A2-5i (an: Wirkung und Rateschutz je Raum) und A2-5j (nur genau `true` schaltet ein).
+
+**Weiterhin offen, nur mit Betreiberentscheidung (Grenzwerte):** R-A2-2 (Leitung erreicht nach 10 Aufrufen je 10 Minuten die Raumgrenze; Kontingente und Rateschutz je Person aus #277, §8 Nr. 2a), Stufe 2 von ABN-S2-a (eigene Gesamtgrenze für gültige Betreibercodes, §4.7 Rest) und die Betriebsmaßnahmen S2-d/S2-e (außerhalb des Repositorys).
+
 ---
 
 ## 4. ABN-S2
@@ -247,6 +255,30 @@ Kein Fix ist klein **und** ohne neue Grenzwertentscheidung:
 **Mutationen (Regressionsschutz).** Trennung entfernt (`betreiberGetrennt` immer falsch) ⇒ S2-2, S2-a3, S2-a4 rot. Bedingung `gueltigeDurchlassen` entfernt ⇒ S2-a1 rot. `nurHerkunft` überspringt auch die Herkunft ⇒ S2-a2 rot. Rücknahme senkt Gesamt-Notzähler ⇒ S2-a4 rot. Gesamt-Notgrenze für Betreiber wieder aktiv ⇒ S2-a4 rot.
 
 ---
+
+### 4.8 Nachtrag 2026-12-13: S2-a Stufe 2 — bekannte Betreiberherkunft (dunkel, Vorgabe aus)
+
+**Änderung.** `server/lib/schutz.mjs` (`BETREIBER_HERKUNFT`, `betreiberHerkunftMerken`, `betreiberStufe2Durchlassen`) und `POST /api/anmelden` (`daten.mjs`): Nach einer **vollständigen** Betreiberanmeldung (gültiger Code **und** bestätigter zweiter Faktor, `zfAktiv === true`) merkt sich der Prozess die Kennung der Herkunft (gekürzter Hash der /64- bzw. IPv4-Gruppe; höchstens 32, je 14 Tage; nur Prozessspeicher, nach Neustart leer). Ist der Dienst-Deckel gerissen (Stufe 2) und lässt `gueltigeDurchlassen` deshalb niemanden vorbei, nimmt ein gültiger Betreibercode von **dieser** Herkunft weiter den getrennten Weg aus §4.7 (`nurHerkunft`) — sofern die Herkunft nicht hart gesperrt ist (nach `sperrAuswertungenAbwarten`) und die eigene Gesamtgrenze der Ausnahme (20 Durchlässe je 300 s, installationsweit, Prozessspeicher) Platz hat. Der zweite Faktor bleibt Pflicht samt Faktorbremse.
+
+**Dunkel.** Schalter im Code `BETREIBER_HERKUNFT.aktiv = false` (wie `EINLADUNG_ANNEHMEN_GESAMT` keine Umgebungsvariable: Einschalten und die Grenzwerte 14 Tage / 32 Herkünfte / 20 je 300 s sind zusammen Betreiberentscheidung und gehen mit einem Release). Aus: nichts wird vermerkt, nichts durchgelassen — das Verhalten ist das aus §4.7 (Rest Stufe 2: 429).
+
+**Kein Ratekanal.** Unterschieden wird erst nach dem Nachschlagen des Codes, aber nur für Herkünfte, von denen aus der Betreiber sich zuvor mit zweitem Faktor angemeldet hat. Ein Rater von jeder anderen Herkunft sieht in Stufe 2 genau dieselbe Antwort wie vorher (429 für alles). Wer die Herkunft des Betreibers teilt (gemeinsames NAT), sieht je Sperre höchstens die SI-P7-Schranke (8 freie + 8 abgewiesene), installationsweit also höchstens 32 × 17 statt des Dienst-Deckels 1200 — strenger als Stufe 1. Die Gesamtgrenze der Ausnahme füllen nur gültige Betreibercodes.
+
+**Rest.** Eine Betreiberanmeldung von einer **neuen** Herkunft während Stufe 2 wartet weiter bis Fensterende (≤ 300 s, erneuerbar); nach einem Neustart ist die Liste leer. Die Leitung mit gültigem Code in Stufe 2 (S2-3) bleibt unverändert (nicht Teil dieser Ausnahme). Datensparsamkeit: keine Adresse, nur die ohnehin für die Bremse gebildete gekürzte Kennung, nie auf der Platte.
+
+**Prüfungen** (`pruefungen/abn-a2-s2-sicherheit.test.js`, Block „ABN-S2-a Stufe 2“): S2-a6 (aus: nichts vermerkt, nichts durchgelassen), S2-a7 (an: bekannte Herkunft 401 „erforderlich“ und mit Faktor 200, fremde Herkunft 429, falscher Code der bekannten Herkunft 429), S2-a8 (harte Sperre der bekannten Herkunft gilt; ohne zweiten Faktor wird nichts vermerkt), S2-a9 (30 gleichzeitige Anmeldungen der bekannten Herkunft: höchstens 8 bis zum Faktor, kein Token), S2-a10 (Gesamtgrenze 20, Speicher 32, Ablauf 14 Tage, Stufe 1 ohne Wirkung). **Mutationen:** harte Sperre nicht geprüft ⇒ S2-a8 rot; bekannte Herkunft nicht geprüft ⇒ drei der fünf Prüfungen rot (u. a. S2-a7, fremde Herkunft); Vermerk ohne Faktorbedingung ⇒ S2-a8 rot; Schalter ohne Wirkung ⇒ S2-a6 rot.
+
+**Bindung und Widerruf (Nachtrag 13.12.).** Jede vermerkte Herkunft gehört zu genau einem Betreibercode und dem Faktor, mit dem die Anmeldung gelang (Anker aus Codeschlüssel und Faktorkennung, die mit jeder Einrichtung wechselt; vor dem Warten auf die Auswertungen gelesen). Ein anderer Code von derselben Herkunft, ein gesperrter Code, ein abgeschalteter, neu eingerichteter oder offline zurückgesetzter Faktor passen nicht mehr; endet eine Sitzung des Codes über `sitzungenBeendenWenn` (Sperre, Faktorwechsel, alle Sitzungen beenden), werden seine Herkünfte sofort gestrichen. Prüfungen S2-a11 (fremder, gesperrter und falscher Code; Faktor bleibt Pflicht), S2-a12 (Widerruf durch Beenden der Sitzungen und durch Faktorwechsel offline; Rückweg über das Zurücksetzen), S2-a13 (Widerruf je Code und gesamt; ohne Anker kein Vermerk), S2-a14 (Herkunft nur von der vertrauten Gegenstelle, von rechts gelesen), S2-a15 (Leitung, siehe Rest). Mutationen: Anker nicht verglichen ⇒ S2-a11 und S2-a13 rot; Widerruf beim Beenden der Sitzungen entfernt ⇒ S2-a12 rot. Der Schalter bleibt aus; das Einschalten bleibt Betreiberentscheidung.
+
+**Grenzen je Code (Nachtrag 13.12., S2-a16).** Wie §4.9: 32 Herkünfte und 20 Durchlässe je 300 s gelten je Betreibercode (Anker), nicht installationsweit; Verdrängung nur innerhalb desselben Codes, Gesamtspeicher 50 000 ohne Verdrängung. So sperren sich mehrere Betreibercodes nicht gegenseitig aus. Danach eingeschaltet (`BETREIBER_HERKUNFT.aktiv = true`, Betreiberfreigabe 13.12.).
+
+### 4.9 Nachtrag 2026-12-13: S2-a Stufe 2 — bekannte Leitungsherkunft (`LEITUNG_HERKUNFT`, eingeschaltet nach Prüfung S2-L1 bis S2-L7)
+
+**Änderung.** Dieselbe Ausnahme wie §4.8 für Leitungscodes (`server/lib/schutz.mjs`, `leitungHerkunftMerken`, `leitungStufe2Durchlassen`; `daten.mjs`). Vermerkt wird nur nach gültigem Code **und** bestätigtem zweitem Faktor einer wirksamen Leitung; jeder Eintrag ist an den Anker aus Codeschlüssel und Faktorkennung gebunden. Anders als bei §4.8 gelten alle Grenzen **je Code**: höchstens 32 Herkünfte, je 14 Tage, 20 Durchlässe je 300 s. Verdrängt wird nur innerhalb desselben Codes; eine Obergrenze für alle Einträge (50 000) verhindert nur neue Vermerke und verdrängt nichts. In Stufe 2 zählt ein so durchgelassener Leitungscode nur je Herkunft (`nurHerkunft`, Bremse 8 je 300 s, harte Sperre Pflicht); der zweite Faktor bleibt Pflicht. Widerruf: Beenden der Sitzungen des Codes, Anmeldung des Codes ohne Faktor oder ohne Leitungsrolle, neuer Faktor (Anker passt nicht), Sperre oder Widerruf des Codes, Neustart.
+
+**Rest.** In Stufe 2 weiterhin bis Fensterende gesperrt: Leitungen von einer **neuen** Herkunft, Leitungen ohne zweiten Faktor, nach einem Neustart oder 14 Tagen ohne Anmeldung; Planung, Kunde und Beschäftigte; jede Herkunft, die selbst hart gesperrt ist (etwa gemeinsames NAT mit dem Angreifer). Das ist die unveränderte Schranke gegen verteiltes Raten, keine gemeinsam ausgeschöpfte Grenze der Ausnahme.
+
+**Prüfungen** S2-L1 bis S2-L7 (Auslieferungswert, Code und Faktor, keine Ausnahme nach Rolle oder Herkunft, Brute-Force-Schutz, Kopfzeilen, keine gegenseitige Aussperrung, Ablauf, Widerruf und Rückweg).
 
 ## 5. Alternativen
 

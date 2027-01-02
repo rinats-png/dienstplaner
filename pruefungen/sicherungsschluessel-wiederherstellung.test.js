@@ -343,7 +343,10 @@ describe("W2: Bindung beim Beenden und im Minutentakt", () => {
     const s = quelle();
     const beenden = s.slice(s.indexOf("function beenden("), s.indexOf('process.on("SIGTERM"'));
     expect(beenden).toMatch(/bindungErneuern\(\{ nurWennVorhanden: true \}\)/);
-    expect(beenden).toMatch(/bindungFertig\.finally\(\(\) => process\.exit\(0\)\)/);
+    /* Seit f5bb34e0 (O1, Herunterfahren wartet auf Hintergrund) wartet das reguläre Ende auf Bindung UND Hintergrund:
+       Promise.allSettled([bindungFertig, …]).then(() => process.exit(0)). Gleiche Zusicherung – vor dem regulären
+       process.exit ist die Bindungserneuerung abgeschlossen; der Ablauftest unten (SIGTERM → 401) prüft das Verhalten. */
+    expect(beenden).toMatch(/Promise\.allSettled\(\[bindungFertig\b[^\]]*\]\)\.then\(\(\) => process\.exit\(0\)\)/);
     expect(s).toMatch(/setInterval\(bindungTakt, 60_000\)/);
   });
 
@@ -361,7 +364,7 @@ describe("W2: Bindung beim Beenden und im Minutentakt", () => {
     await writeFile(path.join(statik, "index.html"), "<!doctype html><title>x</title>");
     const port = 20000 + Math.floor(Math.random() * 20000);
     const kind = spawn(process.execPath, ["server.mjs"], { cwd: path.join(import.meta.dirname, ".."),
-      env: { ...process.env, PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: Z.wurzel,
+      env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_STATIK: statik, CENTRIC_DATEN: Z.wurzel,
         CENTRIC_ADMIN: "testgeheim", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus" },
       stdio: "ignore" });
     const beendet = new Promise((r) => kind.once("exit", r));

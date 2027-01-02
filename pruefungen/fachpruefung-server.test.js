@@ -303,7 +303,9 @@ describe("Review S1: Sammelbestätigung eng", () => {
   it("der Betriebsrat zählt die gedeckten Einteilungen, nicht 1", () => {
     const e = schreiben(gS(), "PL", sammelMit({ einheitId: "e1", von: tag(0), bis: tag(130) }));
     const anzahl = e.mandanten[0].bestaetigungen.find((b) => b.id === "b-s1").anzahl;
-    const br = bestaetigungenBetriebsrat(e.mandanten[0].bestaetigungen);
+    /* W211 (G1): Zähler nur im Sichtkontext; alle betroffenen Monate abgeschlossen, Frist lange vorbei. */
+    const monatsabschluss = Object.fromEntries(e.mandanten[0].bestaetigungen.map((b) => [b.datum.slice(0, 7), { abgeschlossen: true, verlauf: [{ art: "abschluss" }] }]));
+    const br = bestaetigungenBetriebsrat(e.mandanten[0].bestaetigungen, { betrieb: { einstellungen: {}, monatsabschluss }, laufenderTag: tagePlus(HEUTE, 600) });
     expect(br.reduce((a, x) => a + (typeof x.anzahl === "number" ? x.anzahl : 0), 0)).toBe(anzahl);
   });
 });

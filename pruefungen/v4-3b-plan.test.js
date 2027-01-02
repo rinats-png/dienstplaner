@@ -28,9 +28,9 @@ import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { Aenderungsuebersicht, AENDERUNG_TEXTE } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
 import { KiEntwurf } from "../src/ansichten/intelligence/KiEntwurf.jsx";
-import { TeamAuslastungLeiste } from "../src/ansichten/teamauslastungleiste.jsx";
-import { ISTDATEN_TEXT } from "../src/istdaten.js";
+import { Monatskennzahlen } from "../src/komponenten/monatskopf.jsx";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe } from "./v4-radiusstufen.mjs";
+import { neuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -42,7 +42,7 @@ const AUSNAHMEN = { "src/ansichten/monatsplan.jsx": 1, "src/ansichten/jahresansi
 /** Dateien dieses Schnitts (vorher mit Form- oder Farbliteral bzw. ohne V4-Form). */
 const GEAENDERT = [
   "src/ansichten/intelligence/Aenderungsuebersicht.jsx", "src/ansichten/intelligence/KiEntwurf.jsx",
-  "src/ansichten/teamauslastungleiste.jsx", "src/ansichten/betriebsmittel.jsx", "src/ansichten/einsatzplan.jsx",
+  "src/ansichten/betriebsmittel.jsx", "src/ansichten/einsatzplan.jsx",
   "src/ansichten/ersatzliste.jsx", "src/ansichten/jahresansicht.jsx", "src/ansichten/monatsplan.jsx",
   "src/ansichten/offeneschichten.jsx", "src/ansichten/schichtfolge.jsx", "src/ansichten/schnellbesetzung.jsx",
   "src/ansichten/selbstplanung.jsx", "src/ansichten/standortespiegel.jsx", "src/ansichten/tagesdetail.jsx",
@@ -54,7 +54,6 @@ const GEAENDERT = [
 const PLAN_ZUORDNUNG = {
   "src/ansichten/intelligence/Aenderungsuebersicht.jsx": [{ wo: "Rahmen", alt: 8, stufe: "klein" }],
   "src/ansichten/intelligence/KiEntwurf.jsx": [{ wo: "Rahmen", alt: 8, stufe: "klein" }],
-  "src/ansichten/teamauslastungleiste.jsx": [{ wo: "Hinweis ohne Istdaten", alt: 6, stufe: "klein" }],
   "src/ansichten/betriebsmittel.jsx": [{ wo: "Ablage frei", alt: 14, stufe: "mittel" },
     { wo: "Ablage Person", alt: 14, stufe: "mittel" }],
   "src/ansichten/einsatzplan.jsx": [{ wo: "Konfliktrahmen", alt: 6, stufe: "klein" },
@@ -112,8 +111,17 @@ describe("V4-3b Plan/Dienstplan: Messung", () => {
       expect(stufenIn(lies(datei)), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.keys(PLAN_ZUORDNUNG).sort()).toEqual([...GEAENDERT].sort());
-    expect(Object.values(PLAN_ZUORDNUNG).flat()).toHaveLength(26);
+    expect(Object.values(PLAN_ZUORDNUNG).flat()).toHaveLength(25); /* W42 T1-5 (S2-28): tote Altkomponente teamauslastungleiste.jsx (-1 Stelle) entfernt; vorher 26. */
   });
+
+  /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): fünf Dateien
+     wechseln aus Querschnitt/Bausteine in diese Zeile. Vier ohne Basis, schichtmodelle.jsx byte-gleich auf der Basis b2a42a7f. */
+  it("W107: die fünf zugeordneten Dateien in der Zeile, ohne Literale, Stufen und Fixture wie festgehalten", async () => {
+    const inv = await inventar();
+    expect(neuW107("Plan/Dienstplan")).toEqual(["src/ansichten/anheftungen.jsx", "src/ansichten/monatsplan-personen.jsx",
+      "src/ansichten/planer-steuerung.jsx", "src/ansichten/planer-vorschlag.jsx", "src/ansichten/schichtmodelle.jsx"]);
+    expect(befundeNeuW107("Plan/Dienstplan", inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
+  }, 60000);
 
   /* Review #442 (B2): alt/kante der Tabelle gegen den Quelltext vor dem Plan-Schnitt (Basis b2a42a7f).
      Review #443 (B1): immer gegen die eingecheckte Fixture (auch im flachen CI-Checkout); git show nur als Gegenprobe. */
@@ -162,11 +170,17 @@ describe("V4-3b Plan/Dienstplan: Darstellung", () => {
     expect(renderToStaticMarkup(h(KiEntwurf, { rolle: "kunde" }))).toBe("");
   });
 
-  it("Team-Auslastung ohne Istdaten: kleine Radiusstufe, Klasse und Text unverändert", () => {
-    const x = renderToStaticMarkup(h(TeamAuslastungLeiste, { ta: { personen: 3, nichtVerfuegbar: true } }));
+  it("Team-Auslastung ohne Istdaten (Monatskennzahlen): noprint-Klasse, Text und keine festen Zahlenradien", () => {
+    const x = renderToStaticMarkup(h(Monatskennzahlen, {
+      daten: {
+        mb: { mitBedarf: 0, voll: 0, luecken: 0, liste: [] },
+        sicher: { gesamt: 0, kurzfristig: 0, grenze: 14 },
+        mitPruefung: false, verstoesse: 0, hinweise: 0, vorgabenOffen: false, zusatz: "",
+        ta: { personen: 3, nichtVerfuegbar: true },
+      },
+    }));
     expect(x).toContain(`class="noprint"`);
-    expect(x).toContain(KLEIN);
-    expect(x).toContain(`Team-Auslastung: ${ISTDATEN_TEXT}`);
+    expect(x).toContain("Ist-Daten für diese Rolle nicht verfügbar");
     expect(x).not.toMatch(/border-radius:\d/);
   });
 

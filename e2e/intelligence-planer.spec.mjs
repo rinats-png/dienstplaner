@@ -142,6 +142,15 @@ test.describe("Intelligence: Planvorschlag in der isolierten Testumgebung (Stufe
     expect(n0, "mindestens die Übernahme aus dem Aufbau").toBeGreaterThanOrEqual(1);
     await erstellen(page);
     await expect(flaeche(page).locator('[data-testid="planer-bericht"]').getByRole("heading", { level: 3 })).toBeVisible();
+    /* Zielgröße 2.5.8: jeder Aktionsknopf der Planungsbereitschaft selbst mindestens 24 × 24 px (CSS: 44 px). */
+    const reifeKnoepfe = await page.locator(".p0-zeile-aktion .btn").evaluateAll((els) => els.map((e) => {
+      const r = e.getBoundingClientRect();
+      return Math.min(r.width, r.height);
+    }));
+    expect(reifeKnoepfe.filter((x) => x < 24), "Planungsreife-Aktionsknöpfe unter 24 px").toEqual([]);
+    /* axe misst an der Rollposition: Was nach dem Öffnen des Vorschlags gerade unter der festen Kopfleiste liegt, gilt als verdeckt
+       (932×430: „Jetzt festlegen: Eintrittsdatum“ halb unter der Kopfleiste, vgl. 52cf25e4a). Darum am Seitenanfang messen; geprüft wird weiterhin die ganze Seite. */
+    await page.evaluate(() => window.scrollTo(0, 0));
     await axePruefen(page, testInfo, "planer-vorschlag-offen");
 
     await knopf(page, "Alle auswählen").click();

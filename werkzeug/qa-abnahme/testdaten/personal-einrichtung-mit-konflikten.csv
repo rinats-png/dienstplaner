@@ -1,0 +1,13 @@
+Nachname;Vorname;Personalnummer;Email;Funktion;Wochenstunden;Urlaubsanspruch;Eintritt;Einheit;Standort;Qualifikationen;Rolle
+Testleitung;Marta;QAEI-0001;qaei-0001@example.invalid;Betriebsleitung;40;30;2024-01-01;Team Alpha;Hauptstandort QA;Erste Hilfe;leitung
+Planer;Jonas;QAEI-0002;qaei-0002@example.invalid;Dienstplaner;38.5;30;2024-03-01;Team Alpha;Hauptstandort QA;Erste Hilfe;planer
+Schicht;Lina;QAEI-0003;qaei-0003@example.invalid;Schichtleitung;40;30;2024-05-01;Team Beta;Hauptstandort QA;Pflegefachkraft;subplaner
+Doppel;Klara;QAEI-0004;qaei-0004@example.invalid;Fachkraft;40;30;2025-01-01;Team Alpha;Hauptstandort QA;Erste Hilfe;mitarbeiter
+Doppel;Klara;QAEI-0004;qaei-0004-dup@example.invalid;Fachkraft;32;24;2025-06-01;Team Alpha;Hauptstandort QA;Erste Hilfe;mitarbeiter
+OhneNummer;Timo;;qaei-0006@example.invalid;Mitarbeiter;30;24;2025-02-01;Team Beta;Hauptstandort QA;;mitarbeiter
+OhneNummer;Timo;;qaei-0007@example.invalid;Mitarbeiter;20;20;2025-02-01;Team Beta;Hauptstandort QA;;mitarbeiter
+;FehlNachname;QAEI-0008;qaei-0008@example.invalid;Mitarbeiter;40;30;2025-03-01;Team Alpha;Hauptstandort QA;;mitarbeiter
+FehlEinheit;Nora;QAEI-0009;qaei-0009@example.invalid;Mitarbeiter;40;30;2025-03-01;;Hauptstandort QA;;mitarbeiter
+DatumKaputt;Bodo;QAEI-0010;qaei-0010@example.invalid;Mitarbeiter;40;30;31.02.2026;Team Alpha;Hauptstandort QA;;mitarbeiter
+JahrKurz;Sina;QAEI-0011;qaei-0011@example.invalid;Mitarbeiter;35;28;01.02.26;Team Beta;Hauptstandort QA;;mitarbeiter
+Rat;Egon;QAEI-0012;qaei-0012@example.invalid;Betriebsrat;40;30;2023-09-01;Team Alpha;Hauptstandort QA;;betriebsrat

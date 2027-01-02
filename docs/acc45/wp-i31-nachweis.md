@@ -43,3 +43,38 @@ Jede Abfrage ist eine reine Rechnung über die Rollensicht (`bestandFuerRolle`) 
 4. **Zweiter Schritt „Frage → Abfrage durch das Modell“** (Plan: zwei Schritte) und Alias-Weg: erst nach E-25/E-26; der Katalog bleibt dann die einzige Menge möglicher Abfragen.
 5. **Katalog erweitern:** Qualifikationsablauf, Wunschfrei, Ruhezeit-Befunde, Zuschläge — je Abfrage Rolle und Sicht neu prüfen.
 6. **Person ohne Personensatz im Betrieb** (z. B. reine Organisationszugänge) bekommt `KI_NICHT_GEFUNDEN`.
+
+---
+
+# WP-I31 Rest — Abfrage „ablaufende Nachweise“, Zuordnung durch das Modell (zweiter Schritt), dunkler Weg und Karte
+
+Stand: implementiert und lokal getestet (gezielte Läufe, `--maxWorkers=2`, kein Volllauf, kein Browser). Nicht integriert, nicht auf Staging geprüft, nicht produktiv,
+nicht unabhängig reviewt. In der Produktion AUS: beide Wege antworten 404, solange die Konstante `FRAGENDATEN_AN` im Code `false` ist (keine Umgebungsvariable).
+Kein Modellaufruf im Weg, kein Anbieter, kein Netz, keine echten Daten.
+
+| Teil | Datei |
+|---|---|
+| Kern: Abfrage `qualifikation_ablauf`, Zuordnung durch das Modell (`modellZuordnung`) | `server/lib/intelligence/funktionen/fragen-an-daten.mjs` |
+| Weg `GET /api/fragendaten/status`, `POST /api/fragendaten` | `server/funktionen/fragendaten.mjs` (Bremse `GRENZEN.fragendaten`, 20 je Minute je Person; `ausgeschlossenAm` aus `offenePersonenAm`, RB-5) |
+| Karte (dunkel) in Prioritäten | `src/ansichten/intelligence/FragenAnDaten.jsx`, Abrufe in `src/speicher.js` |
+| Tests | `pruefungen/intelligence-fragen-rest.test.js` (15), `pruefungen/intelligence-werkstatt-http.test.js` (beide Wege), `pruefungen/intelligence-werkstatt-ui.test.js`; Katalogpins in `intelligence-fragen-an-daten.test.js` um die neue Abfrage erweitert (Zeilen 95, 223) |
+
+## Regeln (per Test belegt)
+
+- **Neue Abfrage `qualifikation_ablauf`** (nur Leitung und Planung): Qualifikationsnachweise mit Ablaufdatum, die in den nächsten 60 Tagen ablaufen oder abgelaufen sind (`nachweisStand`, Engine-Stand), sortiert nach Ablauf. **Nie:** Nachweise ohne Datum (nurStatus, etwa Masernschutz) und Qualifikationen mit Gesundheitsbezug im Namen (Impfung, Untersuchung, Tauglichkeit …).
+- **Zuordnung durch das Modell (zweiter Schritt):** nur auf ausdrücklichen Wunsch des Aufrufers (`modellZuordnung: true`, Vorgabe aus) **und** nur wenn die Regel keine Abfrage fand. Das Modell bekommt `Frage: <bereinigt>` und die Kennungen des Katalogs der Rolle und darf **genau eine Kennung** nennen; alles andere heißt „keine passende Abfrage“. Parameter (Tag, Monat, Qualifikation, Dienst) liest weiter nur der Kern aus der bereinigten Frage; der Katalog bleibt die einzige Menge möglicher Abfragen. Vor dem Aufruf prüft der Kern die Frage lokal (Klarnamen aus der Sicht, Gesundheits-, Kontakt-, Zugangsmuster): bei Befund wird das Modell nicht gefragt (Klarnamen verbleiben lokal). Gesundheitsfragen werden wie bisher schon vorher abgelehnt. Antwort trägt `zuordnung: "modell"`; ohne Modellzuordnung ändert sich kein Antwortschlüssel. Der HTTP-Weg schaltet die Modellzuordnung nie ein (kein Gateway).
+- **Alias-Weg:** entfällt für diese Funktion, weil kein Katalogeintrag einen Personenparameter hat; Namen in der Frage gehen nie an ein Modell.
+- **Weg:** wie bei WP-I20 (Konstante, Sitzung, wirksame Rolle, zweiter Faktor, Betrieb mit Schalter F6, Bremse im Kern, Rumpf nur `{frage}`); die Frage wird nie gespeichert, protokolliert oder wiederholt (auch nicht im 500er); Herkunft: Rechnung `systemgestuetzt`, ein Modelltext getrennt als `modellText`.
+
+## Offen / Fachfragen
+
+1. **Rollen über die Positivliste hinaus** (Frage 2 oben) bleibt Produktentscheidung; der Weg und die Karte bedienen nur Leitung und Planung.
+2. **Standardwert der Modellzuordnung:** heute aus (Opt-in). Ein Standard „an“ würde den bestehenden Test „bei keiner passenden Abfrage wird das Gateway nie gerufen“ widerlegen; Entscheidung der Produktverantwortung, falls gewünscht.
+3. **Katalog erweitern:** Ruhezeit-Befunde und Zuschläge bewusst nicht aufgenommen (Personenbezug, Vergütungsbewertung, Mitbestimmung); Wunschfrei nicht aufgenommen (Datenmodell je Betrieb prüfen). Je Abfrage Rolle und Sicht neu prüfen.
+4. Die berechnete Liste „frei am Tag“ führt für Leitung und Planung auch Personen mit Rolle `kunde` im Personenbestand auf (bestehendes Verhalten von Teil 1, nicht geändert): prüfen, ob solche Zugänge im Betrieb überhaupt als Personen geführt werden.
+
+## Nachtrag 12.12.2026 (C-2 umgesetzt)
+
+Auch der Erklärtext-Weg prüft die Frage lokal, bevor das Modell gefragt wird (Namen aus der Sicht, Gesundheits-, Kontaktmuster); bei Befund „nicht verfügbar“,
+die berechnete Antwort bleibt. Planungsdaten (ohne Jahr oder ab 2020) zählen dabei in beiden Modellwegen nicht als Kontaktangabe (vorher wurde jede Frage mit
+ausgeschriebenem Datum nie zugeordnet); ältere Jahre (Geburtsdaten) sperren weiter. Tests: `intelligence-fragen-an-daten.test.js` (rot → grün). Nicht unabhängig reviewt, Schalter unverändert aus.

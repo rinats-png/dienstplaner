@@ -240,7 +240,9 @@ schreibenden Teilsatz (`npm run e2e:echtserver`, `werkzeug/e2e-echtserver.mjs`, 
        veröffentlichter Monat ergibt 409 `monat-veroeffentlicht` (Hinweis `entwurfsweg`), ein Betrieb ohne Planfreigabe 409 `plan-sichtbar` (Hinweis `planfreigabe`). Die Übernahme schreibt
        damit nur in Entwurfsmonate und versendet keine Mitteilung (`mitteilungen.versandt: false`).
 
-    **Weg für 2. bis 4., solange die Karte „Intelligence: Steuerung“ „nicht verfügbar“ ist** (kleinste Alternative ohne Oberflächenänderung, keine neue Route, kein neues Recht): die Leitung
+    **Weg in der Oberfläche (PR `acc45/ki-steuerung-bedienweg`):** Einstellungen → „Planer: Voraussetzungen im Betrieb“ (Frage, Hauptschalter, Pause der Leitung,
+    Protokoll; `src/komponenten/ki-grundlagen.jsx`), danach der Planerschalter in der Planer-Karte darüber. Browserprobe: `e2e/intelligence-ki-grundlagen.spec.mjs`.
+    **Weg über die API (vorher und weiterhin möglich)** (kleinste Alternative ohne Oberflächenänderung, keine neue Route, kein neues Recht): die Leitung
     liest `GET /api/bestand`, setzt im eigenen Betrieb `einstellungen.kiSteuerung` auf die Absicht `{ "betrieb": { "an": true }, "betriebsratFrage": { "antwort": "nein" }, "planerSchalter": { "an": true } }`
     und schreibt mit `PUT /api/bestand` (Rumpf `{ bestand, etag }`) zurück — derselbe Weg, den die Karte nutzt (`src/lib/ki-steuerung-aktionen.js`). Der Server stempelt Rolle und Zeit
     selbst und führt das Protokoll; Planung oder andere Rollen können die Steuerung so nicht ändern (ihre Absicht zählt nicht). `werkzeug/echtserver-testbetrieb.mjs` setzt `kiSteuerung`

@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { HilfeFrageAnsicht, HilfeFrage, HILFE_TEXTE, HILFE_FRAGE_MAX } from "../src/ansichten/hilfe-frage.jsx";
+import { HilfeFrageAnsicht, HilfeFrage, HILFE_TEXTE, HILFE_FRAGE_MAX, hilfeFehlerText } from "../src/ansichten/hilfe-frage.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (p) => readFileSync(path.join(WURZEL, p), "utf8");
@@ -88,7 +88,29 @@ describe("Zustände und Kennzeichnung", () => {
     expect(html({ modus: "an", zustand: "fertig", ergebnis: { ok: true, passagen: PASSAGEN, keinTreffer: false, modell: { status: "nicht_verfuegbar" } } }))
       .toContain(HILFE_TEXTE.modellNichtVerfuegbar);
     for (const t of [HILFE_TEXTE.titelSuche, HILFE_TEXTE.titelAn, HILFE_TEXTE.label, HILFE_TEXTE.hinweis, HILFE_TEXTE.knopf, HILFE_TEXTE.laedt,
-      HILFE_TEXTE.gefunden, HILFE_TEXTE.keinTreffer, HILFE_TEXTE.modellNichtVerfuegbar]) expect(t).not.toMatch(nichts);
+      HILFE_TEXTE.gefunden, HILFE_TEXTE.keinTreffer, HILFE_TEXTE.modellNichtVerfuegbar, HILFE_TEXTE.fehlerNichtVerfuegbar,
+      HILFE_TEXTE.fehlerKeineBerechtigung, HILFE_TEXTE.fehlerNichtVerarbeitbar, HILFE_TEXTE.fehlerKontingent,
+      HILFE_TEXTE.fehlerZeitueberschreitung]) expect(t).not.toMatch(nichts);
+  });
+  it("kein Treffer mit modell: nicht_verfuegbar zeigt keinen irreführenden Verweis auf Hilfetexte", () => {
+    const r = html({ modus: "an", zustand: "fertig", ergebnis: { ok: true, passagen: [], keinTreffer: true, modell: { status: "nicht_verfuegbar" } } });
+    expect(r).not.toContain(HILFE_TEXTE.modellNichtVerfuegbar);
+    expect(r).toContain(HILFE_TEXTE.keinTreffer);
+  });
+  it("hilfeFehlerText liefert verständliche deutsche Meldungen für Gate, 402, 403, 422, 429, 503/504 und Timeout", () => {
+    expect(hilfeFehlerText({ status: 400, daten: { text: "Bitte eine Frage in einem Satz stellen." } })).toBe("Bitte eine Frage in einem Satz stellen.");
+    expect(hilfeFehlerText({ status: 400, daten: { text: "   " } })).toBe(HILFE_TEXTE.fehlerAllgemein);
+    expect(hilfeFehlerText({ status: 402 })).toBe(HILFE_TEXTE.fehlerKontingent);
+    expect(hilfeFehlerText({ status: 403 })).toBe(HILFE_TEXTE.fehlerKeineBerechtigung);
+    expect(hilfeFehlerText({ status: 404 })).toBe(HILFE_TEXTE.fehlerNichtVerfuegbar);
+    expect(hilfeFehlerText({ status: 422 })).toBe(HILFE_TEXTE.fehlerNichtVerarbeitbar);
+    expect(hilfeFehlerText({ status: 429 })).toBe(HILFE_TEXTE.fehlerZuViele);
+    expect(hilfeFehlerText({ status: 503 })).toBe(HILFE_TEXTE.fehlerZeitueberschreitung);
+    expect(hilfeFehlerText({ status: 504 })).toBe(HILFE_TEXTE.fehlerZeitueberschreitung);
+    expect(hilfeFehlerText(null, Object.assign(new Error("aborted"), { name: "AbortError" }))).toBe(HILFE_TEXTE.fehlerZeitueberschreitung);
+    expect(hilfeFehlerText(null, Object.assign(new Error("timeout"), { name: "TimeoutError" }))).toBe(HILFE_TEXTE.fehlerZeitueberschreitung);
+    expect(hilfeFehlerText({ status: 500 })).toBe(HILFE_TEXTE.fehlerAllgemein);
+    expect(hilfeFehlerText(undefined)).toBe(HILFE_TEXTE.fehlerAllgemein);
   });
   it("mit formulierter Antwort: Entwurfskennzeichnung vor dem Text, die Hilfetexte darunter", () => {
     const r = html({ modus: "an", zustand: "fertig", ergebnis: { ok: true, passagen: PASSAGEN, keinTreffer: false,
@@ -114,7 +136,7 @@ describe("Zustände und Kennzeichnung", () => {
 
 describe("Einbindung", () => {
   it("die Ansicht Hilfe zeigt die Frage; der Client spricht nur /api/hilfe/status und /api/hilfe/frage und schreibt nicht auf die Konsole", () => {
-    expect(lies("src/ansichten/hilfe.jsx")).toMatch(/import \{ HilfeFrage \} from "\.\/hilfe-frage\.jsx"[\s\S]*<HilfeFrage \/>/);
+    expect(lies("src/ansichten/hilfe.jsx")).toMatch(/import \{ HilfeFrage \} from "\.\/hilfe-frage\.jsx"[\s\S]*<HilfeFrage gehZu=\{gehZu\} sitz=\{sitz\} \/>/);
     const sp = lies("src/speicher.js");
     const teil = sp.slice(sp.indexOf("Hilfe-Assistent (WP-I23)"), sp.indexOf("Was steht zur Verfügung? Push"));
     expect(teil).toContain('ruf("hilfe/status")');

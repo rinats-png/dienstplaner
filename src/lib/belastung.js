@@ -1,10 +1,13 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ISTDATEN_TEXT } from "../istdaten.js";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
+import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
+import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { addDays, dow, between } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { n1, n1Ist } from "./format.js";
-import { abwesenheitAm, personTag, stundenkonto } from "./fachlogik.js";
+import { darf } from "./berechtigung.js";
+import { abwesenheitAm, personTag, kontoPrognose, darfEinheit } from "./fachlogik.js";
 
 
 /* ==========================================================================
@@ -41,12 +44,14 @@ export const ERMUEDUNG_GEWICHTE = {
   ueberstunden: 15,       // Stundenkonto über der Ausgleichsgrenze
 };
 
-/** In welcher Lage liegt ein Dienst? Für die Zählung der Wechsel. */
+/** In welcher Lage liegt ein Dienst (inkl. gültigem zweitem Abschnitt)? Für die Zählung der Wechsel. */
 export function schichtlage(da) {
   if (!da) return null;
   const beginn = Number(String(da.start).slice(0, 2)) * 60
     + Number(String(da.start).slice(3, 5));
-  if (da.ende <= da.start || beginn >= 1140 || beginn < 300) return "nacht";
+  const z = zweiterAbschnittLage(da);
+  if (da.ende <= da.start || beginn >= 1140 || beginn < 300
+    || (z && (z.bis > 1440 || z.von >= 1140 || z.bis >= 1320))) return "nacht";
   if (beginn < 660) return "frueh";
   return "spaet";
 }
@@ -104,8 +109,8 @@ export function ermuedung(m, personId, tage) {
   const weAnteil = weGesamt ? we / weGesamt : 0;
 
   /* Stundenkonto über der Grenze */
-  const konto = stundenkonto(m, p, bis.slice(0, 7));
-  const grenze = m.einstellungen.ausgleichsgrenze || 40;
+  const konto = kontoPrognose(m, p, bis.slice(0, 7));
+  const grenze = kontoGrenzen(m).warn;
   /* Ohne Ist-Daten bleibt das Konto unberücksichtigt — und das wird gesagt. */
   const ueber = konto === null ? 0 : Math.max(0, konto) / grenze;
 
@@ -167,6 +172,36 @@ export function ermuedungsBild(m, tage) {
     .sort((a, b) => b.e.punkte - a.e.punkte);
 }
 
+/** R-03 (analog P1-A in verteilung.jsx): sieht diese Sitzung nur ihren eigenen Bereich? */
+export const belastungNurBereich = (sitz) => !darf(sitz, "plan.edit.all");
+
+/** Darf eine Person in der Belastungsansicht dieser Sitzung erscheinen und gerechnet werden? */
+export function belastungPersonErlaubt(sitz, p, stichtag) {
+  if (!p) return false;
+  if (darf(sitz, "plan.edit.all")) return true;
+  if (sitz && sitz.person && p.id === sitz.person.id) return true;
+  if (p.sichtbereich) return p.sichtbereich === "eigen" || p.sichtbereich === "bereich";
+  const eid = einheitAm(p, stichtag);
+  return !!eid && darfEinheit(sitz, eid);
+}
+
+/**
+ * Ermüdungsbild passend zur Rolle der Sitzung (R-03, analog P1-A in verteilung.jsx):
+ * Mit `plan.edit.all` (Leitung, Planung) betriebsweit nach Belastung geordnet.
+ * Ohne `plan.edit.all` (Schichtverantwortung) nur Personen im eigenen Bereich vor der Berechnung
+ * ausgewählt und alphabetisch nach Name geordnet statt nach Belastungsrangfolge.
+ */
+export function belastungsBildFuerSitz(sitz, tage) {
+  const m = sitz.mandant;
+  if (darf(sitz, "plan.edit.all")) return ermuedungsBild(m, tage);
+  const stichtag = heute();
+  const personen = (m.personen || []).filter((p) => belastungPersonErlaubt(sitz, p, stichtag));
+  const nachName = (a, b) =>
+    `${a.person.nachname || ""}, ${a.person.vorname || ""}`
+      .localeCompare(`${b.person.nachname || ""}, ${b.person.vorname || ""}`, "de");
+  return ermuedungsBild({ ...m, personen }, tage).sort(nachName);
+}
+
 /* ==========================================================================
    REIHENFOLGE NACH DIENSTALTER
    Wo eine Betriebsvereinbarung es vorschreibt, entscheidet nicht die
@@ -212,18 +247,35 @@ export function nachReihenfolge(m, kandidaten, datum, dienstId) {
    Auftraggeber gesondert berechnet wird.
    ========================================================================== */
 
+const ZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export function sondereinsatzStunden(m, id) {
-  const s = (m.sondereinsaetze || []).find((x) => x.id === id);
+  const s = (Array.isArray(m && m.sondereinsaetze) ? m.sondereinsaetze : []).find((x) => x && x.id === id);
   if (!s) return null;
-  const je = s.ende && s.start
+  const startOk = typeof s.start === "string" && ZEIT_HHMM.test(s.start);
+  const endeOk = typeof s.ende === "string" && ZEIT_HHMM.test(s.ende);
+  const pause = Number.isFinite(s.pause) && s.pause >= 0 ? s.pause : 0;
+  const je = startOk && endeOk
     ? (() => { const a = Number(s.start.slice(0, 2)) * 60 + Number(s.start.slice(3));
         let b = Number(s.ende.slice(0, 2)) * 60 + Number(s.ende.slice(3));
         if (b <= a) b += 1440;
-        return (b - a - (s.pause || 0)) / 60; })()
+        return Math.max(0, b - a - pause) / 60; })()
     : 0;
-  const personen = (s.zugeteilt || []).length;
+  const personen = Array.isArray(s.zugeteilt) ? s.zugeteilt.length : 0;
   return { jePerson: Math.round(je * 10) / 10, personen,
     gesamt: Math.round(je * personen * 10) / 10 };
+}
+
+/**
+ * Darf dieser Sondereinsatz gelöscht werden? (W1-Livelauf 2026-12-03, Befund 7.) Ein vergangener Einsatz mit
+ * zugeteilten Personen bleibt stehen: Er belegt geleistete Stunden für die gesonderte Berechnung. Zukünftige Einsätze
+ * (auch heute) und Einsätze ohne Zuteilung sind löschbar. Das Recht prüft der Aufrufer (wie beim Anlegen).
+ * @returns {{ok: true} | {ok: false, grund: string}}
+ */
+export function sondereinsatzLoeschbar(s, heuteD) {
+  if (s && s.datum < heuteD && (s.zugeteilt || []).length > 0)
+    return { ok: false, grund: "Nicht löschbar: belegt geleistete Stunden für die gesonderte Berechnung." };
+  return { ok: true };
 }
 
 /** Alle Sondereinsätze eines Zeitraums, mit Stunden. */

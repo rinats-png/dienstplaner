@@ -19,7 +19,7 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung.test.js --testTimeout=120000
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -27,6 +27,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
 import { regimeAusBuchEntfernen } from "./hilfen/bestandsbetrieb-regime.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
+import { Testablauf } from "../src/ansichten/testablauf.jsx";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADMIN = "erstleitung-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
@@ -82,17 +90,16 @@ const regimeSchluessel = (raum, mandantId = raum) => `erstleitung-regime:${raum}
 async function bestandsbetriebAnlegen(raum, vorlage = "leer") {
   const ids = await betriebAnlegen(raum, vorlage);
   for (const id of ids) await store().delete(regimeSchluessel(raum, id));
-  /* Kopplung E-M6 (Review C1): auch der Eintrag im Widerrufbuch — ein Betrieb von vor A-3 hat keinen. */
+  /* Kopplung E-M6 (Review C1): auch der Eintrag im Widerrufbuch — ein Betrieb von vor A-3 hat keinen. Das Buch nur bei
+     gestopptem Server kürzen (P0: ein laufender Server wertet ein kürzeres Buch als Rücksprung und sperrt alles). */
+  await serverStoppen();
   await regimeAusBuchEntfernen(raum, ids);
+  await serverStarten_();
   for (const id of ids) expect(await store().get(regimeSchluessel(raum, id), { type: "json" })).toBeNull();
   return ids;
 }
 
-beforeAll(async () => {
-  statik = await mkdtemp(path.join(tmpdir(), "centric-erstl-statik-"));
-  daten = await mkdtemp(path.join(tmpdir(), "centric-erstl-daten-"));
-  await mkdir(path.join(statik, "assets"));
-  await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Erstanmeldung</title>");
+async function serverStarten_() {
   const st = await serverStarten({ cwd: WURZEL, wartenMs: 30_000, env: {
     CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
     CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
@@ -100,6 +107,20 @@ beforeAll(async () => {
     /* Vorgabe der Auslieferung: Schalter AUS — streng nur für Betriebe mit Erstanmeldemarke. */
     CENTRIC_ERSTLEITUNG_STRENG: undefined } });
   ({ kind, basis: BASIS } = st);
+}
+async function serverStoppen() {
+  if (!kind || kind.exitCode !== null) return;
+  const aus = new Promise((ok) => kind.once("exit", ok));
+  kind.kill("SIGTERM");
+  await aus;
+}
+
+beforeAll(async () => {
+  statik = await mkdtemp(path.join(tmpdir(), "centric-erstl-statik-"));
+  daten = await mkdtemp(path.join(tmpdir(), "centric-erstl-daten-"));
+  await mkdir(path.join(statik, "assets"));
+  await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Erstanmeldung</title>");
+  await serverStarten_();
   /* Der Prüfprozess liest und schreibt dieselbe Ablage (Dateien, ohne Zwischenspeicher) mit demselben Pfeffer. */
   process.env.CENTRIC_DATEN = daten;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -296,7 +317,7 @@ describe("Teil 1: echter Server", { concurrent: false }, () => {
     const alt = await codeAblegen("erstl-a");
     const a = await anmelden(alt);
     expect(a.status).toBe(403);
-    expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+    expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
     expect(a.token).toBeUndefined();
     expect(await personenIn("erstl-a")).toHaveLength(1);
     /* Betrieb mit Personen, aber ohne Leitung; ein Erstanmeldecode, nachdem Personen eingespielt wurden: abgewiesen. */
@@ -436,7 +457,7 @@ describe("Teil 1b: streng ab der Anlage (neue Betriebe), Bestandsbetriebe unver�
     expect(z.zugaenge[0].erstanmeldung).toBeUndefined();
     const a = await anmelden(z.zugaenge[0].code);
     expect(a.status).toBe(403);
-    expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+    expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
     expect(a.token).toBeUndefined();
     /* Frischer leerer Betrieb, Leitungscode ohne Vermerk (wie ihn kein Endpunkt mehr ausstellt): ebenso. */
     await betriebAnlegen("erstl-neu3");
@@ -584,5 +605,23 @@ describe("Teil 2: Schreibfehler mitten im Vorgang (in-process, echte Ablage)", {
     for (const falsch of [{ demo: true }, { gesperrt: true }, { rolle: "planer" }, { mandantId: "m2" }, { erstleitung: { mandantId: "m2" } },
       { erstleitung: true }, { erstleitungVerbraucht: { grund: "angelegt" } }, { bestand: "" }])
       expect(erstleitungOffen({ ...e, ...falsch }, JETZT), JSON.stringify(falsch)).toBe(false);
+  });
+});
+
+/* Erststart (12.12.2026): Ein vom Betreiber neu angelegter Betrieb trug `stichtag: 1`; jede Seite meldete
+   „Noch NaN Tage im Testzeitraum … Bis zum 1 … Danach werden die Zugänge abgewiesen“. */
+describe("Testablauf-Leiste nach dem Anlegen durch den Betreiber", () => {
+  const leiste = (mandant) => renderToStaticMarkup(createElement(Testablauf, { mandant, darfEinrichten: true }));
+
+  it("neuer Betrieb: kein erfundenes Testende und keine Leiste", () => {
+    const m = mandantAnlegen({ name: "Probe GmbH", branche: "sicherheit" });
+    expect(m.status).toBe("test");
+    expect(m.stichtag).toBeNull();
+    expect(leiste(m)).toBe("");
+  });
+
+  it("Bestand mit der Zahl 1: keine Leiste; gesetztes Datum: Leiste wie bisher", () => {
+    expect(leiste({ status: "test", stichtag: 1 })).toBe("");
+    expect(leiste({ status: "test", stichtag: "2000-01-01" })).toContain("abgelaufen");
   });
 });

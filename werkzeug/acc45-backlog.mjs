@@ -2,17 +2,16 @@
 /* ==========================================================================
    ACC45 – Backlog: eine Quelle, daraus alle Zahlen
 
-   Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und
-   Abhängigkeiten ist docs/acc45/work-packages.json (Schema 2). Wer den Stand
-   eines Pakets ändert, ändert ihn dort und ruft das Werkzeug auf:
+   Eingabedaten für die Paketstatistik und ihre abgeleiteten Tabellen
+   aus docs/acc45/work-packages.json (Schema 2).
 
      node werkzeug/acc45-backlog.mjs                 JSON normalisieren, DEPENDENCIES.md und alle
                                                      AUTO-Blöcke (STATUS, GESAMTPLAN, ROADMAPs) schreiben
      node werkzeug/acc45-backlog.mjs status-schreiben  dasselbe (ausdrücklicher Name)
      node werkzeug/acc45-backlog.mjs pruefen         Quelle prüfen und Abweichungen der erzeugten
                                                      Dateien melden (Rückgabe 1 bei Abweichung)
-     node werkzeug/acc45-backlog.mjs bereit [--alle] was jetzt starten kann (READY/IN_PROGRESS; BLOCKED mit erfüllten Abhängigkeiten in Zweitliste; --alle: auch extern)
-     node werkzeug/acc45-backlog.mjs brief WP-23     Agentenauftrag als Text
+     node werkzeug/acc45-backlog.mjs bereit [--alle] Paketstatus und Abhängigkeiten
+     node werkzeug/acc45-backlog.mjs brief WP-23     Paketdaten und Prüfkriterien
      node werkzeug/acc45-backlog.mjs fortschritt     Kurzstatus
      node werkzeug/acc45-backlog.mjs kritischer-pfad [strang]   je Strang und gemeinsam
      node werkzeug/acc45-backlog.mjs prognose        Zeitprognosen A/B/C (drei Szenarien)
@@ -63,6 +62,13 @@ export function quelleLesen(datei = QUELLE) { return JSON.parse(readFileSync(dat
 const leereStufen = () => Object.fromEntries(STUFEN.map((k) => [k, { wert: false, beleg: null }]));
 const alsSpanne = (x) => (typeof x === "number" ? { min: x, max: x } : { min: x.min, max: x.max });
 
+export const PRUEFMODELLE = Object.freeze(["opus", "sonnet", "keine"]);
+export const ohneGrund = (p) => p.status === "BLOCKED" && !p.steuerung?.blockade && p.abhaengigkeiten.length === 0;
+const steuerungForm = (s) => ({
+  stand: s.stand, rang: s.rang ?? null, blockade: s.blockade ?? null, schreibbereich: [...(s.schreibbereich || [])],
+  pruefung: s.pruefung ?? null, ...(s.freigabe ? { freigabe: s.freigabe } : {}), ...(s.historisch ? { historisch: s.historisch } : {}),
+});
+
 /** Ein Paket in die kanonische Form bringen (feste Schlüsselreihenfolge). */
 function normalisieren(p) {
   const stufen = leereStufen();
@@ -74,6 +80,8 @@ function normalisieren(p) {
   if (p.restPT) o.restPT = alsSpanne(p.restPT);
   if (p.wartezeitAT) o.wartezeitAT = alsSpanne(p.wartezeitAT);
   if (p.bedingt) o.bedingt = true;
+  /* W229: gepflegte Steuerangaben für werkzeug/naechstes-paket.mjs; Pakete ohne dieses Feld gelten dort als Altbestand. */
+  if (p.steuerung) o.steuerung = steuerungForm(p.steuerung);
   Object.assign(o, {
     abhaengigkeiten: [...(p.abhaengigkeiten || [])], status: p.status, stufen,
     branch: p.branch ?? null, agent: p.agent ?? null, modell: p.modell ?? null,
@@ -148,6 +156,18 @@ export function pruefeQuelle(pakete) {
     if (p.strang === "extern" && !p.wartezeitAT) w("extern ohne wartezeitAT");
     if (p.strang !== "extern" && p.wartezeitAT) w("wartezeitAT nur für extern");
     for (const a of p.abhaengigkeiten) if (!ids.has(a)) w(`Abhängigkeit ${a} unbekannt`);
+    const st = p.steuerung;
+    if (st) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(st.stand ?? "")) w("steuerung.stand ohne Datum JJJJ-MM-TT");
+      if (!PRUEFMODELLE.includes(st.pruefung)) w(`steuerung.pruefung ${st.pruefung} (zulässig: ${PRUEFMODELLE.join("|")})`);
+      if (st.rang !== null && !(Number.isInteger(st.rang) && st.rang > 0)) w("steuerung.rang keine positive Ganzzahl");
+      if (st.blockade !== null && !(typeof st.blockade === "string" && st.blockade.trim())) w("steuerung.blockade leer");
+      /* Nur schlichte Pfade ab Repo-Wurzel, sonst griffe die Prüfung geschützter Pfade ins Leere. */
+      if (st.schreibbereich.some((x) => typeof x !== "string" || !/^[\w.][\w./-]*$/.test(x) || x.startsWith("./") || x.split("/").includes("..") || x.includes("//")))
+        w("steuerung.schreibbereich ungültig");
+      if ("freigabe" in st && !(typeof st.freigabe === "string" && st.freigabe.trim())) w("steuerung.freigabe leer");
+      if (!st.historisch && ohneGrund(p)) w("BLOCKED ohne Blockadegrund und ohne Abhängigkeit");
+    }
     for (const z of p.konfliktzonen) if (!KONFLIKTZONEN.includes(z)) w(`Konfliktzone ${z} unbekannt`);
     for (const k of STUFEN) {
       const s = p.stufen[k];
@@ -277,27 +297,9 @@ export const notizKurz = (p, max = 140) => {
 };
 
 /* --------------------------------------------------------------------------
-   brief — ein Agentenauftrag als Text
+   brief — nur Paketdaten. Freitextnotizen und Bearbeiterzuordnungen
+   gehören nicht in die Ausgabe. Jedes Feld belegt genau eine Zeile.
    -------------------------------------------------------------------------- */
-export const STANDARDREGELN = [
-  "Kein Merge, kein PR, nichts an main; keine Produktion, kein VPS, keine Secrets, kein ssh ohne ausdrückliche Freigabe.",
-  "Öffentliches Repo: keine Geheimnisse, Hosts, Zugangsdaten oder Personendaten in Commits, Tests oder Nachweisen.",
-  "Je Befund: Test zuerst (rot auf dem alten Stand, per Commit oder eigenem Worktree — nie git checkout über ungesicherte Änderungen), dann Fix, dann grün.",
-  "Keine Tests abschwächen oder abschalten; jede Anpassung eines bestehenden Tests im Nachweis begründen.",
-  "Tests mit möglicher Endlosschleife gegen alten Code nur mit Zeitgrenze.",
-  "Laptop schwach: nur gezielte Tests lokal (werkzeug/test-kurz.mjs), Vollregression in CI.",
-  "Commits als rinats-png mit den Trailern der Projektregel; Nachweis in docs/acc45/<paket>-nachweis.md.",
-  "Status und Statusstufen nur in docs/acc45/work-packages.json ändern, danach node werkzeug/acc45-backlog.mjs status-schreiben.",
-  "Vor Abgabe: node werkzeug/vorpruefung.mjs --paket <id>; Bericht mit Kopf-Commit, CI-Lauf-IDs, rot→grün je Befund, offenen Punkten.",
-];
-export const VORAB_CHECKLISTE = [
-  "Basis aktuell? (git fetch; Branch von origin/integration/centric-complete)",
-  "Abhängigkeiten wirklich integriert (node werkzeug/acc45-backlog.mjs bereit)?",
-  "Dateibesitz laut docs/acc45/AGENTS.md geklärt (Konfliktzonen: ein Schreiber zur Zeit)?",
-  "Akzeptanzkriterien als Tests formuliert, bevor Code geändert wird?",
-  "Alle Schreibwege und Rollen bedacht (PUT, Anlegen, Wiederherstellen, Stempeln, Werkzeuge; SV/BR/MA)?",
-];
-
 export function brief(pakete, id) {
   const p = pakete.find((x) => x.id === id);
   if (!p) return null;
@@ -305,25 +307,17 @@ export function brief(pakete, id) {
     ? p.abhaengigkeiten.map((a) => `${a} (${pakete.find((x) => x.id === a)?.status ?? "?"})`).join(", ") : "keine";
   const stufen = STUFEN.map((k) => `${k}=${p.stufen[k].wert === "teilweise" ? "teilweise" : p.stufen[k].wert ? "ja" : "nein"}`).join(", ");
   return [
-    `Auftrag ${p.id}: ${p.titel}`,
-    `Strang ${p.strang}, Priorität ${p.prio}, Aufwand ${spanneText(p.aufwandPT)} PT, Status ${p.status}, ${p.agent ?? "–"}, Modell ${p.modell ?? "–"}`,
-    `Branch: ${p.branch ?? "–"} (von origin/integration/centric-complete)`,
+    `Paket ${p.id}: ${p.titel}`,
+    `Strang ${p.strang}, Priorität ${p.prio}, Aufwand ${spanneText(p.aufwandPT)} PT, Status ${p.status}`,
+    `Branch: ${p.branch ?? "–"}`,
     `Abhängigkeiten: ${abh}`,
     `Konfliktzonen: ${p.konfliktzonen.join(", ") || "keine"}`,
     `Statusstufen: ${stufen}`,
-    "",
     `Akzeptanz: ${p.akzeptanz}`,
     `Tests: ${p.tests}`,
     `Dateien: ${p.dateien}`,
     ...(p.nachweis ? [`Nachweis: ${p.nachweis}`] : []),
-    ...(p.notiz ? [`Notiz: ${p.notiz}`] : []),
-    "",
-    "Regeln:",
-    ...STANDARDREGELN.map((r) => `- ${r}`),
-    "",
-    "Vorab-Checkliste:",
-    ...VORAB_CHECKLISTE.map((r) => `- [ ] ${r}`),
-  ].join("\n");
+  ].map((zeile) => zeile.replace(/\s+/g, " ").trim()).join("\n");
 }
 
 /* --------------------------------------------------------------------------
@@ -582,7 +576,7 @@ function blockStatus(pakete, quelle) {
     "",
     fortsetzbar(pakete).map((p) => `${p.id} (${p.strang}, ${spanneText(restAufwand(p))} PT offen)`).join(" · ") || "–",
     "",
-    `### Integriert in \`integration/centric-complete\` (${integ.length})`,
+    `### Integriert in \`integration/release-v4\` (${integ.length})`,
     "",
     "| Paket | Beleg (PR, Merge-Commit) | Review |",
     "|---|---|---|",
@@ -615,13 +609,16 @@ function blockDependencies(pakete, quelle) {
     if (offenId.has(a) && !NUR_REIHENFOLGE.includes(a)) mermaid.push(`  ${a.replace(/[^A-Za-z0-9]/g, "_")} --> ${p.id.replace(/[^A-Za-z0-9]/g, "_")}`);
   mermaid.push("```");
   const zeilen = pakete.map((p) => `| ${p.id} | ${p.strang} | ${p.prio} | ${spanneText(p.aufwandPT)} | ${spanneText(restAufwand(p))} | ${p.abhaengigkeiten.join(", ") || "–"} | ${p.konfliktzonen.join(", ") || "–"} | ${p.modell ?? "–"} | ${p.status} |`);
+  const extAktiv = pakete.filter((p) => p.strang === "extern" && !ERLEDIGT.includes(p.status) && !p.bedingt).length;
+  const extBedingt = pakete.filter((p) => p.strang === "extern" && !ERLEDIGT.includes(p.status) && p.bedingt).length;
+  const extText = extBedingt ? `${extAktiv} externe Abnahmen/Entscheidungen; ${extBedingt} bedingt/ohne Budget nicht als Blocker` : `${extAktiv} externe Abnahmen/Entscheidungen`;
   return `# ACC45 – Abhängigkeiten und kritische Pfade
 
 Erzeugt von \`werkzeug/acc45-backlog.mjs\` aus \`docs/acc45/work-packages.json\` (nicht von Hand ändern).
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): ${pfadZeile(pf.gemeinsam)}
 **Ohne Intelligence:** ${pfadZeile(pf.ohneIntelligence)}
-**Offener Entwicklungsaufwand:** ${spanneText(k.offenPT)} PT in ${pakete.filter((p) => ENTWICKLUNG(p) && !ERLEDIGT.includes(p.status)).length} Paketen (zuzüglich ${pakete.filter((p) => p.strang === "extern" && !ERLEDIGT.includes(p.status)).length} externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** ${spanneText(k.offenPT)} PT in ${pakete.filter((p) => ENTWICKLUNG(p) && !ERLEDIGT.includes(p.status)).length} Paketen (zuzüglich ${extText})
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -755,7 +752,7 @@ export function jsonText(pakete, quelle) {
   for (const p of pakete) for (const f of LOKALE_FELDER) if (f in p) throw new Error(`${p.id}: lokales Feld ${f} im öffentlichen JSON`);
   const kopf = {
     schema: 2,
-    hinweis: "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
+    hinweis: "Datenbasis der historischen Paketstatistik. Paketstände, Aufwand und Abhängigkeiten begründen weder aktuelle Aufträge noch Live-Nachweise. Die Kopfzahlen werden berechnet.",
     anzahl: pakete.length, statusZaehlung: Object.fromEntries(STATUS_QUELLE.map((s) => [s, k.zaehl[s]])),
     jeStrang: k.jeStrang, offenerAufwandPT: k.offenPT, kritischerPfad: k.kritisch,
     annahmen: quelle.annahmen ?? null,

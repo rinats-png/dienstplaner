@@ -26,7 +26,7 @@ describe("Schalter und Schnittstelle", () => {
   it("S2 die Importansicht zeigt den Dateiweg nur mit dem Schalter der Oberfläche (Quelltext)", () => {
     const q = quelle("../src/ansichten/import.jsx");
     expect(q).toContain("IMPORT_DATEI_AKTIV ? erzeugeImportSchnittstelle() : null");
-    expect(q).toContain("{schnittstelle && <Btn");
+    expect(q).toContain("{schnittstelle && importErlaubt(sitz) && <Btn");
   });
   it("S3 nur eine Datei kennt /api/import", () => {
     const treffer = ["../src/ansichten/import.jsx", "../src/ansichten/import-datei.jsx", "../src/lib/import-ablauf.js"].filter((p) => quelle(p).includes("/api/import"));
@@ -214,6 +214,57 @@ describe("Ablauf gegen das Testdouble", () => {
     expect(a.zustand()).toMatchObject({ schritt: "wahl", vorgang: null });
     expect(a.zustand().fehler).toMatch(/10 MB/);
   });
+  it("A13 Verwerfen während Upload/Analyse/Vorschau: verspätete Antwort schreibt nichts zurück, Upload wird verworfen", async () => {
+    let freiUpload;
+    const s1 = erzeugeAttrappe();
+    const verworfen = [];
+    s1.upload = () => new Promise((ok) => { freiUpload = ok; });
+    s1.verwerfen = async (arg) => { verworfen.push(arg); return { ok: true }; };
+    const a1 = erzeugeAblauf(s1);
+    const laufUpload = a1.hochladen(DATEI);
+    expect(a1.beenden()).toEqual({ zu: true, neuLaden: false });
+    freiUpload({ ok: true, daten: { vorgang: "v-spaet", art: "personal", format: "csv", blaetter: [] } });
+    expect(await laufUpload).toBe(false);
+    expect(verworfen).toEqual([{ vorgang: "v-spaet" }]);
+    expect(a1.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, datensaetze: [], vorschau: null, laeuft: false });
+
+    let freiZuordnung;
+    const { s: s2, a: a2 } = await bereit();
+    s2.analyse = () => new Promise((ok) => { freiZuordnung = ok; });
+    const laufZuordnung = a2.zuordnen("einheit", "");
+    await a2.verwerfen();
+    freiZuordnung({ ok: true, daten: { spalten: [], zuordnung: {}, fehlendePflicht: [], datensaetze: [{ datensatz: 99, erlaubt: ["neu"] }], zaehler: {} } });
+    expect(await laufZuordnung).toBe(false);
+    expect(a2.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, datensaetze: [], vorschau: null, laeuft: false });
+
+    let freiVorschau;
+    const { s: s3, a: a3 } = await bereit();
+    a3.entscheiden(5, "ueberspringen");
+    s3.vorschau = () => new Promise((ok) => { freiVorschau = ok; });
+    const laufVorschau = a3.vorschauErstellen();
+    await a3.verwerfen();
+    freiVorschau({ ok: true, daten: { vorschau: { neu: [] }, bestaetigung: "c", bereit: true, zaehler: {} } });
+    expect(await laufVorschau).toBe(false);
+    expect(a3.zustand()).toMatchObject({ schritt: "wahl", vorgang: null, datensaetze: [], vorschau: null, laeuft: false });
+
+    let freiFehler;
+    const s4 = erzeugeAttrappe();
+    const origWarn = console.warn;
+    const warnungen = [];
+    console.warn = (...args) => warnungen.push(args);
+    try {
+      s4.upload = () => new Promise((ok) => { freiFehler = ok; });
+      s4.verwerfen = async () => ({ ok: false, status: 500, code: "FEHLER", fehler: "boom" });
+      const a4 = erzeugeAblauf(s4);
+      const lauf4 = a4.hochladen(DATEI);
+      await a4.verwerfen();
+      freiFehler({ ok: true, daten: { vorgang: "v-warn", art: "personal", format: "csv", blaetter: [] } });
+      expect(await lauf4).toBe(false);
+      expect(warnungen.length).toBe(1);
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
 
 describe("Anzeige (statisch gerendert)", () => {
@@ -256,5 +307,32 @@ describe("Anzeige (statisch gerendert)", () => {
     const { a } = await bereit();
     a.entscheiden(5, "ueberspringen"); await a.vorschauErstellen(); a.bestaetigtSetzen(true); await a.uebernehmen();
     expect(html(a)).toContain("1 neu angelegt");
+  });
+  it("V5 Transport: 422 zeigt fehler + text gemeinsam; Timeout bei Übernahme meldet offenen Ausgang", async () => {
+    const s422 = erzeugeImportSchnittstelle({
+      fetchFn: async () => new Response(JSON.stringify({ code: "UNGUELTIG", fehler: "Prüfung fehlgeschlagen.", text: "Bitte Zeilen 2–3 korrigieren." }), { status: 422 }),
+    });
+    const r422 = await s422.vorschau({ vorgang: "v1" });
+    expect(r422.ok).toBe(false);
+    expect(r422.status).toBe(422);
+    expect(r422.fehler).toContain("Prüfung fehlgeschlagen.");
+    expect(r422.fehler).toContain("Bitte Zeilen 2–3 korrigieren.");
+
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn) => origSetTimeout(fn, 1);
+    try {
+      const sTimeout = erzeugeImportSchnittstelle({
+        fetchFn: (_url, init) => new Promise((_res, rej) => {
+          init.signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" })));
+        }),
+      });
+      const rTimeout = await sTimeout.uebernahme({ vorgang: "v1", bestaetigung: "h1" });
+      expect(rTimeout.ok).toBe(false);
+      expect(rTimeout.code).toBe("NETZ");
+      expect(rTimeout.fehler).toContain("Der Ausgang ist offen");
+      expect(rTimeout.fehler).not.toContain("nichts übernommen");
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
   });
 });

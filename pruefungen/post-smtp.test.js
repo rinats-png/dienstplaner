@@ -43,6 +43,8 @@ function fakeServer(ver = {}, { starttls = false, auth = "PLAIN LOGIN", schweige
           log.daten = puffer.slice(0, ende);
           puffer = puffer.slice(ende + 5);
           inDaten = false;
+          if (opt.schweigenNachData) continue;
+          if (opt.abbruchNachData) { s.destroy(); return; }
           s.write(ver.ENDE || "250 2.0.0 queued\r\n");
           continue;
         }
@@ -69,7 +71,7 @@ function fakeServer(ver = {}, { starttls = false, auth = "PLAIN LOGIN", schweige
         }
         else if (k === "MAIL" || k === "RCPT") s.write("250 ok\r\n");
         else if (k === "DATA") { s.write("354 go\r\n"); inDaten = true; }
-        else if (k === "QUIT") s.end("221 bye\r\n");
+        else if (k === "QUIT") { if (opt.abbruchNach250) { s.destroy(); return; } s.end("221 bye\r\n"); }
         else s.write("334 weiter\r\n"); // LOGIN-Schritte
       }
     });
@@ -211,10 +213,43 @@ describe("Versand gegen Fake-Server", () => {
     srv = await fakeServer({ RCPT: "451 4.3.0 try later\r\n" });
     expect(await senden()).toMatchObject({ ok: false, klasse: "temporaer" });
   });
+  it("DATA-Timeout und Verbindungsabbruch nach Übertragung → temporaer + unsicher: true; DATA 451 bleibt ohne unsicher", async () => {
+    srv = await fakeServer({}, { schweigenNachData: true });
+    const rTimeout = await senden({ frist: 150 });
+    expect(rTimeout).toMatchObject({ ok: false, klasse: "temporaer", unsicher: true });
+    await srv.close();
+
+    srv = await fakeServer({}, { abbruchNachData: true });
+    const rAbbruch = await senden({ frist: 1000 });
+    expect(rAbbruch).toMatchObject({ ok: false, klasse: "temporaer", unsicher: true });
+    await srv.close();
+
+    srv = await fakeServer({ ENDE: "451 4.3.0 try later\r\n" });
+    const r451 = await senden({ frist: 1000 });
+    expect(r451).toMatchObject({ ok: false, klasse: "temporaer" });
+    expect(r451.unsicher).toBeUndefined();
+    await srv.close();
+
+    srv = await fakeServer({ ENDE: "451-temporary issue\r\n451 try later\r\n" });
+    const r451Multi = await senden({ frist: 1000 });
+    expect(r451Multi).toMatchObject({ ok: false, klasse: "temporaer" });
+    expect(r451Multi.unsicher).toBeUndefined();
+    await srv.close();
+
+    srv = await fakeServer({ ENDE: "252 ambiguous\r\n" });
+    const r252 = await senden({ frist: 1000 });
+    expect(r252).toMatchObject({ ok: false, klasse: "temporaer", unsicher: true });
+    await srv.close();
+
+    srv = await fakeServer({}, { abbruchNach250: true });
+    const rQuitDrop = await senden({ frist: 1000 });
+    expect(rQuitDrop).toMatchObject({ ok: true });
+  });
   it("Zeitüberschreitung → temporaer", async () => {
     srv = await fakeServer({}, { schweigen: true });
     const r = await senden({ frist: 150 });
     expect(r).toMatchObject({ ok: false, klasse: "temporaer" });
+    expect(r.unsicher).toBeUndefined();
     /* Die Frist selbst unter vorgetäuschter Uhr statt der früheren Wandzeit-Grenze „< 1500 ms“: 150 ms Uhrzeit werden nicht verkürzt,
        und danach kommt das Ergebnis, ohne dass der stumme Server antwortet. */
     await faelschen(async () => {
@@ -272,6 +307,33 @@ describe("Versand gegen Fake-Server", () => {
     expect(JSON.stringify(r)).not.toContain(PW);
     expect(JSON.stringify(smtpStatus(SMTP_ENV))).not.toContain(PW);
     expect(JSON.stringify(smtpKonfig({ ...SMTP_ENV, CENTRIC_SMTP_HOST: "" }))).not.toContain(PW);
+  });
+  it("deterministische RFC-5322-Message-ID aus opt.idempotenz (Wiederholung nach DATA 250)", async () => {
+    const ids = [];
+    srv = await fakeServer();
+    const sendenMitIdem = (idempotenz) => sendeSmtp("empfaenger@beispiel.test", "Hallo", "Text", { idempotenz }, { env: SMTP_ENV, frist: 2000, ...fabrik(srv.port) });
+    const r1 = await sendenMitIdem("nachricht-42-mail-1");
+    const m1 = /^Message-ID: (<[^>]+>)$/m.exec(srv.log.daten)?.[1];
+    const r2 = await sendenMitIdem("  nachricht-42-mail-1  ");
+    const m2 = /^Message-ID: (<[^>]+>)$/m.exec(srv.log.daten)?.[1];
+    const r3 = await sendenMitIdem("nachricht-42-mail-2");
+    const r4 = await sendenMitIdem("k1\r\nBcc: boese@beispiel.test");
+    const r5 = await sendenMitIdem("   ");
+    const r6 = await sendenMitIdem(undefined);
+    ids.push(r1.id, r2.id, r3.id, r5.id, r6.id);
+    expect(r1.ok && r2.ok && r3.ok && r5.ok && r6.ok).toBe(true);
+    expect(r4).toMatchObject({ ok: false, klasse: "dauerhaft" });
+    expect(r1.id).toMatch(/^<[0-9a-f]{64}@beispiel\.test>$/);
+    expect(r1.id).toBe(m1);
+    expect(r2.id).toBe(r1.id);
+    expect(r2.id).toBe(m2);
+    expect(r3.id).toMatch(/^<[0-9a-f]{64}@beispiel\.test>$/);
+    expect(r3.id).not.toBe(r1.id);
+    expect(srv.log.daten).not.toContain("boese@beispiel.test");
+    expect(r5.id).toMatch(/^<[0-9a-f-]{36}@beispiel\.test>$/);
+    expect(r6.id).toMatch(/^<[0-9a-f-]{36}@beispiel\.test>$/);
+    expect(r5.id).not.toBe(r6.id);
+    expect(ids.every((id) => !/[\r\n\s]/.test(id))).toBe(true);
   });
 });
 

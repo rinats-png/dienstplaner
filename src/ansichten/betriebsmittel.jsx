@@ -2,13 +2,14 @@
 import { useState } from "react";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { C } from "../farben.js";
-import { Leer, Card, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
+import { Leer, Card, CardHead, Lab, Btn, Inp, Sel, Field, H1, Pill, Avatar } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute, fKurz } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { Kennzahlen } from "../gestalt/ansichten.jsx";
+import { Leitraster } from "../gestalt/ansichten.jsx";
 import { Ziehbar, Ablage } from "../ui/ziehen.jsx";
 import { Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { darf } from "../lib/berechtigung.js";
 import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 import { mittelSchreibbar, MODUL_NICHT_VERFUEGBAR } from "../module/altmodul-schreiben.js";
@@ -21,25 +22,72 @@ export const MITTEL_ARTEN = [["schluessel", "Schlüssel"], ["fahrzeug", "Fahrzeu
 export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) {
   const m = sitz.mandant;
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ art: "schluessel", name: "", kennung: "", personId: "" });
+  const [f, setF, leeren] = useEntwurf({ art: "schluessel", name: "", kennung: "", personId: "" });
   const liste = m.betriebsmittel || [];
   const darfPflegen = darf(sitz, "staff.edit") || darf(sitz, "org.edit");
+  const aktivePersonen = m.personen.filter((y) => imDienst(y, heute()));
+  const kannUebergeben = (mittelId) => {
+    if (!darfPflegen) return false;
+    const ziel = liste.find((item) => item && item.id === mittelId);
+    return !!ziel && mittelSchreibbar(m, ziel, register);
+  };
   const jeArt = Object.fromEntries(MITTEL_ARTEN.map(([id]) => [id, liste.filter((x) => x.art === id).length]));
   const ausgegeben = liste.filter((x) => x.personId).length;
+  /* W111 (Referenz 28): der Pfeil einer Kategoriekachel springt zur Liste und setzt den Fokus dorthin. W117 (Opus): reiner
+     Sprung ohne Filter — keine Funktionserweiterung (Betreibervorgabe). */
+  const zurListe = () => {
+    requestAnimationFrame(() => {
+      const ziel = document.getElementById("mittel-liste");
+      if (ziel) { ziel.scrollIntoView({ block: "start" }); ziel.focus({ preventScroll: true }); }
+    });
+  };
 
   return (
     <div>
       <H1 rubrik="Betrieb" sub="Schlüssel, Fahrzeuge, Geräte und Dienstkleidung — wer hat was, seit wann."
-        right={darfPflegen && <Btn kind="primary" onClick={() => setNeu(true)}>Betriebsmittel anlegen</Btn>}>
+        right={darfPflegen && <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Betriebsmittel anlegen</Btn>}>
         Betriebsmittel</H1>
 
-      <Kennzahlen min={160} kacheln={[
-        { label: "Erfasst", wert: liste.length },
-        { label: "Ausgegeben", wert: ausgegeben, ton: ausgegeben ? "accent" : undefined,
-          sub: `${liste.length - ausgegeben} im Bestand` },
-        ...MITTEL_ARTEN.slice(0, 3).map(([id, l]) => ({ label: l, wert: jeArt[id] || 0 }))]} />
+      {/* Referenz 28: je Art eine Kategoriekachel (Symbol, Name, ausgegeben von erfasst); Sonstiges nur, wenn erfasst. */}
+      <div className="kategorieraster">
+        {MITTEL_ARTEN.filter(([id]) => id !== "sonstiges" || jeArt[id]).map(([id, l], i) => (
+          <div key={id} className="karte kachel-karte">
+            <div className="kachel-karte-kopf">
+              <span className={`symbolfeld a${[3, 2, 4, 5, 1][i]}`} aria-hidden="true"><Icon n={{ schluessel: "schluessel", fahrzeug: "fahrzeug", geraet: "zahnrad", kleidung: "person" }[id] || "raster"} size={18} /></span>
+              <button type="button" className="ikn kachel-pfeil" aria-label={`${l}: zur Liste aller Betriebsmittel`} aria-controls="mittel-liste"
+                onClick={zurListe}
+                style={{ marginLeft: "auto", background: C.flaecheStill, color: C.text }}>
+                <Icon n="pfeil-rechts" size={16} strokeWidth={2} style={{ transform: "rotate(-45deg)" }} /></button>
+            </div>
+            <h2 style={{ fontSize: 16, fontWeight: 660, margin: 0 }}>{l}</h2>
+            <div className="kategorie-wert" style={NUM}><b>{liste.filter((x) => x.art === id && x.personId).length}</b><span> / {jeArt[id] || 0} ausgegeben</span></div>
+          </div>))}
+      </div>
 
+      <Leitraster seiteBreite={420}
+        haupt={<>
       <Card>
+        <CardHead right={<Lab>{ausgegeben} von {liste.length}</Lab>}>Ausgegeben</CardHead>
+        {ausgegeben === 0
+          ? <Leer titel="Nichts ausgegeben" text="Ausgegebene Schlüssel, Fahrzeuge und Geräte stehen hier mit Person und Datum." />
+          : <div className="zeilenkacheln">
+            {liste.filter((x) => x.personId).sort((a, b) => String(b.seit || "").localeCompare(String(a.seit || ""))).map((x) => {
+              const p = m.personen.find((y) => y.id === x.personId);
+              return (
+                <div key={x.id} className="zeilenkachel">
+                  {p && <Avatar person={p} />}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 620 }}>{p ? `${p.vorname} ${p.nachname}` : "—"}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{x.name}{x.kennung ? ` · ${x.kennung}` : ""}</div>
+                  </div>
+                  {x.seit && <span style={{ fontSize: 12.5, fontWeight: 600, ...NUM }}>seit {fKurz(x.seit)}</span>}
+                </div>);
+            })}
+          </div>}
+      </Card>
+
+      <Card id="mittel-liste" role="region" aria-label="Alle Betriebsmittel" tabIndex={-1}>
+        <CardHead right={<Lab>{liste.length} erfasst</Lab>}>Alle Betriebsmittel</CardHead>
         {liste.length === 0
           ? <Leer titel="Noch nichts erfasst" text="Lege Schlüssel, Fahrzeuge oder Geräte an und weise sie Personen zu." />
           : liste.map((x, i) => {
@@ -47,22 +95,26 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
             /* WP-19 B5: Anlagen sind Daten des Moduls „Anlagen“ — ändern, ausgeben und löschen nur, solange es wirkt (sonst 403). */
             const schreibbar = darfPflegen && mittelSchreibbar(m, x, register);
             const gesperrt = darfPflegen && !schreibbar;
+            const zugewiesenAktiv = !x.personId || aktivePersonen.some((y) => y.id === x.personId);
             return (
               <Ziehbar key={x.id} className="row" aktiv={schreibbar}
                 nutzlast={{ art: "mittel", mittelId: x.id, beschriftung: x.name, farbe: C.accentDeep }}
                 style={{ display: "flex", alignItems: "center", gap: 16,
                 padding: "14px 22px", borderBottom: i < liste.length - 1 ? `1px solid ${C.lineSoft}` : "none",
                 flexWrap: "wrap" }}>
-                <Pill size="sm">{(MITTEL_ARTEN.find(([id]) => id === x.art) || [])[1]}</Pill>
+                <Pill size="sm">{x.art === "anlage" ? "Anlage" : (MITTEL_ARTEN.find(([id]) => id === x.art) || [])[1]}</Pill>
                 <div style={{ flex: 1, minWidth: 180 }}>
                   <div style={{ fontSize: 14.5, fontWeight: 500 }}>{x.name}</div>
                   {x.kennung && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{x.kennung}</div>}
                 </div>
                 {schreibbar
-                  ? <Sel value={x.personId || ""} style={{ width: 220 }}
+                  ? <Sel value={x.personId || ""} style={{ width: 220 }} aria-label={`${x.name}: ausgegeben an`}
                       onChange={(e) => akt.setzeMittel(x.id, "personId", e.target.value || null)}>
                       <option value="">— im Bestand —</option>
-                      {m.personen.filter((y) => imDienst(y, heute())).map((y) => (
+                      {!zugewiesenAktiv && (
+                        <option value={x.personId}>{p ? `${p.nachname}, ${p.vorname} (nicht im Dienst)` : "Unbekannte Person (zugewiesen)"}</option>
+                      )}
+                      {aktivePersonen.map((y) => (
                         <option key={y.id} value={y.id}>{y.nachname}, {y.vorname}</option>))}
                     </Sel>
                   : <Pill size="sm" tone={p ? "accent" : "neutral"}>{p ? `${p.nachname}` : "im Bestand"}</Pill>}
@@ -76,22 +128,23 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
               </Ziehbar>);
           })}
       </Card>
-
-      {darfPflegen && (<>
-        <Lab style={{ margin: "24px 0 11px" }}>Ausgabe per Ziehen</Lab>
-        <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 12, lineHeight: 1.5 }}>
+        </>}
+        seite={darfPflegen && (<>
+      <Card style={{ padding: 22 }}>
+        <h2 style={{ fontSize: 16, fontWeight: 660, margin: "0 0 4px" }}>Ausgabe per Ziehen</h2>
+        <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14, lineHeight: 1.5 }}>
           Ein Betriebsmittel aus der Liste oben auf eine Person ziehen gibt es aus.
           Auf „Zurück in den Bestand" ziehen nimmt es zurück.
         </div>
         <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-          <Ablage id="mittel:bestand" nimmt={(l) => l.art === "mittel"}
-            ablegen={(l) => akt.setzeMittel(l.mittelId, "personId", null)} style={{ borderRadius: "var(--v4-r-mittel)" }}>
+          <Ablage id="mittel:bestand" nimmt={(l) => l.art === "mittel" && kannUebergeben(l.mittelId)}
+            ablegen={(l) => { if (kannUebergeben(l.mittelId)) akt.setzeMittel(l.mittelId, "personId", null); }} style={{ borderRadius: "var(--v4-r-mittel)" }}>
             <div className="karte" style={{ padding: "12px 16px", fontSize: 13.5, color: C.dim }}>
               Zurück in den Bestand</div>
           </Ablage>
-          {m.personen.filter((p) => imDienst(p, heute())).slice(0, 24).map((p) => (
-            <Ablage key={p.id} id={`mittel:p:${p.id}`} nimmt={(l) => l.art === "mittel"}
-              ablegen={(l) => akt.setzeMittel(l.mittelId, "personId", p.id)} style={{ borderRadius: "var(--v4-r-mittel)" }}>
+          {aktivePersonen.slice(0, 24).map((p) => (
+            <Ablage key={p.id} id={`mittel:p:${p.id}`} nimmt={(l) => l.art === "mittel" && kannUebergeben(l.mittelId)}
+              ablegen={(l) => { if (kannUebergeben(l.mittelId) && imDienst(p, heute())) akt.setzeMittel(l.mittelId, "personId", p.id); }} style={{ borderRadius: "var(--v4-r-mittel)" }}>
               <div className="karte" style={{ padding: "12px 16px", fontSize: 13.5 }}>
                 {p.nachname}, {p.vorname.slice(0, 1)}.
                 <span style={{ color: C.dimmer, marginLeft: 7, ...NUM }}>
@@ -99,9 +152,11 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
               </div>
             </Ablage>))}
         </div>
-      </>)}
+      </Card>
+      </>)} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Betriebsmittel anlegen" width={520}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Betriebsmittel anlegen" width={520}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 16 }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
             <Field label="Art"><Sel value={f.art} onChange={(e) => setF({ ...f, art: e.target.value })}>
@@ -114,7 +169,7 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
           <Field label="Ausgegeben an" hint="Kann später jederzeit geändert werden.">
             <Sel value={f.personId} onChange={(e) => setF({ ...f, personId: e.target.value })}>
               <option value="">— im Bestand —</option>
-              {m.personen.filter((y) => imDienst(y, heute())).map((y) => (
+              {aktivePersonen.map((y) => (
                 <option key={y.id} value={y.id}>{y.nachname}, {y.vorname}</option>))}</Sel></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>

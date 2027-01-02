@@ -28,8 +28,8 @@ export const WIEDERHOLUNGEN_429 = 3;
 /** Was bewusst NICHT gesetzt wird, mit Grund (Ausgabe „nicht gesetzt: <Bereich>, <Grund>“). */
 export const NICHT_GESETZT = Object.freeze([
   ["Intelligence-Steuerung (kiSteuerung: Hauptschalter, Frage zur Mitbestimmungsvertretung, Planerschalter, Modus)",
-    "die Karte „Intelligence: Steuerung“ ist noch nicht freigegeben (KI_STEUERUNG_PROZESS=\"aus\"); der Server nähme den Wert zwar von der Leitung an, "
-    + "das wäre aber ein Weg an der gesperrten Oberfläche vorbei; der Planer ist zwar global an (PLANER_AN=true, seit 30.11.2026), die Antwort auf die "
+    "die Karte „Intelligence: Steuerung“ ist seit 2026-12-02 sichtbar (KI_STEUERUNG_PROZESS=\"an\"), die Einstellungen trifft aber die Leitung "
+    + "selbst über die Oberfläche; ein Setzen per Seed ginge an ihr vorbei; der Planer ist zwar global an (PLANER_AN=true, seit 30.11.2026), die Antwort auf die "
     + "Frage nach der Mitbestimmungsvertretung gibt aber die Leitung selbst (Einrichtungsweg: docs/acc45/WP-33-PLAYWRIGHT-AXE.md Abschn. 7)"],
 ]);
 

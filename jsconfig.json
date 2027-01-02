@@ -35,6 +35,8 @@
     "src/farben.js",
     "src/kontakt.js",
     "server/lib/*.mjs",
+    "server/werkzeug/*.mjs",
+    "werkzeug/sicherung-alarm.mjs",
     "server.mjs"
   ]
 }

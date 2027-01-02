@@ -236,3 +236,21 @@ Branch `acc45/import/imp-3-datum` (Basis `edba1d7`, plus Merge `8725dc5` = IMP-2
 Hinweis: Geburtsdatum wird von IMP-3 nicht importiert (nur Eintrittsdatum); der Test deckt daher nur das Eintrittsdatum ab.
 
 **Verifikation:** `import-endpunkt.test.js`, `import-parser.test.js`, `import-parser-vendor.test.js` mit `--testTimeout=60000`; eslint ohne Befund; `node werkzeug/verdrahtung-pruefen.mjs` grün.
+
+## 17. Nachtrag (2026-12-24): Belegte Git-Commit-Referenzen
+
+Ergänzung der im Haupttext fehlenden Merge- und Folge-Commits (alle direkt aus der Git-Historie geprüft; keine Änderung an den historischen Abschnitten oben):
+
+- `109d95153` (2026-11-09): Merge PR #142 (`acc45/import/imp-3-rebase`).
+- `0b3c3ab77` (2026-11-12): Merge PR #240 (`feature/imp-6-vorschau` — Vorschau für `art=schichtzyklus` in `server/funktionen/import.mjs`).
+- `fef481b2d` (2026-11-12): Merge PR #251 (`fix/imp-6-analyse-cache`).
+- `a90204c14` (2026-11-30): Merge PR #690 (`acc45/import-schichtzyklus` — Übernahme `art=schichtzyklus`).
+- `09e9501df` (2026-12-01): Merge PR #712 (`acc45/import-rest-inkrement`).
+- `c8cd7ca4f` (2026-12-01): Datei-Hinweise im Schritt Prüfen, Endungshinweis ohne Namensteil (`P-1`/`E-4`).
+- `602d2f5f2` (2026-12-01): UTF-16 mit BOM lesen, zweistellige Jahre/Seriennummern bleiben ungültig (`E-2`/`E-3`).
+- `c85d520f3` (2026-12-03): Import-Recht aus einer Quelle, Verwaltung robust.
+- `507f26549` (2026-12-05): `W189` (`F31`, Import prüft Archiv).
+- `d569c60b2` (2026-12-11): `IMP-7` Analyse historischer Dienstpläne (`CENTRIC_IMPORT_PLANMUSTER`).
+- `031e71592` (2026-12-15): Stabilisierung `AU-1`/`AU-2`/`AU-3` (Import prüft zweiten Faktor).
+- `7c8978272` (2026-12-16): `BE-E7b` zentrale Löschbuch-Prüfung `sitzungsRaumTor`.
+- `255ac3c04` (2026-12-16): `P1-A1` Import liest nach dem Löschbuch-Tor neu.

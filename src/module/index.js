@@ -22,22 +22,34 @@
    Kein JSX in dieser Datei (createElement), damit sie überall lesbar ist.
    ========================================================================== */
 import { createElement as h, Fragment } from "react";
-import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen, modulParameter } from "../../server/lib/branchenmodule.mjs";
-import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
+import { BRANCHENMODULE, modulVon, modulAktiv, modulNurLesen } from "../../server/lib/branchenmodule.mjs";
 import { PostenUebersicht } from "./posten.jsx";
 import { PostenErgaenzung } from "./posten-pflege.js";
-import { WachbuchTages } from "./wachbuch.jsx";
+import { WachbuchTagesVoll } from "./wachbuch-ansicht.js";
+import { WachbuchEintrag } from "./wachbuch-eintrag.js";
 import { ObjektberichtVorschau } from "./objektbericht.jsx";
-import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
-import { FunktionsUebersicht } from "./funktionsdienst.jsx";
-import { RotationUebersicht } from "./rotation.jsx";
-import { PflegeVerteilung } from "./pflegequal.jsx";
+import { ObjektberichtAusgabe } from "./objektbericht-ausgabe.js";
+import { BereitschaftErgaenzung } from "./bereitschaft-pflege.js";
+import { FunktionsErgaenzung } from "./funktionsdienst-pflege.js";
+import { RotationErgaenzung } from "./rotation-pflege.js";
+import { PflegeQualErgaenzung } from "./pflegequal-pflege.js";
 import { BereichsUebersicht } from "./bereichsplan.jsx";
 import { BereichsErgaenzung } from "./bereichsplan-pflege.js";
-import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
-import { AnlagenUebersicht } from "./anlagen.jsx";
-import { QualifikationsMatrix } from "./maschinenqual.jsx";
-import { KontiAssistent } from "./kontimodelle.jsx";
+import { GeteilterDienstErgaenzung } from "./geteilterdienst-pflege.js";
+import { AnlagenErgaenzung } from "./anlagen-pflege.js";
+import { MaschinenQualErgaenzung } from "./maschinenqual-pflege.js";
+import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
+import { ModulParameterPflege } from "./parameter-pflege.js";
+import { TourenplanAnsicht } from "./TourenplanAnsicht.jsx";
+import { LagerwellenAnsicht } from "./LagerwellenAnsicht.jsx";
+import { RevierkontrolleAnsicht } from "./RevierkontrolleAnsicht.jsx";
+import { WechselschichtAnsicht } from "./WechselschichtAnsicht.jsx";
+import { tourenplanBefunde } from "../../server/lib/modul-tourenplan.mjs";
+import { sitzungsKopf } from "../speicher.js";
+import { modulStilEinhaengen } from "./stil.js";
+
+/* W7-2: V4-Gestalt der Moduloberflächen (nur Region „Branchenmodule“, nur Tokens), einmal beim Laden. */
+modulStilEinhaengen(typeof document === "undefined" ? undefined : document);
 
 export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 
@@ -48,6 +60,25 @@ export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 const dienstzeiten = (m) => Object.fromEntries((Array.isArray(m && m.dienstarten) ? m.dienstarten : [])
   .filter((d) => d && d.id && d.start && d.ende).map((d) => [d.id, { start: d.start, ende: d.ende }]));
 
+async function modulJsonSpeichern(pfad, koerper, fehlertext, k) {
+  if (typeof fetch !== "function") {
+    throw new Error("Speicherweg ist derzeit nicht verfügbar.");
+  }
+  const res = await fetch(pfad, {
+    method: "POST",
+    headers: sitzungsKopf(),
+    body: JSON.stringify(koerper),
+  });
+  const daten = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error((daten && typeof daten.fehler === "string" && daten.fehler) || fehlertext);
+  }
+  if (k && k.akt && typeof k.akt.modulStandNachladen === "function") {
+    await k.akt.modulStandNachladen(null).catch(() => {});
+  }
+  return daten;
+}
+
 /** @type {readonly ModulOberflaeche[]} */
 export const MODUL_OBERFLAECHEN = Object.freeze([
   /* Eine Oberfläche je Modul (Vertrag der Liste): die Übersicht am Tag, darunter Alleinarbeit, Einteilung und Pflege (posten-pflege.js). */
@@ -55,33 +86,123 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     ansicht: (k) => h(Fragment, null,
       h(PostenUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
       h(PostenErgaenzung, { k })) },
+  /* Darunter das Eintragen über den eigenen Schreibweg (WB-1, wachbuch-eintrag.js) — nur für berechtigte, eingeteilte Personen.
+     W56 W5-b (Review Nr. 4): darunter die Moduleinstellungen (Kontrollintervall; parameter-pflege.js, ändern nur org.edit). */
   { modul: "wachbuch", ort: "tag", titel: "Wachbuch",
-    ansicht: (k) => h(WachbuchTages, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }) },
+    ansicht: (k) => h(Fragment, null,
+      h(WachbuchTagesVoll, { m: k.m, datum: k.datum, zugriff: k.wachbuchZugriff || "keiner", person: k.person || null, eigeneEinheit: k.eigeneEinheit || null }),
+      h(WachbuchEintrag, { k }),
+      h(ModulParameterPflege, { k, modul: "wachbuch" })) },
+  /* Darunter die Ausgabe als CSV für Objekt und Zeitraum (objektbericht-ausgabe.js, O4 b) — nur Planung und Leitung, nur bei wirkendem Modul. */
   { modul: "objektbericht", ort: "betrieb", titel: "Objektbericht (Vorschau)",
-    ansicht: (k) => h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }) },
+    ansicht: (k) => h(Fragment, null,
+      h(ObjektberichtVorschau, { m: k.m, von: k.heute, bis: k.heute, zugriff: k.berichtZugriff || "keiner", dienstzeit: k.dienstzeit }),
+      h(ObjektberichtAusgabe, { k })) },
   { modul: "bereitschaftsdienst", ort: "tag", titel: "Bereitschaft",
-    ansicht: (k) => h(BereitschaftsUebersicht, { m: k.m, datum: k.datum, personen: Object.fromEntries((k.personenImDienst || []).map((p) => [p.id, `${p.vorname || ""} ${p.nachname || ""}`.trim()])) }) },
+    /* Übersicht (bereitschaftsdienst.jsx), Eintragen und Stufen (bereitschaft-pflege.js, M-UI-4).
+       W32-SK-Z5: darunter die Moduleinstellungen für ruhezeitNachEinsatzStunden (parameter-pflege.js; E-3-Grenzen bleiben in kern.jsx). */
+    ansicht: (k) => h(Fragment, null,
+      h(BereitschaftErgaenzung, { k }),
+      h(ModulParameterPflege, { k, modul: "bereitschaftsdienst" })) },
   { modul: "funktionsdienst", ort: "tag", titel: "Funktionsbereiche",
-    ansicht: (k) => h(FunktionsUebersicht, { m: k.m, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst || null }) },
+    /* Übersicht (funktionsdienst.jsx), Einteilung und Bereiche (funktionsdienst-pflege.js, M-UI-4). */
+    ansicht: (k) => h(FunktionsErgaenzung, { k }) },
   { modul: "rotation", ort: "betrieb", titel: "Rotation",
-    ansicht: (k) => h(RotationUebersicht, { m: k.m, datum: k.heute, heute: k.heute, personen: Object.fromEntries((k.personen || []).map((x) => [x.id, `${x.vorname || ""} ${x.nachname || ""}`.trim()])) }) },
+    /* Übersicht (rotation.jsx) und Eintragen (rotation-pflege.js, M-UI-4; nur Leitung). */
+    ansicht: (k) => h(RotationErgaenzung, { k }) },
   { modul: "pflegequal", ort: "tag", titel: "Pflegeniveaus im Dienst",
-    ansicht: (k) => h(PflegeVerteilung, { m: k.m, personenImDienst: k.personenImDienst || [], qualGueltig: k.qualGueltig, heute: k.heute }) },
+    /* Verteilung (pflegequal.jsx) und Pflege der Niveaus (pflegequal-pflege.js, M-UI-4; nur Leitung). */
+    ansicht: (k) => h(PflegeQualErgaenzung, { k }) },
   { modul: "bereichsplan", ort: "tag", titel: "Bereiche",
     ansicht: (k) => h(Fragment, null,
       h(BereichsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
       h(BereichsErgaenzung, { k })) },
   { modul: "anlagen", ort: "tag", titel: "Anlagen",
-    ansicht: (k) => h(AnlagenUebersicht, { m: k.m, datum: k.datum }) },
+    /* Übersicht (anlagen.jsx) und Pflege der Anlagen (anlagen-pflege.js, M-UI-4: die Betriebsmittelansicht kennt die Art „anlage“ nicht). */
+    ansicht: (k) => h(AnlagenErgaenzung, { k }) },
   { modul: "geteilterdienst", ort: "dienstart", titel: "Abschnitte des geteilten Dienstes",
-    ansicht: (k) => h(AbschnittsAnzeige, { da: k.da }) },
+    /* Anzeige (geteilterdienst.jsx) und Pflege des zweiten Abschnitts (geteilterdienst-pflege.js, M-UI-4: der Dienstarten-Editor hat kein Feld). */
+    ansicht: (k) => h(GeteilterDienstErgaenzung, { k }) },
   { modul: "maschinenqual", ort: "betrieb", titel: "Qualifikationen je Anlage",
-    ansicht: (k) => h(QualifikationsMatrix, { m: k.m, datum: k.heute, stand: kompetenzStand }) },
-  /* Ohne onUebernehmen: der Assistent rechnet nur. Übernehmen (pattern.edit) hängt WP-19.12 ein. */
+    /* Matrix (maschinenqual.jsx) und Anlegen der Qualifikationen je Anlage (maschinenqual-pflege.js, M-UI-4). */
+    ansicht: (k) => h(MaschinenQualErgaenzung, { k }) },
+  /* Assistent; „Übernehmen“ nur bei Recht und angebotener Schichtmodell-Pflege (kontimodelle-uebernehmen.js). */
   { modul: "kontimodelle", ort: "betrieb", titel: "Kontischicht-Assistent",
     ansicht: (k) => {
-      const p = modulParameter(k.m, "kontimodelle");
-      return h(KontiAssistent, { dienstarten: dienstzeiten(k.m), sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht });
+      /* WP-19.12: „Übernehmen“ legt ein neues Schichtmodell an (kontimodelle-uebernehmen.js) — nie rückwirkend, keine Zuordnung.
+         E6-3: darüber die Moduleinstellungen (parameter-pflege.js; ändern nur org.edit, Schreibweg branchenmoduleZusammen). */
+      return h(Fragment, null,
+        h(ModulParameterPflege, { k, modul: "kontimodelle" }),
+        h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) }));
+    } },
+  { modul: "tourenplan", ort: "tag", titel: "Tourenplan (Ambulante Pflege)",
+    ansicht: (k) => {
+      const offen = modulAktiv(k.m, "tourenplan", BRANCHENMODULE);
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
+      return h(TourenplanAnsicht, {
+        tag: k.datum,
+        touren: Array.isArray(k.m && k.m.touren) ? k.m.touren : [],
+        tourenPlan: (k.m && k.m.tourenPlan && typeof k.m.tourenPlan === "object") ? k.m.tourenPlan : {},
+        befunde: tourenplanBefunde(k.m, k.datum, { module: BRANCHENMODULE }),
+        schreibrecht: { touren: darfOrgEdit, tourenPlan: darfPlanEdit },
+        onSpeichernTouren: darfOrgEdit
+          ? (neuTouren) => modulJsonSpeichern("/api/tourenplan", { touren: neuTouren, tag: k.datum }, "Die Tour konnte nicht gespeichert werden.", k)
+          : undefined,
+        onSpeichernPlan: darfPlanEdit
+          ? (neuPlan) => modulJsonSpeichern("/api/tourenplan", { tourenPlan: neuPlan, tag: k.datum }, "Die Einteilung konnte nicht gespeichert werden.", k)
+          : undefined,
+      });
+    } },
+  { modul: "lagerwellen", ort: "tag", titel: "Lager- und Verladewellen",
+    ansicht: (k) => {
+      const offen = modulAktiv(k.m, "lagerwellen", BRANCHENMODULE);
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
+      return h(LagerwellenAnsicht, {
+        m: k.m,
+        tag: k.datum,
+        darfBereiche: darfOrgEdit,
+        darfPlan: darfPlanEdit,
+        onSpeichern: (darfOrgEdit || darfPlanEdit)
+          ? (delta) => modulJsonSpeichern("/api/lagerwellen", { tag: k.datum, ...delta }, "Lagerwellen konnten nicht gespeichert werden.", k)
+          : undefined,
+      });
+    } },
+  { modul: "revierkontrolle", ort: "tag", titel: "Revierkontrolle & Werkschutz",
+    ansicht: (k) => {
+      const offen = modulAktiv(k.m, "revierkontrolle", BRANCHENMODULE);
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
+      return h(RevierkontrolleAnsicht, {
+        m: k.m,
+        datum: k.datum,
+        module: BRANCHENMODULE,
+        kannSchreiben: darfOrgEdit,
+        kannPlanSchreiben: darfPlanEdit,
+        aufSpeichern: darfOrgEdit
+          ? (reviere) => modulJsonSpeichern("/api/revierkontrolle", { reviere, tag: k.datum }, "Das Revier konnte nicht gespeichert werden.", k)
+          : null,
+        aufSpeichernPlan: darfPlanEdit
+          ? (revierPlan) => modulJsonSpeichern("/api/revierkontrolle", { revierPlan, tag: k.datum }, "Die Revier-Zuordnung konnte nicht gespeichert werden.", k)
+          : null,
+        zugriff: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")) ? "voll" : "eigen",
+      });
+    } },
+  { modul: "wechselschicht", ort: "tag", titel: "Komplexe Wechselschichtmodelle",
+    ansicht: (k) => {
+      const offen = modulAktiv(k.m, "wechselschicht", BRANCHENMODULE);
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const kannSchreiben = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
+      return h(WechselschichtAnsicht, {
+        m: k.m,
+        tag: k.datum,
+        darfGruppen: darfOrgEdit,
+        kannSchreiben,
+        onSpeichern: kannSchreiben
+          ? (daten) => modulJsonSpeichern("/api/wechselschicht", { ...daten, tag: k.datum }, "Die Wechselgruppe konnte nicht gespeichert werden.", k)
+          : undefined,
+      });
     } },
 ]);
 

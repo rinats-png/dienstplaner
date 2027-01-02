@@ -1,0 +1,769 @@
+/* Crystal 1.5 Struktur-CSS für Betreiber-Dashboard (W-R17) sowie Kunden, Angebote,
+   Verträge & Excel-V4-Import-Vorschau (W-R18 Teil 1).
+   0 Farb-Literale, 0 rohe Schatten-Literale, keine pauschalen Übergänge — ausschließlich geprüfte
+   --v4-* und --c15-* Tokens (Crystal 1.5 Light & Midnight Amber). */
+
+.c15-abr-karte,
+.c15-kv-karte,
+.c15-abr-hub {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--v4-flaeche);
+  border-color: var(--v4-line);
+}
+
+.c15-abr-hub {
+  gap: var(--v4-abstand-3);
+  background: transparent;
+}
+
+.c15-abr-hub-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.c15-abr-hub-titel {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--v4-text);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-abr-tab {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c15-abr-tab-aktiv {
+  border-color: var(--v4-accent);
+  color: var(--v4-text);
+  font-weight: 600;
+}
+
+.c15-abr-tabpanel,
+.c15-abr-stapel {
+  display: grid;
+  gap: var(--v4-abstand-3);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.c15-abr-karte .sel,
+.c15-abr-karte .inp,
+.c15-kv-karte .sel,
+.c15-kv-karte .inp,
+.c15-kv-karte textarea {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.c15-abr-kopf,
+.c15-kv-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--v4-abstand-3) var(--v4-abstand-4);
+  border-top: 1px solid var(--v4-line);
+  min-width: 0;
+}
+
+.c15-abr-kopf-gruppe,
+.c15-kv-kopf-gruppe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-abr-kopf-gruppe .pille,
+.c15-abr-aktionen .pille,
+.c15-abr-sperren .pille,
+.c15-kv-kopf-gruppe .pille,
+.c15-kv-sperren .pille {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.c15-abr-bereich,
+.c15-kv-bereich {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--v4-abstand-3);
+  padding: var(--v4-abstand-4);
+  border-top: 1px solid var(--v4-line);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-abr-gruppe {
+  display: grid;
+  gap: var(--v4-abstand-3);
+  padding: var(--v4-abstand-4);
+  border-top: 1px solid var(--v4-line);
+  border-left: 3px solid var(--v4-line-stark);
+  min-width: 0;
+}
+
+.c15-abr-gruppe-prognose {
+  border-left-color: var(--v4-info);
+}
+
+.c15-abr-gruppe-fakturiert {
+  border-left-color: var(--v4-accent);
+}
+
+.c15-abr-gruppe-zahlung {
+  border-left-color: var(--v4-ok);
+}
+
+.c15-abr-gruppe-vertraege {
+  border-left-color: var(--v4-warn);
+}
+
+.c15-abr-gruppe-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.c15-abr-titel,
+.c15-kv-titel {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--v4-text);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-untertitel,
+.c15-kv-hinweis {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: var(--v4-abstand-3);
+  min-width: 0;
+}
+
+.c15-abr-kachel {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: var(--v4-abstand-3);
+  border: var(--c15-kantenbreite) solid var(--v4-line);
+  border-radius: var(--c15-radius-klein);
+  background: var(--v4-flaeche-still);
+  box-shadow: var(--c15-kante);
+  min-width: 0;
+}
+
+.c15-abr-kachel-prognose {
+  border-top: 2px solid var(--v4-info);
+}
+
+.c15-abr-kachel-fakturiert {
+  border-top: 2px solid var(--v4-accent);
+}
+
+.c15-abr-kachel-zahlung {
+  border-top: 2px solid var(--v4-ok);
+}
+
+.c15-abr-kachel-vertraege {
+  border-top: 2px solid var(--v4-warn);
+}
+
+.c15-abr-kachel-warn {
+  border-top: 2px solid var(--v4-warn);
+  background: var(--v4-warn-light);
+}
+
+.c15-abr-kachel-danger {
+  border-top: 2px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+}
+
+.c15-abr-kachel-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--v4-dim);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-kachel-wert {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-kachel-sub {
+  font-size: 12px;
+  color: var(--v4-dim);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-sperren,
+.c15-kv-sperren {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-abr-meldung-ok,
+.c15-kv-meldung-ok {
+  margin: var(--v4-abstand-3) var(--v4-abstand-4) 0;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-ok);
+  border-left: 3px solid var(--v4-ok);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-ok-light);
+  color: var(--v4-ok);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-meldung-warn,
+.c15-kv-meldung-warn {
+  margin: var(--v4-abstand-3) var(--v4-abstand-4) 0;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-warn);
+  border-left: 3px solid var(--v4-warn);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-warn-light);
+  color: var(--v4-warn);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-meldung-fehler,
+.c15-kv-meldung-fehler {
+  margin: var(--v4-abstand-3) var(--v4-abstand-4) 0;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-danger);
+  border-left: 3px solid var(--v4-danger);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-aktionen-liste,
+.c15-abr-liste,
+.c15-kv-liste {
+  display: grid;
+  gap: var(--v4-abstand-2);
+  min-width: 0;
+}
+
+.c15-abr-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-abr-form {
+  display: grid;
+  gap: var(--v4-abstand-3);
+  min-width: 0;
+}
+
+.c15-abr-form-reihe {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: var(--v4-abstand-3);
+  align-items: end;
+  min-width: 0;
+}
+
+.c15-abr-betrag {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-hinweis {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-ok {
+  margin: var(--v4-abstand-3) var(--v4-abstand-4) 0;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-ok);
+  border-left: 3px solid var(--v4-ok);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-ok-light);
+  color: var(--v4-ok);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-fehler {
+  margin: var(--v4-abstand-3) var(--v4-abstand-4) 0;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-danger);
+  border-left: 3px solid var(--v4-danger);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-danger-light);
+  color: var(--v4-danger);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-fortschritt {
+  display: grid;
+  gap: 6px;
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-line-soft);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche-still);
+  color: var(--v4-text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.c15-abr-vorschau {
+  display: grid;
+  gap: var(--v4-abstand-2);
+  padding: var(--v4-abstand-3);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche-still);
+  min-width: 0;
+}
+
+.c15-abr-vorschau-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.c15-abr-vorschau-rahmen {
+  width: 100%;
+  min-height: 420px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche);
+}
+
+.c15-abr-zeile-meta {
+  font-size: 12px;
+  color: var(--v4-dim);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-zeile,
+.c15-kv-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--v4-abstand-3);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche-still);
+  font-size: 13px;
+  min-width: 0;
+}
+
+.c15-abr-zeile-info,
+.c15-kv-zeile-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 min(100%, 220px);
+  overflow-wrap: anywhere;
+}
+
+.c15-abr-zeile-steuer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: flex-end;
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.c15-abr-zeile-steuer > div {
+  flex: 1 1 min(100%, 220px);
+  min-width: 0;
+}
+
+.c15-kv-zeile-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-kv-zeile-titel {
+  font-weight: 600;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
+.c15-kv-zeile-meta {
+  font-size: 12px;
+  color: var(--v4-dim);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.c15-kv-betrag {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--v4-text);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.c15-kv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2);
+  align-items: center;
+  padding: var(--v4-abstand-3) var(--v4-abstand-4);
+  border-top: 1px solid var(--v4-line);
+  min-width: 0;
+}
+
+.c15-kv-tabs .seg {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.c15-kv-unterbox {
+  display: grid;
+  gap: var(--v4-abstand-2);
+  padding: var(--v4-abstand-3);
+  border: 1px solid var(--v4-line-soft);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-flaeche);
+  min-width: 0;
+}
+
+.c15-kv-versionen {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.c15-kv-version {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px var(--v4-abstand-2);
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--v4-line-soft);
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  overflow-wrap: anywhere;
+}
+
+.c15-kv-version:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.c15-kv-form {
+  display: grid;
+  gap: var(--v4-abstand-3);
+  min-width: 0;
+}
+
+.c15-kv-form-reihe {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: var(--v4-abstand-3);
+  align-items: end;
+  min-width: 0;
+}
+
+.c15-kv-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v4-abstand-2) var(--v4-abstand-3);
+  align-items: center;
+  min-width: 0;
+}
+
+.c15-kv-datei {
+  max-width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--v4-text);
+  box-sizing: border-box;
+}
+
+.c15-kv-datei:focus-visible,
+.c15-abr-karte .btn:focus-visible,
+.c15-kv-karte .btn:focus-visible,
+.c15-kv-karte .seg button:focus-visible,
+.c15-kv-karte .inp:focus-visible,
+.c15-kv-karte .sel:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+.c15-kv-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+}
+
+.c15-kv-tabelle {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 520px;
+  background: var(--v4-flaeche);
+}
+
+.c15-kv-tabelle th,
+.c15-kv-tabelle td {
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border-bottom: 1px solid var(--v4-line-soft);
+  text-align: left;
+  color: var(--v4-text);
+  vertical-align: top;
+}
+
+.c15-kv-tabelle th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v4-dim);
+  background: var(--v4-flaeche-still);
+}
+
+.c15-kv-zahl {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.c15-kv-duplikat {
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  border: 1px solid var(--v4-warn);
+  border-left: 3px solid var(--v4-warn);
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-warn-light);
+  color: var(--v4-warn);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .c15-abr-karte,
+  .c15-kv-karte,
+  .c15-abr-kachel,
+  .c15-abr-fortschritt,
+  .c15-kv-zeile {
+    background: var(--v4-glas-grund);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .c15-abr-karte,
+  .c15-kv-karte,
+  .c15-abr-kachel,
+  .c15-abr-fortschritt,
+  .c15-abr-tab-aktiv,
+  .c15-kv-zeile,
+  .c15-kv-unterbox,
+  .c15-kv-scroll {
+    border-color: var(--v4-line-stark);
+    background: var(--v4-flaeche);
+  }
+}
+
+@media (forced-colors: active) {
+  .c15-abr-karte,
+  .c15-kv-karte,
+  .c15-abr-kachel,
+  .c15-abr-fortschritt,
+  .c15-abr-tab-aktiv,
+  .c15-kv-zeile,
+  .c15-kv-unterbox,
+  .c15-kv-scroll {
+    border: 1px solid CanvasText;
+    backdrop-filter: none;
+  }
+
+  .c15-kv-datei:focus-visible,
+  .c15-abr-tab:focus-visible,
+  .c15-abr-tabpanel:focus-visible,
+  .c15-abr-karte .btn:focus-visible,
+  .c15-kv-karte .btn:focus-visible,
+  .c15-kv-karte .seg button:focus-visible,
+  .c15-kv-karte .inp:focus-visible,
+  .c15-kv-karte .sel:focus-visible {
+    outline: var(--v4-fokus-breite) solid Highlight;
+    outline-offset: var(--v4-fokus-abstand);
+  }
+}
+
+.c15-abr-tab:focus-visible,
+.c15-abr-tabpanel:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+@media (max-width: 560px), (pointer: coarse) {
+  .c15-abr-tab,
+  .c15-abr-karte .btn,
+  .c15-abr-karte .btn-sm,
+  .c15-abr-karte .inp,
+  .c15-abr-karte .sel,
+  .c15-kv-karte .btn,
+  .c15-kv-karte .btn-sm,
+  .c15-kv-karte .inp,
+  .c15-kv-karte .sel,
+  .c15-kv-karte .seg button,
+  .c15-kv-datei {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .c15-abr-kopf-gruppe,
+  .c15-abr-kopf-gruppe .pille,
+  .c15-abr-sperren .pille,
+  .c15-abr-aktionen .pille,
+  .c15-kv-kopf-gruppe,
+  .c15-kv-kopf-gruppe .pille,
+  .c15-kv-sperren .pille {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 560px) {
+  .c15-abr-kopf,
+  .c15-abr-bereich,
+  .c15-abr-gruppe,
+  .c15-kv-kopf,
+  .c15-kv-bereich,
+  .c15-kv-tabs {
+    padding-left: var(--v4-abstand-3);
+    padding-right: var(--v4-abstand-3);
+  }
+
+  .c15-abr-meldung-ok,
+  .c15-abr-meldung-warn,
+  .c15-abr-meldung-fehler,
+  .c15-abr-ok,
+  .c15-abr-fehler,
+  .c15-kv-meldung-ok,
+  .c15-kv-meldung-warn,
+  .c15-kv-meldung-fehler {
+    margin-left: var(--v4-abstand-3);
+    margin-right: var(--v4-abstand-3);
+  }
+
+  .c15-abr-kpis,
+  .c15-abr-form-reihe,
+  .c15-kv-form-reihe {
+    grid-template-columns: 1fr;
+  }
+
+  .c15-abr-kopf-gruppe .btn,
+  .c15-abr-aktionen .btn,
+  .c15-abr-zeile-steuer .btn,
+  .c15-kv-kopf-gruppe .btn,
+  .c15-kv-aktionen .btn {
+    flex: 1 1 auto;
+  }
+
+  .c15-abr-betrag,
+  .c15-kv-betrag {
+    flex: 1 1 100%;
+  }
+}

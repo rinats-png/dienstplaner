@@ -1,7 +1,8 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
-import { aktive, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
-import { einheitAm } from "../../server/lib/fachpruefung.mjs";
+import { useState, useMemo } from "react";
+import { useListenFenster, ListenFensterLeiste } from "../lib/listenfenster.js";
+import { aktiveImZeitraum, istStunden, sollStunden, teilzeitProfil, personTag } from "../lib/fachlogik.js";
+import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { H1, Seg, Card, klickbar, Pill } from "../ui/bausteine.jsx";
 import { Zeitwahl, Legende } from "../gestalt/ansichten.jsx";
 import { istVerfuegbar, zeitraumJahr, ISTDATEN_TEXT } from "../istdaten.js";
@@ -9,34 +10,69 @@ import { pad } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { n1, sgn } from "../lib/format.js";
-import { MON } from "../lib/datum.js";
+import { MON, heute } from "../lib/datum.js";
+import { JahresKarten } from "../komponenten/uebersichten-2.jsx";
 import { urlaubskonto } from "../lib/fachlogik.js";
 import { dim_ } from "../regelwerk.js";
+import { GELTUNG_UNKLAR_TEXT } from "./einsatzplan.jsx";
+import { JahresUebersicht } from "../komponenten/jahresuebersicht.jsx";
+
+/* W197 (Befund B3, Regel F26/W171): derselbe Hinweis wie im Personaleinsatz, mit dem Namen dieser Ansicht. */
+export const GELTUNG_UNKLAR_JAHR_TEXT = GELTUNG_UNKLAR_TEXT.replace("der Personaleinsatz", "die Jahresansicht");
+
+const MONATE_INDIZES = Array.from({ length: 12 }, (_, i) => i);
 
 /* =============================== JAHRESANSICHT ========================== */
 export function Jahresansicht({ sitz, ym, oeffnePerson }) {
   const m = sitz.mandant;
   const [jahr, setJahr] = useState(Number(ym.slice(0, 4)));
-  const [eid, setEid] = useState(sitz.person.bereich !== "ALLE" ? sitz.person.bereich : m.einheiten[0].id);
-  const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
-  const leute = aktive(m, `${jahr}-06-15`).filter((p) => einheitAm(p, `${jahr}-06-15`) === eid);
-  const monate = Array.from({ length: 12 }, (_, i) => i);
+  /* W197 (Befund B3): Beim Betriebsrat ohne Personenbindung trägt die Sitzungsperson keinen Bereich; dann gilt allein der
+     vom Server bestimmte Geltungsbereich (sichtGeltung, wie einsatzplan.jsx, F26/W171). Nicht eindeutig: keine Einheit,
+     ein Hinweis statt einer stummen Liste. Keine Erweiterung auf den Betrieb, keine zusätzlichen Daten. */
+  const geltung = m.sichtGeltung && typeof m.sichtGeltung === "object" ? m.sichtGeltung : null;
+  /* W197: „ALLE“ (ausdrücklich betriebsweit eingeräumt): alle Einheiten wählbar, Start bei der ersten. */
+  const [eid, setEid] = useState(geltung && geltung.einheit !== "ALLE" ? geltung.einheit
+    : !geltung && sitz.person && sitz.person.bereich !== "ALLE" ? sitz.person.bereich : (m.einheiten[0] && m.einheiten[0].id) || "");
+  /* Wer an irgendeinem Tag des Jahres beschäftigt ist und dabei der Einheit angehört (W1-Livelauf 2026-12-03: vorher
+     Stichtag 15.06., ein Eintritt danach fehlte im ganzen laufenden Jahr). */
+  const leute = useMemo(() => {
+    const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
+    return aktiveImZeitraum(m, von, bis).filter((p) => einheitenImZeitraum(p, von, bis).includes(eid));
+  }, [m, jahr, eid]);
+  const monate = MONATE_INDIZES;
+  /* Designreferenz 10: Karten mit Säulen (Stunden je Monat). Die bisherige Abweichung vom Soll bleibt wählbar. */
+  const [form, setForm] = useState("saeulen");
+  const fenster = useListenFenster(leute.length, 60, `${eid}|${jahr}|${form}`);
+  const sichtbareLeute = useMemo(() => leute.slice(0, fenster.zeigen), [leute, fenster.zeigen]);
 
   return (
-    <div>
+    <div className="plan-kompakt ja-kompakt">
       <H1 sub="Zwölf Monate auf einen Blick — für Urlaubsgespräche, Belastungsvergleiche und die Jahresplanung."
         right={<div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg value={eid} onChange={setEid}
-            options={m.einheiten.map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
+            options={m.einheiten.filter((e) => !geltung || geltung.einheit === "ALLE" || e.id === geltung.einheit).map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
+          <Seg value={form} onChange={setForm}
+            options={[{ id: "saeulen", label: "Säulen" }, { id: "abweichung", label: "Abweichung" }, { id: "tabelle", label: "Tabelle" }]} />
           <Zeitwahl mitte={String(jahr)} onZurueck={() => setJahr(jahr - 1)} onWeiter={() => setJahr(jahr + 1)} />
         </div>}>Jahresansicht</H1>
 
+      {geltung && !geltung.einheit ? (
+        <p role="status" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.dim, maxWidth: "80ch" }}>{GELTUNG_UNKLAR_JAHR_TEXT}</p>
+      ) : form === "tabelle" ? (
+      <JahresUebersicht sitz={sitz} m={m} jahr={jahr} einheitId={eid} />
+      ) : form === "saeulen" ? (<>
+      <JahresKarten m={m} leute={sichtbareLeute} jahr={jahr} ymHeute={heute().slice(0, 7)} oeffnePerson={oeffnePerson} />
+      <ListenFensterLeiste fenster={fenster} gesamt={leute.length} schwelle={60} einheit="Personen" />
+      <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
+        Säule: Stunden je Monat · grün: Monat mit Urlaub · blass: geplant. Karte antippen öffnet die Person.</div>
+      </>) : (<>
       <Card style={{ overflowX: "auto" }}>
         <div style={{ padding: 20, display: "grid", gap: "22px 40px",
           gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,540px),1fr))" }}>
-          {leute.map((p) => {
+          {sichtbareLeute.map((p) => {
             const ohneIst = !istVerfuegbar(m, p, zeitraumJahr(jahr));
-            const jahresIst = ohneIst ? null : monate.reduce((a, i) => a + istStunden(m, p, `${jahr}-${pad(i + 1)}`).gesamt, 0);
+            const istJe = ohneIst ? null : monate.map((i) => istStunden(m, p, `${jahr}-${pad(i + 1)}`).gesamt);
+            const jahresIst = !istJe || istJe.some((x) => x === null || x === undefined) ? null : istJe.reduce((a, x) => a + x, 0);
             /* Ein Monat ohne verfügbares Soll (abgeschlossen, Eintrag nicht sichtbar — Nachtrag dritter Review N-e):
                keine Jahressumme statt einer zu kleinen. */
             const sollJe = monate.map((i) => sollStunden(m, p, `${jahr}-${pad(i + 1)}`));
@@ -52,7 +88,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                   {p.teilzeit && p.teilzeit.aktiv && <Pill size="sm">Teilzeit {Math.round(teilzeitProfil(m, p).quote * 100)} %</Pill>}
                   {p.springer && <Pill size="sm" tone="violet">Springer</Pill>}
                   <span style={{ fontSize: 12, color: C.dimmer, ...NUM }}>
-                    {ohneIst ? `Ist nicht verfügbar · Soll ${jahresSoll === null ? "nicht verfügbar" : `${n1(jahresSoll)} h`}`
+                    {jahresIst === null ? `Ist nicht verfügbar · Soll ${jahresSoll === null ? "nicht verfügbar" : `${n1(jahresSoll)} h`}`
                       : jahresSoll === null ? `${n1(jahresIst)} h · Soll nicht verfügbar` : `${n1(jahresIst)} von ${n1(jahresSoll)} h · ${sgn(jahresIst - jahresSoll)} h`}{url.anspruch === null ? "" : ` · Urlaub ${url.genommen}/${url.anspruch}`}</span>
                 </div>
                 {/* Zwölf Blöcke statt 365 Härchen.
@@ -68,11 +104,11 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                     Tagesdetail steht weiterhin im Titel jedes Blocks. */}
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "flex-end" }}>
                   {monate.map((mo) => {
-                    const ymm = `${jahr}-${pad(mo + 1)}`;
-                    const ist = istStunden(m, p, ymm).gesamt;
-                    const soll = sollStunden(m, p, ymm);
-                    /* Ohne Ist-Daten kein Ausschlag — weder Mehrarbeit noch Unterdeckung. */
-                    const quote = ist === null ? 1 : soll > 0 ? ist / soll : 0;
+                    const ist = istJe ? istJe[mo] : null;
+                    const soll = sollJe[mo];
+                    const ohneSoll = soll === null || soll === undefined;
+                    /* Ohne Ist- oder Soll-Daten kein Ausschlag — weder Mehrarbeit noch Unterdeckung. */
+                    const quote = ist === null || ohneSoll ? 1 : soll > 0 ? ist / soll : 0;
                     const tage = dim_(jahr, mo);
                     let abwTage = 0, urlaubTage = 0;
                     for (let i = 1; i <= tage; i++) {
@@ -95,12 +131,11 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
                     const balken = soll > 0
                       ? Math.max(2, Math.min(16, Math.round(Math.abs(abw) / 0.2 * 16))) : 0;
                     const ton = abw > 0.15 ? C.danger : abw > 0.08 ? C.warn
-                      : abw < -0.15 ? C.violet : C.accent;
+                      : abw < -0.15 ? "var(--v4-info)" : C.accent;
                     const prozent = soll > 0 ? Math.round(quote * 100) : 0;
                     return (
-                      <div key={mo} title={(ist === null ? `${MON[mo]} ${jahr} · Soll ${n1(soll)} h · ${ISTDATEN_TEXT}`
-                        : `${MON[mo]} ${jahr} · ${n1(ist)} von ${n1(soll)} h`
-                        + (soll > 0 ? ` (${prozent} %, ${sgn(Math.round(ist - soll))} h)` : " (kein Soll)"))
+                      <div key={mo} title={(ist === null ? `${MON[mo]} ${jahr} · Soll ${ohneSoll ? "nicht verfügbar" : `${n1(soll)} h`} · ${ISTDATEN_TEXT}`
+                        : `${MON[mo]} ${jahr} · ${ohneSoll ? `${n1(ist)} h · Soll nicht verfügbar` : `${n1(ist)} von ${n1(soll)} h` + (soll > 0 ? ` (${prozent} %, ${sgn(Math.round(ist - soll))} h)` : " (kein Soll)")}`)
                         + (abwTage ? ` · ${abwTage} Tage abwesend${urlaubTage ? `, davon ${urlaubTage} Urlaub` : ""}` : "")}
                         style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 3, cursor: "default" }}>
                         <div style={{ width: 40, height: 36, background: C.flaecheStill, borderRadius: "var(--v4-r-klein)",
@@ -125,6 +160,7 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
               </div>);
           })}
         </div>
+        <ListenFensterLeiste fenster={fenster} gesamt={leute.length} schwelle={60} einheit="Personen" />
       </Card>
       <Legende style={{ marginTop: 16 }} punkte={[
         { ton: "accent", label: "im Rahmen", farbig: false },
@@ -134,5 +170,6 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
         { ton: "ok", label: "Abwesenheit", farbig: false }]} />
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
         Die Mittellinie ist das Monatssoll. Nach oben Mehrarbeit, nach unten Unterdeckung.</div>
+      </>)}
     </div>);
 }

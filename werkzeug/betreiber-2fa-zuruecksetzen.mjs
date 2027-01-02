@@ -6,21 +6,26 @@
    (oder eine begonnene Einrichtung abgebrochen, die unter Pflicht nicht
    überschrieben werden darf).
 
-   Wer darf: nur, wer den Server selbst bedient (Zugriff auf den Datenordner)
-   UND den Betreibercode kennt. Beides ist nötig; es gibt keine Hintertür-
-   Vorgabe, kein festes Geheimnis und keinen Weg über das Netz.
+   Wer darf: nur, wer den Server selbst bedient (Zugriff auf den Datenordner),
+   den Betreibercode kennt UND eine gültige, bestätigte Vier-Augen-Zweitfreigabe
+   (§ 20 WR-4, `--fall <W-ID>` + Einmal-Token über Standardeingabe) einer
+   explizit hinterlegten Vertrauensperson besitzt. Ohne WR-4-Zweitfreigabe
+   bricht das Werkzeug immer fail-closed ab; es gibt keinen Mastercode, keinen
+   E-Mail-only-Reset und keinen Weg über das Netz.
 
    Aufruf (der Server ist vorher zu stoppen — die Ablage gehört immer nur
    einem Prozess; läuft er noch, bricht das Werkzeug ab):
 
      docker compose -f deploy/compose.yml stop centric-dp-web
-     printf '%s\n' 'BETREIBER-CODE' | \
-       CENTRIC_DATEN=/pfad/zu/data CENTRIC_PFEFFER=... \
-       node werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
+     printf '%s\n%s\n' 'BETREIBER-CODE' 'WR4-EINMAL-TOKEN' | \
+       CENTRIC_DATEN=/pfad/zu/data \
+       CENTRIC_ZUSTAND=/pfad/zu/zustand \
+       node --env-file=/opt/apps/centric-dienstplanung/.env \
+       werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja --fall W-XXXXXXXXXXXXXXXX
      docker compose -f deploy/compose.yml start centric-dp-web
 
-   (Den Code per Pipe/Eingabe geben, nicht als Argument — Argumente stehen in
-   der Prozessliste. Ohne Pipe fragt das Werkzeug nicht nach, sondern bricht ab.)
+   (Code und WR-4-Token per Pipe/Standardeingabe geben, nicht als Argument —
+   Argumente stehen in der Prozessliste. Ohne Pipe bricht das Werkzeug ab.)
 
    Wirkung: alle Sitzungen dieses Codes enden; der alte zweite Faktor samt
    Wiederherstellungscodes wird gelöscht; sofort beginnt eine NEUE Einrichtung,
@@ -41,10 +46,22 @@ const imp = (p) => import(pathToFileURL(path.join(WURZEL, p)).href);
 const ab = (text) => { process.stderr.write(`FEHLER: ${text}\n`); process.exit(1); };
 
 async function stdinLesen() {
-  if (process.stdin.isTTY) return "";
+  if (process.stdin.isTTY) return { code: "", token: "" };
   let roh = "";
   for await (const teil of process.stdin) roh += teil;
-  return roh.split(/\r?\n/)[0].trim();
+  const zeilen = roh.split(/\r?\n/);
+  return {
+    code: String(zeilen[0] || "").trim(),
+    token: String(zeilen[1] || "").trim(),
+  };
+}
+
+function argumentLesen(name) {
+  const i = process.argv.indexOf(name);
+  if (i >= 0 && i + 1 < process.argv.length) return String(process.argv[i + 1] || "").trim();
+  const praefix = `${name}=`;
+  const treffer = process.argv.find((a) => a.startsWith(praefix));
+  return treffer ? treffer.slice(praefix.length).trim() : "";
 }
 
 async function main() {
@@ -53,8 +70,9 @@ async function main() {
   const daten = process.env.CENTRIC_DATEN;
   if (!daten) ab("CENTRIC_DATEN fehlt (Pfad des Datenordners).");
   if (!process.env.CENTRIC_PFEFFER) ab("CENTRIC_PFEFFER fehlt — ohne ihn lässt sich nichts neu einrichten.");
-  const code = await stdinLesen();
-  if (!code) ab("Den Betreibercode über die Standardeingabe geben (Pipe), nicht als Argument.");
+  const fallId = argumentLesen("--fall");
+  const { code, token } = await stdinLesen();
+  if (!code) ab("Den Betreibercode über die Standardeingabe (Zeile 1, Pipe) geben, nicht als Argument.");
 
   const { ablageBelegen } = await imp("server/lib/prozesssperre.mjs");
   const sperre = await ablageBelegen(daten, { puls: false, wartenMs: 0 });
@@ -63,10 +81,23 @@ async function main() {
     const { getStore } = await imp("server/lib/ablage.mjs");
     const { betreiberZweifaktorZuruecksetzen } = await imp("server/lib/betreiber-zweifaktor.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
-    const r = await betreiberZweifaktorZuruecksetzen({ store, code });
-    if (!r.ok) ab(`${r.grund}. Nichts geändert.`);
+    /* Review W13 L-1: Pfeffer gegen die vorhandenen Faktor-Kapseln prüfen, bevor irgendetwas geschrieben wird. */
+    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("server/lib/pfeffer-pruefen.mjs");
+    const pp = await pfefferGegenpruefen(store, process.env.CENTRIC_PFEFFER);
+    if (!pp.ok) ab(pp.text);
+    if (!pp.pruefbar) process.stderr.write(`${NICHT_PRUEFBAR}\n`);
+    if (!fallId) ab("Gültige WR-4-Fallkennung (--fall W-…) fehlt. Nichts geändert.");
+    if (!token) ab("WR-4-Zweitfreigabe-Token fehlt (Standardeingabe, Zeile 2). Nichts geändert.");
+    const r = await betreiberZweifaktorZuruecksetzen({
+      store,
+      code,
+      wiederherstellungFallId: fallId,
+      wiederherstellungToken: token,
+    });
+    if (!r.ok) ab(`${String(r.grund || "Unbekannter Fehler").replace(/\.+$/, "")}. Nichts geändert.`);
     process.stdout.write([
       "Der zweite Faktor dieses Betreibercodes wurde zurückgesetzt.",
+      `WR-4-Fall: ${r.fallId}`,
       `Sitzungen beendet: ${r.sitzungenBeendet}`,
       "",
       "Neues Geheimnis (erscheint nur hier, einmal):",

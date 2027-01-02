@@ -20,6 +20,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
+import { addDays, dow, tagUTC, imNachtfenster20bis6, imNachtfenster22bis6, imNachtfenster23bis6, schutzEinsatz } from "../server/lib/schutzpruefung.mjs";
 
 const WURZEL = process.cwd();
 const quellen = () => {
@@ -112,5 +113,66 @@ describe("der Server sperrt, was die Schutzprüfung sperrt (B2)", () => {
         gelesen: true, befunde: [{ regel: "verfuegbarkeit", stufe: "achtung" }] }];
     });
     expect(e.verweigert).toMatch(/sperrender Befund/);
+  });
+});
+
+describe("FC-FIX-REQ042: addDays/dow ohne Cache-Poisoning bei ungültigen Daten", () => {
+  it("ungültige Daten vergiften AUS_SPEICHER nicht und liefern Fallback-Parität zu Date.UTC", () => {
+    const refAdd = (s, n) => new Date(tagUTC(s) + n * 86400000).toISOString().slice(0, 10);
+    const refDow = (s) => (new Date(tagUTC(s)).getUTCDay() + 6) % 7;
+
+    /* Zuerst ungültige Kalendertage durch dow() und addDays() jagen */
+    for (const u of ["2026-02-29", "2026-04-31", "2100-02-29", "1900-02-29"]) {
+      expect(dow(u), `dow(${u})`).toBe(refDow(u));
+      expect(addDays(u, 0), `addDays(${u}, 0)`).toBe(refAdd(u, 0));
+      expect(addDays(u, 1), `addDays(${u}, 1)`).toBe(refAdd(u, 1));
+    }
+
+    /* Danach müssen reguläre Monats- und Schaltjahrgrenzen exakt stimmen */
+    expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
+    expect(addDays("2026-04-30", 1)).toBe("2026-05-01");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2000-02-28", 1)).toBe("2000-02-29");
+    expect(addDays("1900-02-28", 1)).toBe("1900-03-01");
+    expect(addDays("2100-02-28", 1)).toBe("2100-03-01");
+    expect(addDays("2026-02-29", 0)).toBe("2026-03-01");
+    expect(addDays("2026-04-31", 0)).toBe("2026-05-01");
+    expect(addDays("2100-02-29", 0)).toBe("2100-03-01");
+  });
+
+  it("geteilter Dienst: zweiter Abschnitt zählt in den Nachtfenstern für MuSchG und JArbSchG", () => {
+    const spaetGeteilt = { start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "19:30", ende: "23:30" } };
+    const abendGeteilt = { start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "17:00", ende: "21:30" } };
+    const tagGeteilt = { start: "08:00", ende: "11:00", zweiterAbschnitt: { start: "14:00", ende: "19:00" } };
+    const fruehFolgetag = { start: "08:00", ende: "11:00", zweiterAbschnitt: { start: "04:00", ende: "06:00" } };
+
+    expect(imNachtfenster20bis6(spaetGeteilt)).toBe(true);
+    expect(imNachtfenster22bis6(spaetGeteilt)).toBe(true);
+    expect(imNachtfenster23bis6(spaetGeteilt)).toBe(true);
+
+    expect(imNachtfenster20bis6(abendGeteilt)).toBe(true);
+    expect(imNachtfenster22bis6(abendGeteilt)).toBe(false);
+    expect(imNachtfenster23bis6(abendGeteilt)).toBe(false);
+
+    expect(imNachtfenster20bis6(tagGeteilt)).toBe(false);
+    expect(imNachtfenster22bis6(tagGeteilt)).toBe(false);
+    expect(imNachtfenster23bis6(tagGeteilt)).toBe(false);
+
+    expect(imNachtfenster20bis6(fruehFolgetag)).toBe(true);
+    expect(imNachtfenster22bis6(fruehFolgetag)).toBe(true);
+    expect(imNachtfenster23bis6(fruehFolgetag)).toBe(true);
+
+    // Rohdaten-Weg (MuSchG § 5 / JArbSchG § 14) und neutraler Einsatzregel-Weg sperren beide
+    const schwanger = { mutterschutz: true };
+    const einw = { mutterschutz: true, mutterschutzEinwilligungen: [{ art: "nacht", ab: "2026-01-01", bis: "2026-12-31", genehmigung: true }] };
+    const jugend16 = { geburtstag: "2010-01-01" };
+    const neutral = { planungsregeln: [{ regel: "nachtAb23NichtZulaessig", hart: true }] };
+
+    expect(schutzEinsatz(schwanger, spaetGeteilt, "2026-06-10").some((b) => b.regel === "MuSchG § 5" && b.sperrt)).toBe(true);
+    expect(schutzEinsatz(einw, abendGeteilt, "2026-06-10").some((b) => b.regel === "MuSchG § 5 Abs. 2" && b.hinweis && !b.sperrt)).toBe(true);
+    expect(schutzEinsatz(einw, spaetGeteilt, "2026-06-10").some((b) => b.regel === "MuSchG § 5" && b.sperrt)).toBe(true);
+    expect(schutzEinsatz(jugend16, spaetGeteilt, "2026-06-10").some((b) => b.regel === "JArbSchG § 14" && b.sperrt)).toBe(true);
+    expect(schutzEinsatz(jugend16, tagGeteilt, "2026-06-10").some((b) => b.regel.startsWith("JArbSchG § 14"))).toBe(false);
+    expect(schutzEinsatz(neutral, spaetGeteilt, "2026-06-10").some((b) => b.regel === "nachtNichtZulaessig" && b.sperrt)).toBe(true);
   });
 });

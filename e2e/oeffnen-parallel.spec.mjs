@@ -87,11 +87,23 @@ async function anmeldenOhneHandlung(s, code) {
 /** Oberfläche steht (Kopfleiste oder Reiter); sonst Fehler mit Sitzungsname, Seitenanfang (nur erfundene Daten) und
  *  API-Verlauf. 90 s, weil sechs Oberflächen im selben Browser gleichzeitig aufbauen (lokal unter Last mehr als 30 s). */
 async function geoeffnet(s) {
-  try { await s.page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 90000 }); }
+  try { await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 90000 }); }
   catch (x) {
     const text = await s.page.evaluate(() => document.body.innerText.replace(/\s+/g, " ").slice(0, 300)).catch(() => "?");
     throw new Error(`${s.name}: Plan nicht geöffnet (${String(x.message).split("\n")[0]}); Seite: ${text}; API: ${s.verlauf.join(", ")}`);
   }
+}
+
+/** Den Plan selbst ansehen, ohne geheZu(): das schließt die Tour, und das wäre eine Eingabe. Reiter „Mein Plan“
+ *  (Ansicht für Beschäftigte), sonst Monatsplan bzw. Meine Schichten in der Seitenleiste. */
+async function planAnsehen(s) {
+  const reiter = s.page.locator(".m-tabs").getByRole("button", { name: /^\s*Mein Plan\s*$/ });
+  if (await reiter.count()) { await reiter.first().click(); return; }
+  const menue = s.page.locator(".kopf-menue:visible").first();
+  if (await menue.count() && !(await s.page.locator(".seitenleiste.offen").count())) await menue.click();
+  const ziel = s.page.locator(".seitenleiste .slink").filter({ hasText: /^\s*(Monatsplan|Meine Schichten)\s*\d*\s*$/ }).first();
+  await expect(ziel, `${s.name}: Planansicht in der Navigation`).toHaveCount(1);
+  await ziel.click();
 }
 
 async function ruhen(s) {
@@ -140,6 +152,8 @@ test.describe("WP-48-GB: paralleles Öffnen schreibt nicht", () => {
       offen.push(...p2);
       await Promise.all(p2.map((s, i) => anmeldenOhneHandlung(s, c[plan[i][1]])));
       await Promise.all(p2.map(ruhen));
+      await p2[0].page.waitForTimeout(BEOBACHTUNG_MS);
+      await Promise.all(p2.map(planAnsehen));
       await p2[0].page.waitForTimeout(BEOBACHTUNG_MS);
       await Promise.all(p2.map((s) => s.page.reload({ waitUntil: "load" })));
       await Promise.all(p2.map(geoeffnet));

@@ -53,15 +53,18 @@ describe("M2a handbuchDruck maskiert den Betriebsnamen", () => {
 
   it("Sonderzeichen im Namen kommen nur maskiert vor", () => {
     const html = handbuchDruck({ name: GIFT }, alle);
-    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<img src=x");
     expect(html).not.toMatch(/<[^>]*onerror=/i);
-    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;\"'&amp;");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;");
   });
 
-  it("jede Fundstelle des Namens ist maskiert (Titel und Deckel)", () => {
+  it("jede Fundstelle des Namens ist maskiert (Titel und Deckel); einziges <img> ist das statische Crystal-Logo", () => {
     const html = handbuchDruck({ name: GIFT }, alle);
     expect(html.split("&lt;img src=x").length - 1).toBe(2);
-    expect(html.match(/<img/gi)).toBeNull();
+    const imgs = html.match(/<img\b[^>]*>/gi) || [];
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]).toContain('src="data:image/svg+xml;base64,');
+    expect(imgs[0]).toContain('alt="CENTRIC"');
   });
 });
 
@@ -79,9 +82,12 @@ describe("M2b aushangHtml maskiert Bestandsdaten und prüft die Farbe", () => {
 
   it("Sonderzeichen in Name, Stand, Zeit und Dienstart landen nur maskiert im HTML", () => {
     const html = aushangHtml(withDienst(da()));
-    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<img src=x");
     expect(html).not.toMatch(/<[^>]*onerror=/i);
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;");
+    const imgs = html.match(/<img\b[^>]*>/gi) || [];
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0]).toContain('src="data:image/svg+xml;base64,');
   });
 
   for (const farbe of ["red;background:url(x)", '#fff" onmouseover=x']) {

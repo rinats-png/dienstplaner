@@ -267,7 +267,7 @@ describe("D  Ersatz vorbereiten: rechnen, anzeigen, nie schreiben", () => {
           if (e.isDirectory()) { await lauf(rel); continue; }
           if (!/\.(mjs|js)$/.test(e.name)) continue;
           const q = await readFile(path.join(WURZEL, rel), "utf8");
-          if (/m\.krankmeldungen|\.klaerung\b|klaerung\.mjs/.test(q)) treffer.push(rel);
+          if (/m\.krankmeldungen|\.klaerung\b|(?<![a-zA-Z0-9_-])klaerung\.mjs/.test(q)) treffer.push(rel);
         }
       };
       await lauf(dir);

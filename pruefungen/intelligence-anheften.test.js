@@ -314,9 +314,10 @@ describe("3. Schreibweg und Sicht", () => {
     /* Gegenbeispiel des Reviewers 1:1: Karte mit aktiver Anheftung ohne Abweichung, Leitung ändert nur den Namen. */
     const b = bestand(); b.mandanten[0].angeheftet = { "a1|2020-01-01": ST, "a1|2026-12-01": ST };
     for (const k of ["leitung", "planer", "kunde"]) {
-      const r = schreibe(k, (m) => { m.name = "Haus neu"; }, b);
+      const r = schreibe(k, (m) => { if (k === "planer") m.abweichungen["a1|2026-12-09"] = "F"; else m.name = "Haus neu"; }, b);
       expect(r.abgewiesen, `${k}: ${r.grund}`).toBe(false);
-      expect(r.m.name).toBe("Haus neu");
+      if (k === "planer") expect(r.m.abweichungen["a1|2026-12-09"]).toBe("F");
+      else expect(r.m.name).toBe("Haus neu");
       expect(r.m.angeheftet["a1|2020-01-01"]).toMatchObject({ aufgehobenAm: expect.any(String), aufgehobenVonRolle: "system" });
       expect(r.m.angeheftet["a1|2026-12-01"], "die andere bleibt").toEqual(ST);
       expect(prot(r.m).at(-1)).toMatchObject({ art: ANHEFTEN_PROTOKOLL.aufgehoben, anzahl: 1 });
@@ -337,7 +338,7 @@ describe("3. Schreibweg und Sicht", () => {
     for (const kaputt of ["x", [], 3, { "a1|2026-12-01": {} }]) {
       const b = bestand(); b.mandanten[0].angeheftet = kaputt;
       for (const k of ["leitung", "planer"]) {
-        const r = schreibe(k, (m) => { m.name = "Haus neu"; }, b);
+        const r = schreibe(k, (m) => { if (k === "planer") m.abweichungen["a1|2026-12-09"] = "F"; else m.name = "Haus neu"; }, b);
         expect(r.abgewiesen, `${JSON.stringify(kaputt)} ${k}: ${r.grund}`).toBe(false);
         expect(r.m.angeheftet, "bleibt unlesbar").toEqual(kaputt);
         expect(anheftungenLesen(r.m).ok).toBe(false);
@@ -379,7 +380,7 @@ describe("3. Schreibweg und Sicht", () => {
       expect([...anheftungenLesen(rep.m).aktiv]).toEqual([]);
     }
     /* Ohne Änderung der Einteilung bleibt die unlesbare Karte byte-gleich (kein Vermerk, kein Protokoll). */
-    const n = schreibe("planer", (m) => { m.name = "Haus neu"; m.abweichungen["a1|2026-12-09"] = "F"; }, b);
+    const n = schreibe("planer", (m) => { m.abweichungen["a1|2026-12-09"] = "F"; }, b);
     expect(n.abgewiesen, n.grund).toBe(false);
     expect(n.m.angeheftet).toEqual(b.mandanten[0].angeheftet);
     expect(prot(n.m)).toEqual([]);

@@ -1,0 +1,113 @@
+/* Crystal 1.5 — Gespeicherter KI-Nachtlauf-Entwurf (54-F12) in Leitstand-Hinweise.
+   Ausschließlich --v4-* Tokens, 0 Farb-Literale, 0 Form-Literale. */
+
+.c15-nl-abschnitt {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--v4-line);
+  display: grid;
+  gap: 10px;
+}
+
+.c15-nl-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.c15-nl-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.c15-nl-titel {
+  color: var(--v4-text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.c15-nl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--v4-dim);
+}
+
+.c15-nl-box {
+  background: var(--v4-flaeche);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-mittel);
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--v4-text);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.c15-nl-leer {
+  margin: 0;
+  font-size: 13px;
+  color: var(--v4-dim);
+  line-height: 1.5;
+}
+
+.c15-nl-fehler {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--v4-warn);
+  background: var(--v4-flaeche);
+  font-size: 13px;
+  color: var(--v4-text);
+  line-height: 1.5;
+}
+
+.c15-nl-liste {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.c15-nl-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.c15-nl-gruende {
+  margin-top: 8px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-mittel);
+  background-color: var(--v4-flaeche-still);
+}
+
+.c15-nl-gruende-summary {
+  min-height: var(--v4-ziel);
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v4-text);
+}
+
+.c15-nl-gruende-summary:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+.c15-nl-gruende-liste {
+  margin: 0;
+  padding: 0 16px 12px 32px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--v4-text);
+  line-height: 1.5;
+}

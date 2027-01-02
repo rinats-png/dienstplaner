@@ -148,14 +148,14 @@ describe("D2 Zugang sperren", () => {
   });
   it("alleDesBetriebs von A sperrt nur A — B-Codes, B-Sitzung und Betreibercode bleiben", async () => {
     const a1 = await code("VWMA-AAAA-0005", "zwei", "mitarbeiter", 0, "m-a", "x");
-    const alt = await code("VWMA-ALTA-0006", "zwei", "mitarbeiter", 0, null, "y");      // Altcode Betrieb 0
+    const alt = await code("VWMA-ALTA-0006", "zwei", "mitarbeiter", 0, null, "y");      // Altcode Betrieb 0: nicht zuordenbar (W243)
     const altB = await code("VWMA-ALTB-0007", "zwei", "mitarbeiter", 1, null, "z");     // Altcode Betrieb 1
     const b1 = await code("VWMA-BBBB-0008", "zwei", "mitarbeiter", 1, "m-b", null);
     const tB1 = await anmelden("VWMA-BBBB-0008");
     const a = await anfrage("/api/zugang-sperren", { token: tA, rumpf: { alleDesBetriebs: true } });
-    expect(a.gesperrt).toBe(2);
+    expect(a.gesperrt).toBe(1);
     expect((await kontoLesen(laden(), a1)).gesperrt).toBe(true);
-    expect((await kontoLesen(laden(), alt)).gesperrt).toBe(true);
+    expect((await kontoLesen(laden(), alt)).gesperrt).toBeFalsy();                     // W243: zwei Betriebe, nicht über die Stelle
     expect((await kontoLesen(laden(), altB)).gesperrt).toBeFalsy();
     expect((await kontoLesen(laden(), b1)).gesperrt).toBeFalsy();
     expect((await kontoLesen(laden(), ablageSchluessel("VWLG-BBBB-0002"))).gesperrt).toBeFalsy();

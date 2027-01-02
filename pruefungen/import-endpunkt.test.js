@@ -475,10 +475,10 @@ describe("IMP-3 Protokoll, Fristen, Gerüst", { timeout: 120000 }, () => {
     const up = await hochladen(t.LT, csv([["Woche", "Mo", "Di"], ["1", "F", "S"]]), { art: "schichtzyklus" });
     expect(up.status).toBe(201);
     const an = await schritt(t.LT, "analyse", { vorgang: up.vorgang });
-    expect(an).toMatchObject({ art: "schichtzyklus", unterstuetzt: false, zyklen: [] });
+    expect(an).toMatchObject({ art: "schichtzyklus", unterstuetzt: true, nurVorschau: true, zyklen: [] });
     const vs = await schritt(t.LT, "vorschau", { vorgang: up.vorgang });
     expect(Array.isArray(vs.vorschau.zyklen)).toBe(true);
-    expect((await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: "x" })).status).toBe(422);
+    expect((await schritt(t.LT, "uebernahme", { vorgang: up.vorgang, bestaetigung: "x" })).code).toBe("VORSCHAU_FEHLT");   // A2: ohne geprüfte Vorschau
   });
   it("Registrierung: genaue Pfade und eigene Rumpfgrenze von 10 MB", async () => {
     const { config } = await import("../server/funktionen/import.mjs");

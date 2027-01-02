@@ -22,6 +22,7 @@ const vollBetrieb = () => ({
   qualifikationen: [],
   dienstarten: [{ id: "F", start: "06:00", ende: "14:00", pause: 30, mindest, mindestQual: {} }],
   abwesenheiten: [], freigaben: {},
+  einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
   vorgaben: [{ id: "V1", typ: "blockregel", parameter: { wochentage: [5, 6] } }],
 });
 const html = (m, ym = "2026-12") => renderToStaticMarkup(createElement(Planungsreife, { m, ym, heute: "2026-11-06" }));

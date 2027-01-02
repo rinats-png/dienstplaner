@@ -20,7 +20,7 @@ const PORT = Number(process.env.PORT || 3200), BASE = `http://127.0.0.1:${PORT}`
 const ADMIN = "lokal-admin-" + Math.random().toString(36).slice(2), RAUM = "lokal-ablauf";
 const daten = await mkdtemp(path.join(tmpdir(), "centric-ablauf-"));
 const srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-  env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
     CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true" } });
 let xz = 0;
@@ -79,7 +79,7 @@ try {
   const L = await neu(1280); L.pg.on("pageerror", (x) => fehler.push("L " + String(x).slice(0, 100)));
   await login(L.pg, codeL);
   const schliessen = L.pg.locator('[aria-label="Tour schließen"]'); if (await schliessen.count()) await schliessen.first().click().catch(() => {});
-  await L.pg.locator(".bpille:visible", { hasText: /Zu entscheiden/ }).first().click();
+  await L.pg.locator(".bpille:visible", { hasText: /Entscheiden/ }).first().click();
   await L.pg.locator(".utab:visible", { hasText: /^Anträge/ }).first().click();
   await L.pg.getByRole("button", { name: /Genehmigen|Mitzeichnen/ }).first().waitFor({ timeout: 10000 }).catch(() => {});
   await L.pg.waitForTimeout(500);
@@ -99,7 +99,7 @@ try {
   ok("Beschäftigte sieht Entscheid (genehmigt)", /genehmigt/i.test(txtM));
 
   /* 4. Tagesdetail im Monatsplan */
-  await L.pg.locator(".bpille:visible", { hasText: /Im Dienst/ }).first().click();
+  await L.pg.locator(".bpille:visible", { hasText: /Heute/ }).first().click();
   await L.pg.locator(".utab:visible", { hasText: /^Lagebild/ }).first().click();
   await L.pg.waitForTimeout(1500);
   const tagBtn = L.pg.getByRole("button", { name: /^Tag öffnen$/ }).locator("visible=true").first();

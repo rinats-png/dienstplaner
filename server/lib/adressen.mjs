@@ -44,14 +44,35 @@
 export const MAIL_MAX = 254;
 
 /**
+ * Erkennt Steuer- und unsichtbare Formatierungszeichen (C0, DEL, C1,
+ * weiches Trennzeichen, Nullbreiten-/Richtungszeichen, Zeilen-/Absatztrenner,
+ * Bidi-Overrides/-Isolates, BOM). Geprüft über Codepoints für Lesbarkeit.
+ *
+ * @param {unknown} wert
+ * @returns {boolean}
+ */
+export function hatSteuerzeichen(wert) {
+  return [...String(wert ?? "")].some((z) => {
+    const c = z.codePointAt(0);
+    return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x00ad
+      || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e)
+      || (c >= 0x2060 && c <= 0x206f) || c === 0xfeff;
+  });
+}
+
+/**
  * Die Vergleichsform einer Adresse. Nie zum Anzeigen verwenden — dafür
  * bleibt die Eingabe, wie sie kam.
+ *
+ * Nicht-Zeichenketten (z. B. JSON-Arrays) ergeben "" — keine Koerzion über String().
+ * NFC verhindert, dass NFD- und NFC-Umlaute auf verschiedene Konten laufen.
  *
  * @param {unknown} email
  * @returns {string} die normalisierte Adresse, oder "" wenn nichts übrig bleibt
  */
 export function mailNormieren(email) {
-  return String(email ?? "").trim().toLowerCase();
+  if (typeof email !== "string") return "";
+  return email.trim().normalize("NFC").toLowerCase();
 }
 
 /**
@@ -60,21 +81,23 @@ export function mailNormieren(email) {
  * Bewusst keine der langen Prüfmuster, die im Netz kursieren: Sie weisen
  * gültige Adressen ab und lassen ungültige durch. Verlangt wird, was
  * nötig ist, um überhaupt zustellen zu können — genau ein Klammeraffe,
- * davor und danach etwas, kein Leerzeichen, nicht zu lang.
+ * davor und danach etwas, kein Leerzeichen, keine Steuer-/Unsichtbarzeichen,
+ * nicht zu lang.
  *
  * @param {unknown} email  rohe oder normalisierte Adresse
  */
 export function mailBrauchbar(email) {
+  if (typeof email !== "string") return false;
+  if (email.includes("\0") || email.includes("\r") || email.includes("\n")) return false;
   const m = mailNormieren(email);
   if (!m || m.length > MAIL_MAX) return false;
-  if (/\s/.test(m)) return false;
+  if (hatSteuerzeichen(m) || /\s/.test(m)) return false;
   const teile = m.split("@");
   if (teile.length !== 2) return false;
   const [oertlich, domain] = teile;
   if (!oertlich.length || !domain.length) return false;
-  /* Ein Punkt in der Domäne, und nicht am Rand: „max@localhost" ist
-     gültiges SMTP, aber keine Adresse, an die ein Dienst zustellt. */
-  if (!domain.includes(".") || domain.startsWith(".") || domain.endsWith(".")) return false;
+  /* Ein Punkt in der Domäne, und nicht am Rand oder doppelt: „max@localhost" und „max@a..de" sind keine zustellbaren Ziele. */
+  if (!domain.includes(".") || domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) return false;
   return true;
 }
 

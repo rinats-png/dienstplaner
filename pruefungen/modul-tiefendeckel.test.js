@@ -164,10 +164,13 @@ describe("PUT /api/bestand: zu tiefer Rumpf → 400 vor jeder rekursiven Funktio
 });
 
 describe("Andere Wege desselben Eingangs", () => {
-  it("POST /api/stempeln mit 5000 Ebenen → 400 (kein Serverfehler)", async () => {
-    const a = await anfrage("/api/stempeln", { text: roh({ art: "start", extra: "__TIEF__" }, tiefText(5000)) });
+  it("POST /api/stempeln mit 1000 Ebenen (innerhalb 8 KiB) → 400 Tiefendeckel; mit 5000 Ebenen (> 8 KiB) → 413 Vorab-Größengrenze", async () => {
+    const a = await anfrage("/api/stempeln", { text: roh({ art: "start", extra: "__TIEF__" }, tiefText(1000)) });
     expect(a.status, a.roh).toBe(400);
     expect(a.fehler).toBe(TIEF_TEXT);
+    const b = await anfrage("/api/stempeln", { text: roh({ art: "start", extra: "__TIEF__" }, tiefText(5000)) });
+    expect(b.status, b.roh).toBe(413);
+    expect(b.fehler).toBe("Anfrage zu groß.");
   });
   it("ohne Anmeldung: dieselbe Abweisung wie bei kaputtem JSON (Rumpfprüfung vor der Sitzungsprüfung, Reihenfolge unverändert)", async () => {
     const kaputt = await anfrage("/api/bestand", { methode: "PUT", text: "{", ohneToken: true });

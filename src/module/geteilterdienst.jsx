@@ -18,11 +18,11 @@ export function AbschnittsAnzeige({ da }) {
   if (fehler) return <p role="alert">{fehler}</p>;
   const z = geteilteZeiten(da);
   return (
-    <dl aria-label={`Abschnitte von ${da.name}`} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: "4px 12px", margin: 0 }}>
-      <dt>Erster Abschnitt</dt><dd style={{ margin: 0 }}>{da.start}–{da.ende}</dd>
-      <dt>Zweiter Abschnitt</dt><dd style={{ margin: 0 }}>{da.zweiterAbschnitt.start}–{da.zweiterAbschnitt.ende}</dd>
-      <dt>Arbeitszeit</dt><dd style={{ margin: 0 }}>{zahl(z.arbeitH)} Std.</dd>
-      <dt>Lücke (keine Arbeitszeit)</dt><dd style={{ margin: 0 }}>{zahl(z.lueckeH)} Std.</dd>
-      <dt>Spanne</dt><dd style={{ margin: 0 }}>{zahl(z.spanneH)} Std.</dd>
+    <dl aria-label={`Abschnitte von ${da.name}`} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: "5px 16px", margin: 0, width: "100%", maxWidth: 420, fontVariantNumeric: "tabular-nums" }}>
+      <dt>Erster Abschnitt</dt><dd style={{ margin: 0, textAlign: "right" }}>{da.start}–{da.ende}</dd>
+      <dt>Zweiter Abschnitt</dt><dd style={{ margin: 0, textAlign: "right" }}>{da.zweiterAbschnitt.start}–{da.zweiterAbschnitt.ende}</dd>
+      <dt>Arbeitszeit</dt><dd style={{ margin: 0, textAlign: "right" }}>{zahl(z.arbeitH)} Std.</dd>
+      <dt>Lücke (keine Arbeitszeit)</dt><dd style={{ margin: 0, textAlign: "right" }}>{zahl(z.lueckeH)} Std.</dd>
+      <dt>Spanne</dt><dd style={{ margin: 0, textAlign: "right" }}>{zahl(z.spanneH)} Std.</dd>
     </dl>);
 }

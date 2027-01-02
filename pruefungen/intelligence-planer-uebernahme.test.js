@@ -108,18 +108,22 @@ describe("1. Basis-Fingerprint", () => {
     m.personen[0] = { ...m.personen[0], email: "p1@example.invalid", telefon: "0000", pushSchluessel: { endpoint: "https://example.invalid/x" } };
     const b = vorschlagBasis(m, YM);
     const mit = (f) => { const x = structuredClone(m); f(x.personen[0], x); return vorschlagBasis(x, YM); };
-    /* Felder, die Planer, Regeln, Besetzung oder Personentag lesen (Auswahl aus planungsreife.mjs, plan.mjs, einsatz.mjs, regelwerk.mjs) — dazu ein
-       unbekanntes Feld: nicht ausgeschlossen heißt im Fingerprint (fail closed). */
+    /* Felder, die Planer, Regeln, Besetzung oder Personentag lesen (Auswahl aus planungsreife.mjs, plan.mjs, einsatz.mjs, regelwerk.mjs). Seit der
+       datensparsamen Planer-Projektion (v: 3) zählt nur die Positivliste PLANER_PERSONENFELDER: ein unbekanntes Feld, `wunschfrei` (von keinem
+       Rechenweg gelesen) und die Lohn-/Bank-/Notizfelder ändern die Basis nicht mehr (pruefungen/intelligence-planer-projektion.test.js). */
     const anders = {
       wochenstunden: (p) => { p.wochenstunden = 30; }, qualifikationen: (p) => { p.qualifikationen = ["q"]; }, status: (p) => { p.status = "gesperrt"; },
       austritt: (p) => { p.austritt = "2026-12-15"; }, eintritt: (p) => { p.eintritt = "2026-12-02"; }, zugehoerigkeit: (p) => { p.zugehoerigkeit = []; },
       bereich: (p) => { p.bereich = "ALLE"; }, rolle: (p) => { p.rolle = "planer"; }, imSchichtdienst: (p) => { p.imSchichtdienst = false; },
-      wunschfrei: (p) => { p.wunschfrei = ["2026-12-24"]; }, verfuegbarkeit: (p) => { p.verfuegbarkeit = { mo: false }; }, einschraenkungen: (p) => { p.einschraenkungen = ["nacht"]; },
-      geburtsdatum: (p) => { p.geburtsdatum = "2010-01-01"; }, planungsregeln: (p) => { p.planungsregeln = [{ art: "x" }]; }, schichtmodell: (p) => { p.schichtmodell = "m2"; },
-      teilzeit: (p) => { p.teilzeit = true; }, springer: (p) => { p.springer = true; }, nachname: (p) => { p.nachname = "Anders"; }, kuenftigesFeld: (p) => { p.kuenftigesFeld = 1; },
+      verfuegbarkeit: (p) => { p.verfuegbarkeit = { mo: false }; }, einschraenkungen: (p) => { p.einschraenkungen = ["nacht"]; },
+      geburtsdatum: (p) => { p.geburtsdatum = "2010-01-01"; }, planungsregeln: (p) => { p.planungsregeln = [{ art: "x" }]; },
+      schichtmodellZuordnungen: (p) => { p.schichtmodellZuordnungen = [{ id: "z", modellId: "m2" }]; },
+      teilzeit: (p) => { p.teilzeit = true; }, springer: (p) => { p.springer = true; }, nachname: (p) => { p.nachname = "Anders"; },
       "Person dazu": (_, x) => { x.personen.push({ id: "p9" }); }, "Person weg": (_, x) => { x.personen.pop(); },
     };
     for (const [n, f] of Object.entries(anders)) expect(mit(f), n).not.toBe(b);
+    for (const k of ["wunschfrei", "kuenftigesFeld", "iban", "steuerId", "sozialversicherung", "gehalt", "lohn", "notiz", "notizen", "personalnummer"])
+      expect(mit((p) => { p[k] = `neu-${k}`; }), `${k} gesetzt`).toBe(b);
     for (const k of BASIS_OHNE_PERSONENFELDER) {
       expect(mit((p) => { p[k] = `neu-${k}`; }), `${k} gesetzt`).toBe(b);
       expect(mit((p) => { delete p[k]; p[k] = { x: 1 }; }), `${k} als Objekt`).toBe(b);
@@ -148,8 +152,17 @@ describe("1. Basis-Fingerprint", () => {
       for (const x of t.matchAll(/(?:import|export)[^"';]*?from\s*["'](\.{1,2}\/[^"']+)["']/g)) offen.push(new URL(x[1], new URL(f, wurzel)).href.slice(wurzel.href.length));
     }
     expect(gesehen.size).toBeGreaterThan(30);
-    /* Bekannte Namensgleichheit ohne Personenbezug: „notfall“ ist dort ein Abweichungsgrund der Zeitbestätigung (ABWEICHUNG_GRUENDE). */
-    const KEIN_PERSONENFELD = new Set(["server/lib/bestaetigungen.mjs: notfall"]);
+    /* Bekannte Namensgleichheiten ohne Personenbezug: „notfall“ ist dort ein Abweichungsgrund der Zeitbestätigung (ABWEICHUNG_GRUENDE);
+       „anschrift“ in teilweg.mjs (NUR_SERVER) ist das gesperrte Betriebsfeld (wie „notiz“ in W20-R).
+       „zustellung“ in zustellregeln.mjs (transitiv via rechte.mjs -> ausfallkette.mjs) prüft nur Kanal-Opt-out für Benachrichtigungen.
+       „tour“ in branchenmodule.mjs/modul-tourenplan.mjs (BE-12 ambulante_pflege) bezeichnet eine Pflegetour/Versorgungstour, nicht person.tour. */
+    const KEIN_PERSONENFELD = new Set([
+      "server/lib/bestaetigungen.mjs: notfall",
+      "server/lib/teilweg.mjs: anschrift",
+      "server/lib/zustellregeln.mjs: zustellung",
+      "server/lib/branchenmodule.mjs: tour",
+      "server/lib/modul-tourenplan.mjs: tour",
+    ]);
     const treffer = [];
     for (const f of [...gesehen].filter((x) => !OHNE_REGEL.has(x))) {
       let t = readFileSync(new URL(f, wurzel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -604,5 +617,50 @@ describe("9. Review #612: rückwirkend, abgeschlossen, Rohstand, Sichten, Rückg
     try { expect(uebernahmeAnwenden(m, YM, v, v.gesetzt.slice(0, 1), LEIT)).toEqual({ ok: false, grund: "planer-pausiert" }); }
     finally { delete globalThis.__kiCode; }
     expect(uebernahmeAnwenden(m, YM, v, v.gesetzt.slice(0, 1), LEIT).ok).toBe(true);
+  });
+  it("W20-04 Äquivalenz: ptagLauf-Schnellweg = Rückfallweg (fremder Prototyp, String/Zahl-ID-Kollision, Null-Prototyp, Mehrfach-Ablehnung)", () => {
+    const m = klein();
+    m.abweichungen["p1|2026-12-03"] = "-";
+    const v = vorschlagFuer(m);
+    const teil = v.gesetzt.slice(0, Math.min(6, v.gesetzt.length));
+    const schnell = uebernahmeAnwenden(m, YM, v, teil, LEIT);
+    expect(schnell.ok).toBe(true);
+
+    const mNull = { ...m, abweichungen: Object.assign(Object.create(null), m.abweichungen) };
+    expect(uebernahmeAnwenden(mNull, YM, { ...v, basis: vorschlagBasis(mNull, YM) }, teil, LEIT)).toEqual(schnell);
+
+    const mProto = { ...m, abweichungen: Object.assign(Object.create({ _fremd: 1 }), m.abweichungen) };
+    const rProto = uebernahmeAnwenden(mProto, YM, { ...v, basis: vorschlagBasis(mProto, YM) }, teil, LEIT);
+    expect(rProto).toMatchObject({ ok: true, patch: schnell.patch, rueckgaengig: { eintraege: schnell.rueckgaengig.eintraege }, protokoll: schnell.protokoll });
+
+    const mKoll = { ...m, personen: [...m.personen, { id: 9, vorname: "A", nachname: "B", eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], wochenstunden: 40, status: "aktiv", qualifikationen: [] },
+      { id: "9", vorname: "C", nachname: "D", eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], wochenstunden: 40, status: "aktiv", qualifikationen: [] }] };
+    const rKoll = uebernahmeAnwenden(mKoll, YM, { ...v, basis: vorschlagBasis(mKoll, YM) }, teil, LEIT);
+    expect(rKoll).toMatchObject({ ok: true, patch: schnell.patch, rueckgaengig: { eintraege: schnell.rueckgaengig.eintraege }, protokoll: schnell.protokoll });
+
+    // Zwei gegenseitig überflüssige Einträge auf demselben Tag + ein vorher abgelehnter Eintrag: Schnellweg und Rückfallweg liefern identisches abgelehnt.
+    const d = "2026-12-10";
+    const mDop = klein();
+    mDop.abweichungen["p1|2026-12-10"] = "-";
+    const dop = [{ personId: "p1", datum: d, dienstId: "F" }, { personId: "p2", datum: d, dienstId: "F" }];
+    const dopFast = uebernahmePruefen(mDop, YM, fremd(mDop, dop), dop, { ...LEIT, bestaetigt: false });
+    const mDopProto = { ...mDop, abweichungen: Object.assign(Object.create({}), mDop.abweichungen) };
+    const dopSlow = uebernahmePruefen(mDopProto, YM, fremd(mDopProto, dop), dop, { ...LEIT, bestaetigt: false });
+    expect(dopFast.ok).toBe(false);
+    expect(dopFast).toEqual(dopSlow);
+    expect(dopFast.abgelehnt.length).toBe(1);
+    expect(dopFast.abgelehnt[0].grund).toBe("keine-luecke");
+
+    // Rückfall bei gültigem `m.abweichungen` mit vorherigem Ablehnen (ab[k] = "-" wird zurückgesetzt und für Folgeprüfung sichtbar).
+    const mAbw = klein();
+    mAbw.dienstarten = mAbw.dienstarten.map((x) => (x.id === "F" ? { ...x, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } } : x));
+    mAbw.abweichungen["p1|2026-12-10"] = "-";
+    const dreier = [{ personId: "p1", datum: d, dienstId: "F" }, { personId: "p2", datum: d, dienstId: "F" }, { personId: "p3", datum: d, dienstId: "F" }];
+    const d3Fast = uebernahmePruefen(mAbw, YM, fremd(mAbw, dreier), dreier, { ...LEIT, bestaetigt: false });
+    const mAbwProto = { ...mAbw, abweichungen: Object.assign(Object.create({}), mAbw.abweichungen) };
+    const d3Slow = uebernahmePruefen(mAbwProto, YM, fremd(mAbwProto, dreier), dreier, { ...LEIT, bestaetigt: false });
+    expect(d3Fast).toEqual(d3Slow);
+    expect(d3Fast.ok).toBe(false);
+    expect(d3Fast.abgelehnt.map((x) => x.grund)).toEqual(["keine-luecke", "keine-luecke"]);
   });
 });

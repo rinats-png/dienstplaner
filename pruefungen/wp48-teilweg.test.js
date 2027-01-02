@@ -141,7 +141,7 @@ async function gespeichert(raum) {
 }
 /** Vergleichbar: Zeitpunkte maskiert (entstehen beim Schreiben), sonst tief gleich. */
 const vergleichbar = (b) => JSON.parse(JSON.stringify(b).replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "ZEIT")
-  .replace(/\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}(:\d{2})?/g, "ZEIT"));
+  .replace(/\d{1,2}\.\d{1,2}\.\d{4}, \d{1,2}:\d{2}(:\d{2})?/g, "ZEIT"));
 
 /** Unabhängig vom Server (Orakel): stabiles JSON und Version wie im Entwurf 2.2. */
 function stabil(x) {
@@ -663,6 +663,44 @@ describe("Epoche, Idempotenz, Schalter, Rollen, Form", { timeout: 300000 }, () =
     expect(nach.stand).toBe(vorher.stand);
     expect(vergleichbar(nach.bestand)).toEqual(vergleichbar(vorher.bestand));
   });
+
+  /* W148 (Mutant T4): Die Kalendertagsprüfung im Zellschlüssel ist für Beschäftigte die einzige Prüfung — ohne sie
+     nahm der Teilweg eine eigene Ist-Zeit am 30.02. oder im Monat 13 an (200, geschrieben). Für Leitung fängt eine
+     spätere Schicht dasselbe mit UNGUELTIGER_KALENDERTAG; hier gilt die frühe Formprüfung (TEILE_UNGUELTIG). */
+  it("W148: ungültiger Kalendertag im Zellschlüssel → 422 TEILE_UNGUELTIG, auch für die eigene Ist-Zeit Beschäftigter, nichts geschrieben", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["LT", "MA"] });
+    const vorher = await gespeichert(raum);
+    for (const [rolle, person] of [["MA", "m0"], ["LT", "a1"]]) {
+      const g = await anfrage("/api/bestand", { token: token[rolle] });
+      for (const tagK of ["2026-02-30", "2026-13-05", "2026-00-10", "2026-04-31"]) {
+        const t = await teile(token[rolle], { format: 1, epoche: g.teile.epoche,
+          zellen: [{ feld: "erfassung", k: `${person}|${tagK}`, alt: null, neu: { start: "06:00", ende: "14:00" } }] });
+        expect([t.status, t.code], `${rolle} ${tagK}: ${JSON.stringify(t).slice(0, 200)}`).toEqual([422, "TEILE_UNGUELTIG"]);
+      }
+    }
+    const nach = await gespeichert(raum);
+    expect(nach.stand).toBe(vorher.stand);
+    expect(vergleichbar(nach.bestand)).toEqual(vergleichbar(vorher.bestand));
+  });
+
+  /* W148 (Mutant T15): Über den Handler ist der Tiefendeckel in teileFormFehler deckungsgleich mit dem des Eingangs
+     (rumpftiefe.mjs, ebenfalls 64, 400 vor jeder Prüfung) — dort unbeobachtbar. Die exportierte Formprüfung verspricht
+     ihn aber selbst („vor jeder Rekursion“): direkt aufgerufen, Grenze genau wie am Eingang. */
+  it("W148: teileFormFehler begrenzt die Tiefe selbst — 64 Ebenen gehen, 65 nicht, wie der Eingang", async () => {
+    const TW = await import("../server/lib/teilweg.mjs");
+    const RT = await import("../server/lib/rumpftiefe.mjs");
+    const sitzung = { rolle: "leitung", person: "l1" };
+    /* Rumpf mit insgesamt n Ebenen: { zellen: [ { neu: [[…]] } ] } — Rumpf, Liste und Zelle sind drei. */
+    const rumpf = (n) => { let x = []; for (let i = 0; i < n - 4; i++) x = [x];
+      return { format: 1, epoche: "0123abcd", zellen: [{ feld: "abweichungen", k: "a1|2026-11-02", alt: null, neu: x }] }; };
+    const tief = (r) => (TW.teileFormFehler(r, sitzung) || {}).grund === "Die Änderung ist zu tief verschachtelt.";
+    expect(RT.zuTief(rumpf(64))).toBe(false);
+    expect(RT.zuTief(rumpf(65))).toBe(true);
+    expect(tief(rumpf(64))).toBe(false);
+    expect(TW.teileFormFehler(rumpf(65), sitzung)).toEqual({ status: 422, code: "TEILE_UNGUELTIG", grund: "Die Änderung ist zu tief verschachtelt." });
+    expect(() => TW.teileFormFehler(rumpf(200000), sitzung)).not.toThrow();      // kein Stapelüberlauf
+    expect(tief(rumpf(200000))).toBe(true);
+  });
 });
 
 describe("Befund §7: gespeicherte abgeleitete Personenfelder (Altinhalt)", { timeout: 300000 }, () => {
@@ -814,5 +852,90 @@ describe("A-4: Dienstart und mindest — Teilweg wie Vollweg", { timeout: 300000
       expect(v.status, `${k}/Voll ${JSON.stringify(v).slice(0, 200)}`).not.toBe(422);
       expect(await dienste(), `${k}/Voll`).toBe(vorher);
     }
+  });
+});
+
+describe("W28-01: idempotente Zellen ohne Klon/Schreibvorgang", { timeout: 30000 }, () => {
+  it("teileAnwenden: identische, wiederholte, bereits fehlende und schlüsselgleiche Zellen klonen und schreiben nicht", async () => {
+    const { teileAnwenden } = await import("../server/lib/teilweg.mjs");
+    const zaehler = { ownKeys: 0, set: 0, deleteProperty: 0 };
+    const ziel = {
+      "a1|2026-12-01": "F",
+      "a1|2026-12-02": { start: "06:00", ende: "14:00" },
+    };
+    const proxy = new Proxy(ziel, {
+      ownKeys(t) { zaehler.ownKeys += 1; return Reflect.ownKeys(t); },
+      set(t, k, v) { zaehler.set += 1; return Reflect.set(t, k, v); },
+      deleteProperty(t, k) { zaehler.deleteProperty += 1; return Reflect.deleteProperty(t, k); },
+    });
+    const sicht = { mandanten: [{ id: "m1", abweichungen: proxy }] };
+    const res = teileAnwenden(sicht, "m1", {
+      zellen: [
+        { feld: "abweichungen", k: "a1|2026-12-01", alt: "F", neu: "F" },
+        { feld: "abweichungen", k: "a1|2026-12-01", alt: "N", neu: "F" },
+        { feld: "abweichungen", k: "a1|2026-12-02", alt: { ende: "14:00", start: "06:00" }, neu: { ende: "14:00", start: "06:00" } },
+        { feld: "abweichungen", k: "a1|2026-12-03", alt: null, neu: null },
+        { feld: "abweichungen", k: "a1|2026-12-04", alt: "S", neu: null },
+      ],
+    });
+    expect(res.konflikt).toBeUndefined();
+    expect(res.virtuell.mandanten[0].abweichungen).toBe(proxy);
+    expect(res.beruehrt).toEqual({ kern: [], monate: [] });
+    expect(zaehler).toEqual({ ownKeys: 0, set: 0, deleteProperty: 0 });
+  });
+
+  it("teileAnwenden: fehlendes Zellfeld bleibt bei Löschung einer nicht vorhandenen Zelle unberührt", async () => {
+    const { teileAnwenden } = await import("../server/lib/teilweg.mjs");
+    const m = { id: "m1" };
+    const res = teileAnwenden({ mandanten: [m] }, "m1", {
+      zellen: [{ feld: "abweichungen", k: "a1|2026-12-05", alt: null, neu: null }],
+    });
+    expect(res.konflikt).toBeUndefined();
+    expect(Object.hasOwn(res.virtuell.mandanten[0], "abweichungen")).toBe(false);
+    expect(res.beruehrt).toEqual({ kern: [], monate: [] });
+  });
+
+  it("teileAnwenden: gemischtes Delta (idempotent + geändert) klont einmal und berührt nur den geänderten Monat", async () => {
+    const { teileAnwenden } = await import("../server/lib/teilweg.mjs");
+    const abw = { "a1|2026-11-10": "F", "a1|2026-12-10": "S" };
+    const res = teileAnwenden({ mandanten: [{ id: "m1", abweichungen: abw }] }, "m1", {
+      zellen: [
+        { feld: "abweichungen", k: "a1|2026-11-10", alt: "F", neu: "F" },
+        { feld: "abweichungen", k: "a1|2026-12-10", alt: "S", neu: "N" },
+      ],
+    });
+    expect(res.konflikt).toBeUndefined();
+    expect(res.virtuell.mandanten[0].abweichungen).not.toBe(abw);
+    expect(res.virtuell.mandanten[0].abweichungen).toEqual({ "a1|2026-11-10": "F", "a1|2026-12-10": "N" });
+    expect(abw["a1|2026-12-10"]).toBe("S");
+    expect(res.beruehrt).toEqual({ kern: [], monate: ["2026-12"] });
+  });
+
+  it("Handler: identische Zelle liefert 200 ohne berührtes Segment; kollidierende Zelle liefert 409 TEILE_KONFLIKT", async () => {
+    const { raum, token } = await neuerRaum({ rollen: ["PL"] });
+    const k = `a1|${tag(21)}`;
+    const g0 = await anfrage("/api/bestand", { token: token.PL });
+    expect((await teile(token.PL, deltaAus(g0, { zellen: [{ feld: "abweichungen", k, neu: "-" }] }))).status).toBe(200);
+    const gleichAntwort = await teile(token.PL, {
+      format: 1,
+      epoche: g0.teile.epoche,
+      zellen: [{ feld: "abweichungen", k, alt: "-", neu: "-" }],
+    });
+    expect(gleichAntwort.status).toBe(200);
+    expect(gleichAntwort.ok).toBe(true);
+    expect(gleichAntwort.versionen).toEqual({});
+    expect((await gespeichert(raum)).bestand.mandanten[0].abweichungen[k]).toBe("-");
+
+    const vorher = await gespeichert(raum);
+    const konfliktAntwort = await teile(token.PL, {
+      format: 1,
+      epoche: g0.teile.epoche,
+      zellen: [{ feld: "abweichungen", k, alt: "F", neu: "N" }],
+    });
+    expect(konfliktAntwort.status).toBe(409);
+    expect(konfliktAntwort.code).toBe("TEILE_KONFLIKT");
+    expect(konfliktAntwort.konflikt.zellen).toEqual([{ feld: "abweichungen", k, aktuell: "-" }]);
+    expect((await gespeichert(raum)).stand).toBe(vorher.stand);
+    expect((await gespeichert(raum)).bestand.mandanten[0].abweichungen[k]).toBe("-");
   });
 });

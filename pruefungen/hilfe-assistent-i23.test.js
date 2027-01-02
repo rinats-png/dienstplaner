@@ -107,13 +107,28 @@ beforeAll(async () => {
   /* Zugangscode „leitung“ für eine Person, die im Betrieb Mitarbeiter ist: wirksam gilt die Person. */
   T.falsch = await sitzung("HIL7-FFFF-0007", "leitung", "ma", "m-a");
   T.betr = await sitzung("HIL8-BTRB-0008", "betreiber", null, null);
+  /* Reines Kundenkonto (Altrolle ohne Personenzuordnung, BE-10A). */
+  T.ku = await sitzung("HILK-KUND-0011", "kunde", null, "m-a");
 }, 120000);
 afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { gw.gateway = null; delete process.env.CENTRIC_HILFE_ASSISTENT; });
 afterEach(() => { delete process.env.CENTRIC_HILFE_ASSISTENT; vi.restoreAllMocks(); });
 
-describe("S1 Schalter aus (Vorgabe)", () => {
-  it("/frage antwortet 404, /status meldet aus; kein Treffer, kein Gateway-Aufruf", async () => {
+describe("S1 Schalter-Vorgabe suche (§ 6.7) und explizites aus", () => {
+  it("Vorgabe (unbelegt): /status meldet suche ohne Modell, /frage liefert feste Hilfetexte ohne Gateway-Aufruf", async () => {
+    const g = gw.gateway = spion(FERTIG);
+    const s = await status(T.ma);
+    expect(s.status).toBe(200);
+    expect(s.modus).toBe("suche");
+    expect(s.modell).toBe(false);
+    const r = await frage(T.ma, "Wie stemple ich ein?");
+    expect(r.status).toBe(200);
+    expect(ids(r)).toContain("h-stempeln");
+    expect(r.modell).toEqual({ status: "aus" });
+    expect(g.aufrufe).toHaveLength(0);
+  });
+  it("explizites aus: /frage antwortet 404, /status meldet aus; kein Treffer, kein Gateway-Aufruf", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "aus";
     const g = gw.gateway = spion(FERTIG);
     const r = await frage(T.ma, "Wie stemple ich ein?");
     expect(r.status).toBe(404);
@@ -175,25 +190,49 @@ describe("S2 suche und an ohne Gateway", () => {
     expect(g.aufrufe).toHaveLength(0);
     expect(r.text).not.toMatch(/\bKI\b|künstlich|Sprachmodell/i);
   });
-  it("an ohne eingehängtes Gateway (so ist der Server heute): „nicht verfügbar“, die Hilfetexte bleiben", async () => {
+  it("an ohne eingehängtes Gateway (so ist der Server heute): „nicht verfügbar“ für Leitung/Planung, „aus“ für Beschäftigte/Kundenkonto (BE-10A); die Hilfetexte bleiben", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
-    const r = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+    const r = await frage(T.lt, "Wie kann ich ein- und ausstempeln?");
     expect(r.status).toBe(200);
     expect(r.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
     expect(ids(r)).toContain("h-stempeln");
     expect(r.text).not.toMatch(/\bKI\b|künstlich|Sprachmodell/i);
+    expect((await status(T.lt)).modell).toBe(false);
+    const rMa = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+    expect(rMa.status).toBe(200);
+    expect(rMa.modell).toEqual({ status: "aus" });
+    expect(ids(rMa)).toContain("h-stempeln");
     expect((await status(T.ma)).modell).toBe(false);
   });
-  it("an mit Gateway: gekennzeichnete Antwort neben den Hilfetexten", async () => {
+  it("an mit Gateway: gekennzeichnete Antwort neben den Hilfetexten für Leitung/Planung; mitarbeiter und kunde bleiben strikt ohne KI (BE-10A)", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
     const g = gw.gateway = spion(FERTIG);
-    const r = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
-    expect(r.modell.status).toBe("fertig");
-    expect(r.modell.text).toBe(FERTIG.ergebnis.text);
-    expect(r.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, geprueft: true });
-    expect(ids(r)).toContain("h-stempeln");
+    const rLt = await frage(T.lt, "Wie kann ich ein- und ausstempeln?");
+    expect(rLt.modell.status).toBe("fertig");
+    expect(rLt.modell.quelle).toBe("gemini");
+    expect(rLt.modell.text).toBe(FERTIG.ergebnis.text);
+    expect(rLt.modell.kennzeichnung).toEqual({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true });
+    expect(ids(rLt)).toContain("h-stempeln");
     expect(g.aufrufe).toHaveLength(1);
-    expect((await status(T.ma)).modell).toBe(true);
+    expect((await status(T.lt)).modell).toBe(true);
+    expect((await status(T.pl)).modell).toBe(true);
+
+    /* BE-10A: Beschäftigte und reine Kundenkonten erhalten deterministische Hilfe ohne KI-Aufruf. */
+    const rMa = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+    expect(rMa.status).toBe(200);
+    expect(ids(rMa)).toContain("h-stempeln");
+    expect(rMa.modell).toEqual({ status: "aus" });
+    expect((await status(T.ma)).modell).toBe(false);
+
+    const rKu = await frage(T.ku, "Wie lege ich Personal an?");
+    expect(rKu.status).toBe(200);
+    expect(rKu.passagen.length).toBeGreaterThan(0);
+    expect(rKu.modell).toEqual({ status: "aus" });
+    expect((await status(T.ku)).modell).toBe(false);
+    /* Korpus-Rollengrenze für kunde bleibt unverändert (kein plan.publish-Text). */
+    const rKuPub = await frage(T.ku, "Wie gebe ich den Monatsplan frei?");
+    expect(ids(rKuPub)).not.toContain("h-plan-freigeben");
+    expect(g.aufrufe).toHaveLength(1);
   });
   it("Gateway ohne Kennzeichnung, ohne Text, im Rückfall oder mit Ausnahme → „nicht verfügbar“, Text der Ausnahme verlässt den Server nicht", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
@@ -206,7 +245,7 @@ describe("S2 suche und an ohne Gateway", () => {
     ];
     for (const f of faelle) {
       gw.gateway = spion(f);
-      const r = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+      const r = await frage(T.lt, "Wie kann ich ein- und ausstempeln?");
       expect(r.status).toBe(200);
       expect(r.modell.status).toBe("nicht_verfuegbar");
       expect(ids(r)).toContain("h-stempeln");
@@ -256,14 +295,14 @@ describe("S3 Rollen: nur Texte, deren Recht die wirksame Rolle hat", () => {
     const l = await frage(T.lt, "Wie vergebe ich Zugangsarten und Rollen?");
     expect(ids(l)[0]).toBe("h-zugangsarten");
   });
-  it("Planung-Texte erreichen auch das Gateway einer Beschäftigten nie", async () => {
+  it("Planung-Texte erreichen auch das Gateway einer Beschäftigten nie (BE-10A: 0 Gateway-Aufrufe)", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
     const g = gw.gateway = spion(FERTIG);
-    await frage(T.ma, "Wie gebe ich den Monatsplan frei und wie stempele ich ein?");
-    expect(g.aufrufe).toHaveLength(1);
-    const blocks = JSON.stringify(g.aufrufe[0].anf.eingabe.fremdtext);
-    for (const t of korpus.HILFE_KORPUS.filter((x) => !korpus.korpusFuerRolle("mitarbeiter").some((y) => y.id === x.id)))
-      expect(blocks).not.toContain(t.id);
+    const r = await frage(T.ma, "Wie gebe ich den Monatsplan frei und wie stempele ich ein?");
+    expect(r.status).toBe(200);
+    expect(r.modell).toEqual({ status: "aus" });
+    expect(g.aufrufe).toHaveLength(0);
+    for (const id of ids(r)) expect(korpus.korpusFuerRolle("mitarbeiter").some((y) => y.id === id)).toBe(true);
   });
   it("die wirksame Rolle zählt: Code „leitung“ an einer Beschäftigten bekommt die Texte einer Beschäftigten", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "suche";
@@ -301,12 +340,12 @@ describe("S4 Gateway wird nie gerufen, wenn es nicht darf", () => {
     const g = gw.gateway = spion(FERTIG);
     const r = await frage(T.ma, "Wie melde ich mich krank?");
     expect(ids(r)).toContain("h-krankmeldung-eigene");
-    expect(r.modell.status).toBe("nicht_verfuegbar");
+    expect(r.modell).toEqual({ status: "aus" });
     const r2 = await frage(T.pl, "Wie erfasse ich eine Krankmeldung und suche Ersatz?");
     expect(r2.modell.status).toBe("nicht_verfuegbar");
     expect(g.aufrufe).toHaveLength(0);
   });
-  it("Rolle ohne F9 (Schichtverantwortung, Betriebsrat): Hilfetexte, nie ein Aufruf", async () => {
+  it("Rolle ohne F9 (Schichtverantwortung, Betriebsrat, Beschäftigte, Kundenkonto): Hilfetexte, nie ein Aufruf", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
     const g = gw.gateway = spion(FERTIG);
     const r = await frage(T.sv, "Wie entscheide ich Anträge?");
@@ -314,6 +353,11 @@ describe("S4 Gateway wird nie gerufen, wenn es nicht darf", () => {
     expect(r.modell.status).toBe("nicht_verfuegbar");
     const b = await frage(T.br, "Wo lese ich das Änderungsprotokoll?");
     expect(b.modell.status).toBe("nicht_verfuegbar");
+    const ma = await frage(T.ma, "Wie stemple ich ein?");
+    expect(ids(ma)).toContain("h-stempeln");
+    expect(ma.modell).toEqual({ status: "aus" });
+    const ku = await frage(T.ku, "Wie stemple ich ein?");
+    expect(ku.modell).toEqual({ status: "aus" });
     expect(g.aufrufe).toHaveLength(0);
   });
   it("Gesundheitswörter in der Frage selbst: Hilfetexte ja, Modell nie (auch ohne Treffer mit modell: false)", async () => {
@@ -321,14 +365,14 @@ describe("S4 Gateway wird nie gerufen, wenn es nicht darf", () => {
     const g = gw.gateway = spion(FERTIG);
     for (const f of ["Wie stemple ich ein? Ich habe Diabetes", "Stempeln nach dem Arztbesuch", "Wie stemple ich ein, ich nehme Medikamente",
       "Stempeln bei Schwangerschaft", "Attest und Stempeln", "Wie stemple ich ein trotz Krankheit"]) {
-      const r = await frage(T.ma, f);
+      const r = await frage(T.lt, f);
       expect(r.status, f).toBe(200);
       expect(ids(r), f).toContain("h-stempeln");
       expect(r.modell.status, f).toBe("nicht_verfuegbar");
     }
     expect(g.aufrufe).toHaveLength(0);
-    /* ohne Gesundheitswort geht es weiter */
-    await frage(T.ma, "Wie stemple ich ein?");
+    /* ohne Gesundheitswort geht es für berechtigte Rolle weiter */
+    await frage(T.lt, "Wie stemple ich ein?");
     expect(g.aufrufe).toHaveLength(1);
   });
   it("ungültige Frage (zu kurz, zu lang, kein Text): kein Aufruf", async () => {
@@ -383,7 +427,7 @@ describe("S6 zum Gateway nur Frage und Hilfetexte, Personenangaben vorher entfer
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
     const g = gw.gateway = spion(FERTIG);
     const mail = "zebra.finkx@example.org", tel = "+49 171 1234567", tel2 = "0171/9876543", iban = "DE89 3704 0044 0532 0130 00";
-    const r = await frage(T.ma, `Wie stemple ich ein? Meine Mail ${mail}, Tel ${tel} oder ${tel2}, Konto ${iban}`);
+    const r = await frage(T.pl, `Wie stemple ich ein? Meine Mail ${mail}, Tel ${tel} oder ${tel2}, Konto ${iban}`);
     expect(r.status).toBe(200);
     expect(g.aufrufe).toHaveLength(1);
     const { anf } = g.aufrufe[0];
@@ -394,11 +438,11 @@ describe("S6 zum Gateway nur Frage und Hilfetexte, Personenangaben vorher entfer
     for (const x of [mail, "example.org", "171 1234567", "9876543", "DE89", "0532 0130"]) expect(alles, x).not.toContain(x);
     expect(anf.eingabe.fremdtext[0]).toMatch(/^Frage: Wie stemple ich ein\?.*\[entfernt\]/);
     /* Block 0 ist die Frage, alle weiteren sind Hilfetexte dieser Rolle */
-    const erlaubt = korpus.korpusFuerRolle("mitarbeiter");
+    const erlaubt = korpus.korpusFuerRolle("planer");
     for (const b of anf.eingabe.fremdtext.slice(1)) expect(erlaubt.some((t) => b.startsWith(`Hilfetext ${t.id} – `)), b.slice(0, 40)).toBe(true);
     expect(anf.eingabe.fremdtext.length).toBeLessThanOrEqual(1 + suche.TREFFER_MAX);
     /* keine Person, kein Betrieb, kein Plan in der Anfrage */
-    expect(alles).not.toMatch(/"ma"|m-a|Vma|Nma/);
+    expect(alles).not.toMatch(/"pl"|m-a|Vpl|Npl/);
   });
   it("die Antwort des Servers wiederholt die entfernten Angaben ebenfalls nicht", async () => {
     process.env.CENTRIC_HILFE_ASSISTENT = "suche";
@@ -430,7 +474,7 @@ describe("S6 zum Gateway nur Frage und Hilfetexte, Personenangaben vorher entfer
     process.env.CENTRIC_HILFE_ASSISTENT = "an";
     const g = gw.gateway = spion(FERTIG);
     const voll = [0xff10, 0xff11, 0xff17, 0xff11, 0x20, 0xff12, 0xff13, 0xff14, 0xff15, 0xff16, 0xff17, 0xff18].map((c) => String.fromCharCode(c)).join("");
-    await frage(T.ma, "Wie stemple ich ein? max (at) beispiel (punkt) de oder " + voll);
+    await frage(T.lt, "Wie stemple ich heute im Dienst ein und aus? max (at) beispiel (punkt) de oder " + voll);
     expect(g.aufrufe).toHaveLength(1);
     const alles = JSON.stringify(g.aufrufe[0].anf);
     expect(alles).not.toMatch(/beispiel|2345678|\(at\)|punkt/);
@@ -546,5 +590,82 @@ describe("S8 die Suche ist deterministisch", () => {
       const k = korpus.korpusFuerRolle(rolle);
       for (const t of k) expect(suche.suchen(t.titel, k)[0].id, `${rolle}: ${t.titel}`).toBe(t.id);
     }
+  });
+});
+
+describe("S9 Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER (WP-I16): nur das Modell fällt weg, die Suche bleibt", () => {
+  afterEach(() => { delete process.env.CENTRIC_KI_NOTSCHALTER; });
+  it("alle oder dieser Betrieb: kein Gateway-Aufruf, Status ohne Modell, Hilfetexte unverändert; fremder Betrieb und false lassen das Modell", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    const g = gw.gateway = spion(FERTIG);
+    const ohne = await frage(T.lt, "Wie kann ich ein- und ausstempeln?");
+    expect(ohne.modell.status).toBe("fertig");
+    for (const wert of ["true", "hil/m-a", "Tippfehler"]) {
+      process.env.CENTRIC_KI_NOTSCHALTER = wert;
+      const r = await frage(T.lt, "Wie kann ich ein- und ausstempeln?");
+      expect(r.status, wert).toBe(200);
+      expect(r.modell, wert).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+      expect(r.passagen, wert).toEqual(ohne.passagen);
+      expect((await status(T.lt)).modell, wert).toBe(false);
+    }
+    expect(g.aufrufe).toHaveLength(1);
+    for (const wert of ["false", "hil/m-b", "anderer/m-a"]) {
+      process.env.CENTRIC_KI_NOTSCHALTER = wert;
+      expect((await frage(T.lt, "Wie kann ich ein- und ausstempeln?")).modell.status, wert).toBe("fertig");
+      expect((await status(T.lt)).modell, wert).toBe(true);
+    }
+  });
+  it("im Servergraph hängt nur hilfe.mjs ein Gateway ein, und nur hinter dem Notschalter", async () => {
+    const dir = new URL("../server/funktionen/", import.meta.url);
+    const mit = [];
+    for (const f of await readdir(dir)) {
+      const q = await readFile(new URL(f, dir), "utf8");
+      if (/hilfeGateway\(|erzeugeGateway|erzeugeBatchLauf|erzeugeKiPort|gateway:\s*(?!null)/.test(q)) mit.push(f);
+    }
+    expect(mit).toEqual(["hilfe.mjs"]);
+    const q = await readFile(new URL("hilfe.mjs", dir), "utf8");
+    expect(q).toContain("gateway: notschalter(bestand) ? null : hilfeGateway()");
+  });
+});
+
+/* F9-Rest: die ganze Kette Handler → Assistent → ECHTES Gateway (WP-I13) → Attrappe. Kein Anbieter, keine Übermittlung. */
+describe("S9 Kette mit echtem Gateway und Attrappe", () => {
+  let bauen;
+  beforeAll(async () => {
+    const { erzeugeGateway } = await import("../server/lib/intelligence/gateway/gateway.mjs");
+    const { erzeugeAttrappe } = await import("../server/lib/intelligence/gateway/attrappe.mjs");
+    const { erzeugeAudit } = await import("../server/lib/intelligence/gateway/audit.mjs");
+    const F = await import("./intelligence-gateway-fixture.mjs");
+    bauen = (o = {}) => {
+      const anbieter = erzeugeAttrappe();
+      const g = erzeugeGateway({ ...F.KOSTEN_TEST, anbieter, ladeBestand: async () => (await B.bestandLesen(laden(), "hil")).bestand,
+        schluesselbund: F.schluesselbundTest(), registry: F.registryTest(), versionen: F.VERSIONEN,
+        limits: F.testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }),
+        audit: erzeugeAudit({ senke: () => {} }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true,
+        funktionenFreigegeben: ["F9"], namenspolitik: F.NAMENSPOLITIK_TEST, zeiten: { stufeMs: 5000, deadlineMs: 20000 }, ...o });
+      return { g, anbieter };
+    };
+  });
+  it("Leitung und Planung: gekennzeichneter Entwurf; die Attrappe bekommt nur Frage und Hilfetexte", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    for (const rolle of ["lt", "pl"]) {
+      const t = bauen(); gw.gateway = t.g;
+      const r = await frage(T[rolle], "Wie stemple ich ein?");
+      expect(r.status, rolle).toBe(200);
+      expect(r.modell.status, rolle).toBe("fertig");
+      expect(r.modell.kennzeichnung).toMatchObject({ kiGestuetzt: true, entwurf: true });
+      expect(t.anbieter.aufrufe.length).toBe(1);
+      expect(JSON.stringify(t.anbieter.aufrufe[0])).not.toMatch(/Vlt|Nlt|Vpl|Npl/);
+    }
+  });
+  it("Beschäftigte und Kundenkonten: BE-10A — deterministische Hilfe mit modell aus, 0 Gateway-Aufrufe", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    const t = bauen(); gw.gateway = t.g;
+    for (const tk of [T.ma, T.ku]) {
+      const r = await frage(tk, "Wie stemple ich ein?");
+      expect(r.modell).toEqual({ status: "aus" });
+      expect(r.passagen.length).toBeGreaterThan(0);
+    }
+    expect(t.anbieter.aufrufe.length).toBe(0);
   });
 });

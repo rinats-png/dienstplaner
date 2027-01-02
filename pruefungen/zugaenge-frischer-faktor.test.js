@@ -256,6 +256,40 @@ describe("SI-P6 Review (Opus): Altschlüssel, Bremse, Reihenfolge, Raumanlage", 
     expect(mit.status).toBe(200);
   });
 
+  it("B2-Fail-Closed: unlesbarer Eintrag in der ersetztDurch-Kette liefert 503 statt stillen Durchlass", async () => {
+    const { betreiberFaktorFrisch } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const kaputtStore = {
+      get: async () => { throw Object.assign(new Error("EIO: konto unlesbar"), { code: "EIO" }); },
+    };
+    const r = await betreiberFaktorFrisch({
+      store: kaputtStore,
+      k: "a:pruefung-eio",
+      sitzung: { konto: "alter-schluessel-eio" },
+      code: "",
+    });
+    expect(r.antwort).toBeTruthy();
+    expect(r.antwort.status).toBe(503);
+  });
+
+  it("B3b: gebremste Herkunft (k) belastet den eigenen bf-Zähler nicht (Rollback)", async () => {
+    const { createHash } = await import("node:crypto");
+    const { betreiberFaktorFrisch } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const id16 = createHash("sha256").update(`betreiber-code:${ablageSchluesselFn(OP_MIT)}`).digest("hex").slice(0, 16);
+    const fremdK = "a:gesperrte-herkunft-rb";
+    for (let i = 0; i <= schutz.GRENZEN.zweifaktor.versuche; i++) await schutz.bremse("zweifaktor", fremdK);
+    const vorher = await schutz.bremseVorschau("zweifaktor", `bf:${id16}`);
+    const r = await betreiberFaktorFrisch({
+      store: laden(),
+      k: fremdK,
+      sitzung: { konto: ablageSchluesselFn(OP_MIT) },
+      code: "000000",
+    });
+    expect(r.antwort?.status).toBe(429);
+    const nachher = await schutz.bremseVorschau("zweifaktor", `bf:${id16}`);
+    expect(nachher.n).toBe(vorher.n);
+    await schutz.entlasten("zweifaktor", fremdK);
+  });
+
   it("B3: falsche Codes bei der Zugangsanlage verbrauchen NICHT das Budget der Anmeldung (eigener Zähler)", async () => {
     const { createHash } = await import("node:crypto");
     const id16 = createHash("sha256").update(`betreiber-code:${ablageSchluesselFn(OP_MIT)}`).digest("hex").slice(0, 16);

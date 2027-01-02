@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { C } from "../farben.js";
 import { useRef, useState, Fragment } from "react";
-import { NUM } from "./thema.js";
+import { NUM, lesbar } from "./thema.js";
 import { klickbar } from "./bausteine.jsx";
 import { n1 } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -100,7 +100,7 @@ export function BalkenDiagramm({ daten, hoehe = 150, wert = "y", label = "label"
             </div>);
         })}
       </div>
-      <div style={{ display: "flex", gap: 3, marginTop: 8 }}>
+      <div className="balken-achse" style={{ display: "flex", gap: 3, marginTop: 8 }}>
         {daten.map((d, i) => (
           <span key={i} style={{ flex: 1, fontSize: 10, color: aktiv === i ? C.text : C.dimmer,
             fontWeight: aktiv === i ? 700 : 500, textAlign: "center", overflow: "hidden",
@@ -202,7 +202,7 @@ export function ModellVorschau({ modell, tage = 28, gruppe = 0 }) {
           <div key={i} title={v ? v.name : "frei"}
             style={{ width: 17, height: 17, borderRadius: "var(--v4-r-klein)", fontSize: 8.5, fontWeight: 700, ...NUM,
               display: "flex", alignItems: "center", justifyContent: "center",
-              background: v ? `${v.farbe}22` : C.bg, color: v ? v.farbe : C.dimmer }}>
+              background: v ? `${v.farbe}22` : C.bg, color: v ? lesbar(v.farbe, 5.5) : C.dimmer }}>
             {v ? v.kurz : ""}</div>);
       })}
     </div>);

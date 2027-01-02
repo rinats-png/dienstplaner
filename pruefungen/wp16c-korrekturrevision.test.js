@@ -6,6 +6,7 @@
    zweite Person für die lohnrelevante Differenz; keine Frist; Migration alter Abschlüsse; Vertrags-/Tarifparameter;
    späte Offline-Stempel; parallele Änderungen.
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -303,12 +304,12 @@ describe("Regeln und Grenzen", () => {
     const zu2 = abschliessen(b, { monat: OKT }, WER_L1, new Date(JETZT), "ma-2", "2026-11-05").mandant;
     expect(JSON.stringify(abschlussStatus(zu2.monatsabschluss))).not.toMatch(/revision|korrektur|zeilen/);
   });
-  it("Aufbewahrung: abgelegte Lohnzeilen (Personalnummern) gehen mit dem Freeze nach der Plandatenfrist, Kennung/Prüfsumme/Berechtigte bleiben", () => {
+  it("Aufbewahrung: abgelegte Lohnzeilen (Personalnummern) gehen erst mit dem Stichtag der Lohnunterlagen (W9-Lohn 1), Kennung/Prüfsumme/Berechtigte bleiben", () => {
     const m = exportiert(zu(betrieb()));
     const b = beginnen(m).mandant;
-    const frisch = abschlussPersonenRaeumen(b.monatsabschluss, { planStichtag: "2026-01-01" });
+    const frisch = abschlussPersonenRaeumen(b.monatsabschluss, { lohnStichtag: "2026-01-01" });
     expect(frisch.entfernt).toBe(0);
-    const alt = abschlussPersonenRaeumen(b.monatsabschluss, { planStichtag: "2026-12-01" });
+    const alt = abschlussPersonenRaeumen(b.monatsabschluss, { lohnStichtag: "2026-12-01" });
     expect(alt.entfernt).toBe(1);
     const r = alt.wert[OKT].revisionen[0];
     expect(r.zeilen).toBeUndefined();
@@ -471,7 +472,9 @@ describe("Review-Befunde 1–3, 5, 6: Umgehung, Person, Autoren, Differenzzeilen
     await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [exportiert(zu(betrieb()))] }, { durch: "Pruefung" });
     const tOhne = (await sitzungAnlegen({ bestand: raum, name: "Code", rolle: "leitung", person: null, betrieb: 0, mandantId: "m1", einheit: null }, 3600000)).token;
     const r = await abschlussPost(tOhne, { aktion: "korrektur-beginnen", anlass: "fehler", grund: "Samstagsdienst war nicht geleistet" });
-    expect([r.status, r.code]).toEqual([403, "KORREKTUR_PERSON_NOETIG"]);
+    /* Nachtrag W79 F1 (Entscheidung 04.12.2026 15:00): Der Endpunkt weist eine Sitzung ohne Person schon vor der Rechnung ab
+       (ABSCHLUSS_PERSON_FEHLT, für alle Abschlussaktionen); die Prüfung der Bibliothek (KORREKTUR_PERSON_NOETIG) gilt unten weiter. */
+    expect([r.status, r.code]).toEqual([403, "ABSCHLUSS_PERSON_FEHLT"]);
     expect((await mandant(raum)).monatsabschluss[OKT].abgeschlossen).toBe(true);
     const m = exportiert(zu(betrieb()));
     expect(beginnen(m, {}, { personId: null, rolle: "leitung" }).code).toBe("KORREKTUR_PERSON_NOETIG");
@@ -583,7 +586,13 @@ describe("Re-Review: zentrale Mitwirkenden-Erfassung, offene Korrektur sperrt st
   it("Personalnummer: wessen Lohnzeilen sich ändern, der gibt nicht frei", async () => {
     const raum = "wp16c-rr4";
     const t = await aufbau(raum);
-    expect((await putAendern(raum, t.l1, (m) => { delete m.abweichungen["l3|2026-10-31"]; delete m.erfassung["l3|2026-10-31"]; })).status).toBe(200);
+    /* W204 (Weglassen ist Löschen): Die Ist-Zeit einer Leitung (l3) löscht über das Speichern nur, wer selbst lange genug
+       eingerichtet ist (W78 F4 Opus 1, 403 ENTSCHEIDENDE_NEU) — l1 ist es in diesem Aufbau nicht. Geprüft wird hier die
+       Freigabe, nicht der Speicherweg: die Änderung steht direkt im gespeicherten Stand (wie nach einem entschiedenen Antrag). */
+    const g = await B.bestandLesen(laden(), raum);
+    const b = structuredClone(g.bestand);
+    delete b.mandanten[0].abweichungen["l3|2026-10-31"]; delete b.mandanten[0].erfassung["l3|2026-10-31"];
+    expect((await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung (entschiedener Korrekturantrag)" })).ok).toBe(true);
     const eigene = await frei(t.l3);
     expect([eigene.status, eigene.code, /eigene Lohnzeilen/.test(eigene.roh)]).toEqual([403, "KORREKTUR_ZWEITE_PERSON", true]);
     const v = await frei(t.l2);

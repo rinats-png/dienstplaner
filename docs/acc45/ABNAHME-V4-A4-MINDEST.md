@@ -236,3 +236,8 @@ erscheint der Dienst gar nicht im Unterschreitungsnachweis.
 
 Abweichung vom Wortlaut der Regel vom 2026-11-13 („Zahlen als Zeichenfolge werden normalisiert"): gebaut ist neu
 oder geändert 422, gespeichert unverändert (§2.2). Als eigene Betreiberfrage **P2-18** eingetragen.
+
+Nachtrag 11.12.2026 (Uhrzeiten): `dienstartenFehler` prüft zusätzlich Beginn und Ende neuer oder geänderter Dienstarten
+auf die Form SS:MM (Ende auch 24:00; leer oder fehlend wie bisher erlaubt; gespeicherte Werte unverändert speicherbar).
+Das gilt auch für `bestand-anlegen` mit mitgebrachtem Inhalt (`dienstartenFehler(neuerBestand, null)`, alles gilt als neu):
+mitgebrachte Dienstarten brauchen dort Beginn und Ende als SS:MM, sonst 422.

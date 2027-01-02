@@ -7,6 +7,7 @@
    - fremdes Ziel, Zugangsdaten in der Adresse, falsche Argumente: Exit 2
    - ein Ziel ohne passende Antworten führt zu FAIL und Exit 1
    ========================================================================== */
+// zeit-ok: echte Testserver prüfen frische Sicherungs-Statuszeit für /gesund in NODE_ENV=production.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, copyFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -20,10 +21,10 @@ const ZIEL = `http://127.0.0.1:${PORT}`;
 const lauf = (...args) => spawnSync(process.execPath, ["werkzeug/staging-abnahme-3.mjs", ...args],
   { cwd: WURZEL, encoding: "utf8", timeout: 30000 });
 
-function starten(port, daten, statik) {
+function starten(port, daten, statik, sicherungStatus) {
   return spawn(process.execPath, ["server.mjs"], { cwd: WURZEL, stdio: "ignore",
-    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "abn3-geheim",
-      CENTRIC_STATIK: statik, CENTRIC_PFEFFER: "abn3-pfeffer", NODE_ENV: "production" } });
+    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "abn3-geheim",
+      CENTRIC_STATIK: statik, CENTRIC_PFEFFER: "abn3-pfeffer", CENTRIC_SICHERUNG_STATUS: sicherungStatus, NODE_ENV: "production" } });
 }
 async function bereit(port) {
   for (let i = 0; i < 80; i++) {
@@ -37,9 +38,11 @@ let daten, statik, server;
 beforeAll(async () => {
   daten = await mkdtemp(path.join(tmpdir(), "centric-abn3-daten-"));
   statik = await mkdtemp(path.join(tmpdir(), "centric-abn3-statik-"));
+  const sicherungStatus = path.join(statik, "sicherung-status.json");
+  await writeFile(sicherungStatus, JSON.stringify({ zeit: new Date().toISOString() }));
   await copyFile(path.join(WURZEL, "index.html"), path.join(statik, "index.html"));
   for (const f of ["manifest.webmanifest", "sw.js"]) await copyFile(path.join(WURZEL, "public", f), path.join(statik, f));
-  server = starten(PORT, daten, statik);
+  server = starten(PORT, daten, statik, sicherungStatus);
   await bereit(PORT);
 }, 30000);
 afterAll(async () => {
@@ -69,8 +72,10 @@ describe("staging-abnahme-3", () => {
   });
   it("Ziel ohne passende Antworten: FAIL und Exit 1", async () => {
     const leer = await mkdtemp(path.join(tmpdir(), "centric-abn3-leer-"));
+    const leerStatus = path.join(leer, "sicherung-status.json");
+    await writeFile(leerStatus, JSON.stringify({ zeit: new Date().toISOString() }));
     await writeFile(path.join(leer, "index.html"), "<!doctype html><title>x</title>");
-    const s = starten(3918, leer, leer);
+    const s = starten(3918, leer, leer, leerStatus);
     try {
       await bereit(3918);
       const r = lauf("--ziel", "http://127.0.0.1:3918");

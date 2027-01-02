@@ -36,6 +36,7 @@ export const zuTiefRumpf = () => ({ fehler: "Der Rumpf ist zu tief verschachtelt
 /**
  * Ist `wert` tiefer verschachtelt als `grenze`? Iterativ, ohne Rekursion; bricht beim ersten Treffer ab.
  * Tiefe: ein Wert ohne Objekt/Liste hat 0, `{}` und `[]` haben 1, jede weitere Schachtel zählt eins dazu.
+ * Auch wahr, wenn irgendwo ein Feld „toString“ steht (kein gültiger Rumpf, gleiche Absage).
  * @param {unknown} wert @param {number} [grenze]
  * @returns {boolean}
  */
@@ -57,7 +58,12 @@ export function zuTief(wert, grenze = RUMPF_TIEFE_MAX) {
     if (Array.isArray(x)) {
       for (let i = 0; i < x.length; i++) { const k = x[i]; if (k && typeof k === "object") { werte.push(k); tiefen.push(t + 1); } }
     } else {
-      for (const s in x) { const k = x[s]; if (k && typeof k === "object") { werte.push(k); tiefen.push(t + 1); } }
+      for (const s in x) {
+        /* Ein eigenes Feld „toString“ (aus JSON nie eine Funktion) lässt jedes spätere String(x) werfen: wie zu tief
+           abweisen (400), bevor ein Handler den Rumpf benutzt oder speichert. */
+        if (s === "toString") return true;
+        const k = x[s]; if (k && typeof k === "object") { werte.push(k); tiefen.push(t + 1); }
+      }
     }
   }
   return false;

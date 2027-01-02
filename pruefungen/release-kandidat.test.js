@@ -97,6 +97,13 @@ describe("Trockenlauf (Standard)", () => {
     expect(e.freigabeVorlage.rueckweg.strategie).toBeNull();
     expect(Object.keys(e.freigabeVorlage.vorlagenHashes)).toEqual(["Dockerfile"]);
     expect(e.uebergabe).toContain("kein Freigabeurteil");
+    expect(e.uebergabe).toContain("Diese Vorlage erteilt keine Ausführungsfreigabe.");
+    expect(e.uebergabe).toContain("Entwicklung: Vorprüfung aus dem Kandidaten-Worktree");
+    expect(e.uebergabe).toContain("Betreiber: Release-PR nach main mergen");
+    expect(e.uebergabe).toContain("Entwicklung: Endprüfung auf main-HEAD");
+    expect(e.uebergabe).toContain("nur Exit 0 zählt");
+    expect(e.uebergabe).toContain("Auslieferung erst nach erfolgreicher Endprüfung und erteilter Freigabe");
+    expect(e.uebergabe.indexOf("Auslieferung")).toBeGreaterThan(e.uebergabe.indexOf("nur Exit 0 zählt"));
   });
 
   it("ändert nichts: keine Zweige, keine Dateien, kein neuer Commit", () => {
@@ -606,8 +613,12 @@ describe("Aussagen zu CI-Auslösern (an Texte und Workflows gebunden)", () => {
       if (f !== "deploy.yml") expect(text, f).not.toMatch(/push:\s*true|packages:\s*write/);
     }
     // reguläre Trigger, die ein Push auf release/rc-* trifft
+    // N-13 (06.12.2026): pruefung, sicherheit, lieferkette und betrieb-deploy laufen per push nur auf langlebigen Zweigen; ein release/rc-* bekommt seine Prüfung über den
+    // Entwurfs-PR nach main (pull_request), nicht über push.
     for (const f of ["pruefung.yml", "sicherheit.yml", "lieferkette.yml", "betrieb-deploy.yml"]) {
-      expect(triggerblock(lies(".github/workflows/" + f)), f).toMatch(/push:\s*\n\s*branches:\s*\["\*\*"\]/);
+      const t = triggerblock(lies(".github/workflows/" + f));
+      expect(t, f).toMatch(/push:\s*\n\s*branches:\s*\["main", "integration\/\*\*", "acc45\/\*\*"\]/);
+      expect(t, f + " braucht pull_request für den Entwurfs-PR").toMatch(/^  pull_request:/m);
     }
   });
 });

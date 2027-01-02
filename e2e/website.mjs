@@ -2,7 +2,7 @@
    Reine Hilfen ohne Playwright, damit pruefungen/website-pruefsatz.test.js sie ohne Browser prüft.
    Gebaut wird nur in einen Temp-Ordner (CENTRIC_OUT), nie in den Repo-Baum; der Server hört nur auf 127.0.0.1. */
 import { spawnSync } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -49,23 +49,38 @@ export const PYTHON_FEHLT_TEXT = "Python 3 nicht gefunden: Der Bau der Website k
   + "(kein stilles Überspringen). Lokal die Umgebungsvariable WEBSITE_PYTHON auf den Interpreter setzen.";
 
 /** Baut website/ in einen frischen Temp-Ordner und gibt ihn zurück. Wirft mit der Ausgabe, wenn der Bau scheitert. */
-export function websiteBauen(python, quelle = WEBSITE_QUELLE) {
+export function websiteBauen(python, quelle = WEBSITE_QUELLE, zusatz = {}) {
   const ziel = mkdtempSync(path.join(tmpdir(), "centric-web-pruefsatz-"));
   const env = { ...process.env, CENTRIC_OUT: ziel, PYTHONDONTWRITEBYTECODE: "1" };
   delete env.CENTRIC_APP;
   delete env.CENTRIC_WEBSITE;
+  /* E-10: Der Prüfsatz baut die Vorgabe (mailto); den Serverweg nur, wenn `zusatz` ihn ausdrücklich setzt. */
+  delete env.CENTRIC_WEBSITE_KONTAKT;
+  delete env.CENTRIC_WEBSITE_KONTAKT_ZIEL;
+  Object.assign(env, zusatz);
   const r = spawnSync(python, ["-B", "-I", path.join(quelle, "build.py")], { env, cwd: tmpdir(), encoding: "utf8" });
   if (r.status !== 0) throw new Error(`Bau der Website schlug fehl:\n${r.stdout}\n${r.stderr}`);
   return ziel;
 }
 
 const TYPEN = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-  ".svg": "image/svg+xml", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
+  ".svg": "image/svg+xml", ".ttf": "font/ttf", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8" };
 
 /** Einfacher statischer Server auf 127.0.0.1 (freier Port). Unbekannte Pfade: 404 mit der Seite 404.html. Keine
  *  Caddy-Kopfzeilen (die Site-Datei liegt nicht in diesem Zweig); Prüfsatz und Kopfzeilen sind getrennte Fragen. */
-export function websiteServer(wurzel) {
+export function websiteServer(wurzel, { port = 0, proxyZiel = null } = {}) {
   const server = createServer((req, res) => {
+    /* Nur für die Kontakt-Browserprobe (e2e/website-kontakt-fachablauf.spec.mjs): /api/ wie Caddy an die lokale App reichen. */
+    if (proxyZiel && req.url.startsWith("/api/")) {
+      /* Kopfzeilen unverändert (auch Host und Origin: der Server prüft die Herkunft), nur die Verbindung wird neu aufgebaut. */
+      const ziel = new URL(proxyZiel);
+      const k = httpRequest({ host: ziel.hostname, port: ziel.port, method: req.method, path: req.url, headers: { ...req.headers, connection: "close" } }, (a) => {
+        res.writeHead(a.statusCode, a.headers); a.pipe(res);
+      });
+      k.on("error", () => { res.writeHead(502, { "content-type": "text/html" }); res.end("<!doctype html><title>Fehler</title>"); });
+      req.pipe(k);
+      return;
+    }
     let rel;
     try { rel = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch { rel = "/"; }
     if (rel.endsWith("/")) rel += "index.html";
@@ -76,7 +91,7 @@ export function websiteServer(wurzel) {
     res.end(readFileSync(wahl));
   });
   return new Promise((ok) => {
-    server.listen(0, "127.0.0.1", () => ok({
+    server.listen(port, "127.0.0.1", () => ok({
       url: `http://127.0.0.1:${server.address().port}`,
       schliessen: () => new Promise((fertig) => server.close(() => fertig())),
     }));
@@ -90,7 +105,7 @@ export function seitenDateien(wurzel) {
 /** Die Seiten aus sitemap.xml (Dateinamen). */
 export function sitemapSeiten(wurzel) {
   const xml = readFileSync(path.join(wurzel, "sitemap.xml"), "utf8");
-  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname.replace(/^\//, "")).sort();
+  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname.replace(/^\//, "") || "index.html").sort();
 }
 
 /** Sichtbarer Text einer HTML-Datei, grob: ohne Skripte, Stile und Tags, Leerraum gefaltet. */
@@ -101,35 +116,56 @@ export function klartext(html) {
 
 /** Alle Preise, die die Website nennt, aus preise.html und assets/site.js (Rechner). Reiner Textabgleich, keine Rechnung. */
 export function websitePreise(wurzel) {
+  /* Seit der Preisquelle (W4/W12, 03.12.2026) kommen alle Beträge aus website/preise.json. Fehlt einer (oder der Rechner),
+     steht hier null bzw. ein leeres Objekt; die Prüfung entscheidet, ob das erlaubt ist. */
   const html = readFileSync(path.join(wurzel, "preise.html"), "utf8");
   const text = klartext(html);
   const js = readFileSync(path.join(wurzel, "assets", "site.js"), "utf8");
-  const zahl = (re, was) => {
+  const zahl = (re) => {
     const m = re.exec(text);
-    if (!m) throw new Error(`Preis nicht gefunden: ${was}`);
-    return Number(m[1]);
+    return m ? Number(m[1]) : null;
   };
-  const stufen = Object.fromEntries([["Basis", "basis"], ["Business", "pro"], ["Enterprise", "enterprise"]]
-    .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+) € je Monat`), `Stufe ${name}`)]));
-  const baender = [...text.matchAll(/(bis 14 Personen kostenlos|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
+  const stufen = Object.fromEntries([
+    ...[["Basis", "basis"], ["Business", "pro"], ["Enterprise", "enterprise"], ["Corporate", "corporate"]]
+      .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+(?:\\.\\d+)?) € je Monat`))]),
+    ["individual", (() => {
+      const m = /Individual ab ([\d.]+) €/.exec(text);
+      return m ? Number(m[1].replace(/\./g, "")) : null;
+    })()],
+  ].filter(([, v]) => v !== null));
+  const baender = [...text.matchAll(/(bis 14 Personen (?:kostenlos|0 €)|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
     .map((m) => (m[2] ? { bis: Number(m[3]), zuschlag: Number(m[4]) } : m[5] ? { bis: null, zuschlag: Number(m[5]) } : { bis: 14, zuschlag: 0 }));
-  /* Nur Pakete, bei denen die Website einen Preis nennt (WEBSITE-W4: Pakete unter Zustand 5 haben keinen Preis, also keinen Eintrag). */
-  const pakete = Object.fromEntries([["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"]]
+  /* Nur Pakete, bei denen die Website einen Preis nennt (alle 8 aktiven Z5-Pakete). */
+  const pakete = Object.fromEntries([
+    ["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"],
+    ["ambulante_pflege", "Ambulante Pflege"], ["logistik", "Logistik"],
+    ["werk_objektschutz", "Werk- und Objektschutz"], ["komplexe_wechselschicht", "Komplexe Wechselschicht"],
+  ]
     .map(([id, name]) => [id, new RegExp(`${name} \\+ ?(\\d+) €`).exec(text)])
     .filter(([, m]) => m).map(([id, m]) => [id, Number(m[1])]));
-  const zusatzPlaner = zahl(/Planer-Zugang kostet (\d+) € im Monat/, "Zusatz-Planer");
+  const zusatzPlaner = zahl(/Zusätzlicher Planer-Zugang (\d+) € netto\/Monat/)
+    ?? zahl(/Planer-Zugang kostet (\d+) €(?: netto)? im Monat/);
+  const zusatzStandort = zahl(/Zusätzlicher Standort (\d+) € netto\/Monat/);
   const rechnerStufen = /var STUFEN = (\[[^\n]*\]);/.exec(js);
   const rechnerBaender = /var BAENDER = (\[[^\n]*\]);/.exec(js);
   const rechnerZusatz = /var ZUSATZ_PLANER = (\d+);/.exec(js);
-  if (!rechnerStufen || !rechnerBaender || !rechnerZusatz) throw new Error("Rechner-Konstanten in assets/site.js nicht gefunden");
+  const rechnerZusatzSt = /var ZUSATZ_STANDORT = (\d+|null);/.exec(js);
   /* Die Rechner-Konstanten sind ein JS-Literal mit unquotierten Schlüsseln (kein Ausdruck, keine Funktionen). */
   const lit = (s) => JSON.parse(s.replace(/([{,])([A-Za-z]+):/g, '$1"$2":'));
+  const rechner = rechnerStufen && rechnerBaender && rechnerZusatz
+    ? {
+      stufen: lit(rechnerStufen[1]),
+      baender: lit(rechnerBaender[1]),
+      zusatzPlaner: Number(rechnerZusatz[1]),
+      zusatzStandort: rechnerZusatzSt && rechnerZusatzSt[1] !== "null" ? Number(rechnerZusatzSt[1]) : null,
+    }
+    : null;
   return {
-    stufen, baender, pakete, zusatzPlaner,
+    stufen, baender, pakete, zusatzPlaner, zusatzStandort, rechner,
+    rechnerFormular: html.includes('id="preisrechner"'),
+    paketSchalter: Object.fromEntries([...html.matchAll(/<input\b[^>]*\bname="paket"[^>]*\bvalue="(\w+)"[^>]*\bdata-preis="(\d+)"/g)].map((m) => [m[1], Number(m[2])])),
     paketeInVorbereitung: /in Vorbereitung/i.test(text),
     testTage: [...text.matchAll(/(\d+) Tage testen/g)].map((m) => Number(m[1])),
-    rechner: { stufen: lit(rechnerStufen[1]), baender: lit(rechnerBaender[1]), zusatzPlaner: Number(rechnerZusatz[1]),
-      paketPreise: Object.fromEntries([...html.matchAll(/value="(\w+)" data-preis="(\d+)"/g)].map((m) => [m[1], Number(m[2])])) },
   };
 }
 

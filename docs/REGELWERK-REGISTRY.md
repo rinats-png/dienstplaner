@@ -1,6 +1,6 @@
 # Regelwerk-Registry und Regelbaukasten
 
-Stand: Oktober 2026, ergänzt 2. November 2026 (Anhang H) · Regelstand der Anwendung: `REGELSTAND.version` in `src/regelwerk.js`
+Stand: Oktober 2026, ergänzt 2. November 2026 (Anhang H) und 1. Januar 2027 (Anhang I) · Regelstand der Anwendung: `REGELSTAND.version` in `src/regelwerk.js`
 
 Dieses Dokument beschreibt, wie CENTRIC Regeln mit Herkunft, Prüfstatus und Gültigkeit führt und wie neue Regeln gerechnet werden. Es ist die Fortsetzung von `docs/intelligence/PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md` (Abschnitt 5.2, Regelbaukasten) und ändert keine Entscheidung daraus — insbesondere nicht E-19 bis E-21 in `docs/intelligence/CENTRIC-INTELLIGENCE.md`.
 
@@ -10,6 +10,7 @@ Code:
 |---|---|
 | `src/regelregister.js` | Metadaten aller Regeln (Registry Light), Prüfstatus, Gültigkeit, Stufenbegrenzung |
 | `server/lib/regelbaukasten.mjs` | Rechnet neue Regeln: Zählregel, Grenzregel, Besetzungsregel, Paarregel — für Oberfläche und Server (seit WP-19; `src/regelbaukasten.js` reicht weiter und löst Kennungen über das ganze Register auf) |
+| `server/lib/regel-satz.mjs` | Übersetzt einen Satz mit festen Mustern in den Entwurf einer internen Vorgabe (F16). Rechnet und prüft selbst nicht: Prüfung und Testlauf kommen aus `server/lib/vorgaben.mjs` |
 | `server/lib/regelbaukasten-erweitert.mjs` | Rechnet Muster-, Block-, Verteilungs- und Wunschregel mit denselben Bausteinen (WP-I3); `pruefeRegel` wertet alle acht Regelarten aus, `testlauf` fährt Fälle gegen eine Regel; `src/regelbaukasten.js` reicht die Funktionen weiter |
 | `server/lib/regelgeltung.mjs` | Prüfstatus, Folgen, Geltung, Wirkung, Stufendeckel — eine Fassung, das Register reicht sie weiter (WP-19) |
 | `server/lib/regelstatus.mjs` | Eine kanonische Darstellung des Prüfstatus (`geprueft`, `vorlaeufig`, `abgelaufen`, `zurueckgezogen`) und die Abbildung der Status je Herkunft (WP-19.0) |
@@ -20,6 +21,7 @@ Code:
 | `server/lib/schutzdurchsetzung.mjs` | Server weist sperrende Einteilungen in `abweichungen` ab (WP-11) |
 | `server/lib/bestaetigungen.mjs` | Befundkatalog (Kennung, Stufe, sperrt) und Mitteilung an die Leitung |
 | `src/warnstufen.js` | Hinweis / Achtung / Rechtsverstoß, Bestätigungsprotokoll (E-19), trägt jetzt die Regelkennungen |
+| `server/lib/regelregister.mjs`, `server/lib/regelregister-ablage.mjs` | Laufzeitregister der **Aufbewahrungsregeln** (N-07, nicht der Planungsregeln): Betreiber-Schreibweg hinter `CENTRIC_REGELREGISTER_SCHREIBEN`, Versionen, Hashkette, Vorschau; wirkt nicht auf Löschläufe (`LOESCHWIRKUNG_FREIGEGEBEN` = aus). Keine zweite Regelmaschine für Planung und Arbeitszeit |
 
 Prüfungen: `npm run pruefung:register`, `pruefung:baukasten`, `pruefung:beschaeftigung` (Teil von `npm run pruefung`).
 
@@ -77,7 +79,7 @@ Jeder Eintrag in `REGELN`:
 | `parameter` | die Zahlen und Zeiträume der Regel |
 | `anzeige` | nur Bestand: der bisherige Wortlaut der Rechtsquellen-Tabelle (`RECHTSQUELLE`) — wird aus dem Register erzeugt, ein Test beweist, dass er unverändert ist |
 
-**Fundstellenpflicht (T-13).** Eine Regel der Ebene `bund`, `land` oder `tarif` mit Status `verified` oder `legacy_verified` muss eine `fundstelle` nennen; `pruefeRegister` meldet sonst „geprüft ohne Fundstelle“. Stand 2026-11-07 tragen 23 Regeln keine Fundstelle (`regelregister.test.js`, Ausnahmeliste mit Begründung): sechs betriebliche Bestandsregeln, zehn vorläufige betriebliche/Branchenregeln, sechs vorläufige Regeln mit genannter Quelle ohne Stelle (PPP-RL, DGUV V3, vier Tarifvorlagen) und `BES-FACHKRAFT-01`. Letztere wurde von `legacy_verified` auf `provisional` herabgestuft (Landesnorm je Bundesland nicht benannt); sie fällt damit aus dem Regelstand 2026.09, die Planprüfung selbst ist unverändert. Fundstellen werden nicht aus Vermutung ergänzt.
+**Fundstellenpflicht (T-13).** Eine Regel der Ebene `bund`, `land` oder `tarif` mit Status `verified` oder `legacy_verified` muss eine `fundstelle` nennen; `pruefeRegister` meldet sonst „geprüft ohne Fundstelle“. Stand 2026-12-24 tragen 37 Regeln keine Fundstelle (`regelregister.test.js`, Ausnahmeliste mit Begründung): sechs betriebliche Bestandsregeln, 24 vorläufige betriebliche/Branchenregeln (inkl. `BEREITSCHAFT-RUHE-01` sowie der zwölf vorläufigen BE-12-Branchenregeln `TOUREN-*`, `LAGER-*`, `REVIER-*`, `WECHSEL-*`), sechs vorläufige Regeln mit genannter Quelle ohne Stelle (PPP-RL, DGUV V3, vier Tarifvorlagen) und `BES-FACHKRAFT-01`. Letztere wurde von `legacy_verified` auf `provisional` herabgestuft (Landesnorm je Bundesland nicht benannt); sie fällt damit aus dem Regelstand 2026.09, die Planprüfung selbst ist unverändert. Fundstellen werden nicht aus Vermutung ergänzt.
 
 Die Bestandseinträge tragen als Parameter die **vorhandenen Konstanten** (`RUHEZEIT_GESETZ`, `HOECHST_TAG`, `FREIE_SONNTAGE_MIN` …), nicht neue Zahlen daneben.
 
@@ -290,7 +292,7 @@ Abs. 2 Nr. 2 JArbSchG Jugendlichen über 16 Jahren im mehrschichtigen Betrieb Ar
 Auszubildende). Jetzt (`jugendNachtBewertung`, `server/lib/schutzpruefung.mjs`): unter 16 Jahren sperrt jede
 Überschneidung mit 20–6 Uhr (`JARBSCHG-14`); ab 16 Jahren sperrt 23–6 Uhr einschließlich eines Beginns vor 6 Uhr
 (`JARBSCHG-14`), 20–23 Uhr meldet `JARBSCHG-14-02` — ohne Einstellung „Achtung" mit Bestätigungspflicht, mit der
-Betriebseinstellung `jugendschutz.mehrschichtig` (`org.edit` oder `pattern.edit`) einen Hinweis. Ob der Betrieb tatsächlich
+Betriebseinstellung `jugendschutz.mehrschichtig` (seit 06.12.2026, N-08 b, nur `org.edit`: Leitung; die Planung sieht und berücksichtigt sie) einen Hinweis. Ob der Betrieb tatsächlich
 mehrschichtig arbeitet, prüft CENTRIC nicht. **Bekannte Grenze:** Die Branchenfenster des § 14 Abs. 2 bis 7
 (Gaststätten und Schaustellergewerbe bis 22 Uhr, Bäckereien und Konditoreien ab 5 Uhr bzw. über 17 Jahren ab 4 Uhr,
 Landwirtschaft ab 5 oder bis 21 Uhr, Bewilligungen nach Abs. 6 und 7) sind nicht modelliert; ein Bäckereibeginn um
@@ -315,3 +317,45 @@ Positivkataloge in `server/lib/sicht.mjs` entscheiden.
 `EIGENE_PERSON` (`server/lib/sicht.mjs`, damit in `PERSONENFELDER`/`VOLL_PERSON`); die eigene Person sieht sie,
 Planung und Leitung lesen und schreiben sie, sonst niemand (RECHTEMATRIX ²³). Die Oberfläche bietet die Felder nur mit
 `staff.edit` an.
+
+---
+
+## Anhang I — Statusvermerk 01.01.2027 (Branchenpakete, 6-Zustands-Modell, Regelregister)
+
+Dieser Anhang dokumentiert die Betreiberentscheidung vom `01.01.2027` ergänzend zu Anhang H, ohne den bestehenden
+Prüfstatus einzelner Registereinträge (`verified`, `legacy_verified`, `provisional`) pauschal auf `geprueft` hochzustufen.
+Die eine Regelmaschine (`src/regelregister.js`, `server/lib/branchenkatalog.mjs`, `server/lib/regelbaukasten*.mjs`) bleibt
+unverändert die einzige Bewertungslogik.
+
+- **Zentrale Grundstruktur vs. kundenseitige Selbstverwaltung:** Verifizierte öffentliche Vorlagen und die Grundstruktur
+  werden zentral gepflegt; betriebliche, tarifliche und landesrechtliche Einzelwerte verwaltet der Kunde selbst (**keine
+  persönliche Betreiberfreigabe je Kunde**; Teilfreigaben je Regelgruppe; dauerhaftes Externbudget `0,00 €`).
+- **6-Zustands-Parameter-Modell:** Fach-/Regelparameter werden künftig einheitlich in sechs Zustände eingeordnet:
+  `zentral_geprueft`, `betrieblich_bestaetigt`, `nicht_anwendbar`, `noch_ungeklaert`, `abgelaufen`,
+  `bewusst_nicht_vereinbart`. Offene oder nicht öffentliche Werte erzwingen keine globale Aktivierungssperre und bleiben
+  bis zur Klärung im Hinweisbetrieb (`provisional`, `sperrt: false`).
+- **`T1–T10`-Klassifikation (Tarifquellen-Klassifikationscodes, keine Tarifsätze):** Im Quelltext definiert in
+  `server/lib/tarifdaten/quellen-klassifikation-2027.mjs` (`QUELLEN_KLASSIFIKATION_CODES`, Stand `2027-01-01`).
+  `T1`–`T10` klassifizieren **Tarifquellen und offene Registerpunkte** (z. B. primärquellenverifiziert, öffentlich
+  beschaffbar, kundenseitig zu bestätigen, nicht öffentlich, nicht einschlägig, Wiedervorlage, Drift, technische Lücke
+  `T9 = 0`, Fachfreigabe `T10`) — es handelt sich ausdrücklich **nicht** um zehn konkrete Tarif- oder Lohnsätze.
+  *(Historischer Stand `1cfbd06e4` führte die Einzeldefinitionen noch nicht separat im Repo.)*
+- **Aufbewahrungs-Regelregister (`server/lib/regelregister.mjs`, nicht Planungsregeln):** Laut Betriebs-/Releasestand
+  `01.01.2027` ist `CENTRIC_REGELREGISTER_WIRKSAM=true` seit **App `#220`** mit externem Hash-Anker
+  (`REGISTER_ANKER_DATEI = "regelregister-anker.json"`, HMAC-Siegel) und Not-Aus (`CENTRIC_BETREIBER_FREIGABEN_NOTAUS`)
+  aktiv. Im Repository-Quelltext (`server/lib/regelregister.mjs`, `server/lib/betreiber-freigaben-leser.mjs`,
+  `docs/acc45/RELEASE-SCHALTER.json`) bleibt der Fail-Closed-Default **`false`**. **`CENTRIC_LOESCHWIRKUNG_FREIGABE` /
+  `LOESCHWIRKUNG_FREIGEGEBEN` bleibt unverändert `false`** (keine produktive Löschwirkung für vorläufige Fristen, insb.
+  `FN-01`, `FN-02`, `FN-32`).
+- **Z5-Paketstatus `8/8` & Branchenregeln:** Alle 8 aktiven Branchenpakete (`industrie`, `pflege`, `sicherheit`, `klinik`,
+  `ambulante_pflege`, `logistik`, `werk_objektschutz`, `komplexe_wechselschicht`) stehen in `server/lib/paketstand.mjs` /
+  `server/lib/paketstand-basis.mjs` (`PAKET_FREIGABEN`) auf **Zustand 5**; 13 Pakete sind zurückgestellt, Freizeit/Sport
+  liegt außerhalb des Umfangs. Alle 25 Einträge in `REGELN_BRANCHEN` (`server/lib/branchenkatalog.mjs`) bleiben bis zur
+  persönlichen Verabschiedung von `G4/FN-34` auf `pruefstatus: "provisional"` / `hoechsteStufe: "hinweis"`.
+- **Fachnachweise & Restpakete:** Vollständiger Einzelabgleich der 14 ausdrücklich genannten Fachnachweise (`1/14`
+  abgeschlossen/entschieden [`FN-12`, 16 LRV weiter `wert: null`], `8/14` Hinweisbetrieb, `5/14` offen [`FN-01`, `FN-02`,
+  `FN-16`, `FN-29`, `FN-32`]), `G4/FN-34` (offen) sowie `BP-PB35-REST-01..05` (inkl. `E7.2` JArbSchG § 13 hart seit
+  `2026-12-31`) in [`docs/acc45/FACHNACHWEISE-ABGLEICH-2027-01-01.md`](acc45/FACHNACHWEISE-ABGLEICH-2027-01-01.md).
+- **Wichtige Korrekturhinweise:** Bestehende Aussagen in Anhang H zu `CENTRIC_REGELREGISTER_WIRKSAM` oder einzelnen
+  Schutzregeln dürfen nicht als pauschale `geprueft`-Aussage für vorläufige Branchenregeln gelesen werden; für
+  `JArbSchG § 13` gilt seit `E7.2` (`2026-12-31`) verbindlich die harte 12-Stunden-Sperre für Jugendliche `< 18`.

@@ -266,7 +266,8 @@ describe("Schreiber der Autoritätsdatensätze", () => {
 describe("F4: eine gesperrte Zugangscode-Sitzung bleibt gesperrt", () => {
   async function aufstellen(was) {
     const raum = Z.raum(was);
-    await Z.betriebAnlegen(raum);
+    /* Beide sind echte Leitungen: Die Sperre prüft die Rolle der Person laut Personalliste (AU-1), nicht nur die des Codes. */
+    await Z.betriebAnlegen(raum, { rolle2: "leitung" });
     const opfer = await Z.zugangskonto(raum, { rolle: "leitung", person: "p_1" });
     const sitzungOpfer = await Z.legacySitzung(raum, { rolle: "leitung", person: "p_1", konto: opfer });
     const verwalter = await Z.zugangskonto(raum, { rolle: "leitung", person: "p_2" });

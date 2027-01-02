@@ -89,6 +89,15 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { widerrufstandZuFuer, TOR_GRUND, widerrufstandRuecksprungSperren, widerrufstandRuecksprung, RUECKSPRUNG_GRUND,
+  widerrufstandBuchGeschrieben, widerrufstandHinweis, widerrufstandLaufend } from "./widerrufstand-tor.mjs";
+import {
+  sperrmerkerMindestTage,
+  VOLLZUGSNACHWEIS_JAHRE,
+  SICHERHEITSPUFFER_TAGE,
+  RESTORE_NEBENABLAGEN,
+} from "./sicherungs-staffel.mjs";
+export { RESTORE_NEBENABLAGEN, VOLLZUGSNACHWEIS_JAHRE };
 
 export const BUCH_DATEI = "zugang-widerrufe.json";
 export const ANKER_SCHLUESSEL = "widerrufbuch:anker";
@@ -529,10 +538,20 @@ function nacheinander(fn) {
    gilt); „nachtrag“ — ein Widerruf wirkt in der Ablage, steht aber noch nicht im Buch (bis zum nächsten gelungenen
    Schreiben: nächster Widerruf, Serverstart oder Wiederherstellung mit dem Werkzeug). Nur Zustände, keine Kennungen. */
 const lage = { unklar: false, nachtrag: false };
+/** BL-K1-15: Buch ließ sich zuletzt nicht prüfen, kein Zugangscode gilt (nur Zustand, für /gesund?detail=1 „zugangssperre“). */
+export const widerrufbuchUnklar = () => lage.unklar;
 /** @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function widerrufbuchLage() {
+  /* P0: Rücksprung erkannt (widerrufstand-tor.mjs) — vor allem anderen. */
+  if (widerrufstandRuecksprung()) return { stufe: "warnung", text: `${RUECKSPRUNG_GRUND}: kein Zugangscode gilt` };
   if (lage.unklar) return { stufe: "warnung", text: "Widerrufbuch nicht prüfbar: kein Zugangscode gilt (BEREITSTELLUNG.md §5.4)" };
   if (lage.nachtrag) return { stufe: "warnung", text: "Widerruf wirksam, Widerrufbuch nicht beschrieben (Nachtrag offen)" };
+  /* P0 (Delta-Review a): laufende Prüfung wiederholt gescheitert — Warnung, keine Sperre. */
+  const lf = widerrufstandLaufend();
+  if (lf) return { stufe: "warnung", text: `Widerrufstand: ${lf} (BETRIEBSHANDBUCH.md §5.2a)` };
+  /* P0 (Review R3): Hinweis ohne Sperre (Höchststand der Ablage fehlte beim Start). */
+  const h = widerrufstandHinweis();
+  if (h) return { stufe: "warnung", text: `Widerrufstand (Hinweis, nicht gesperrt): ${h}` };
   return { stufe: "ok" };
 }
 /** @template T @param {Promise<T>} p @param {{schreibt?: boolean}} [o] @returns {Promise<T>} */
@@ -557,6 +576,38 @@ async function nachtragAbraeumen(/** @type {any} */ store, /** @type {{nachtrag:
   if (a.nachtragDa) {
     try { await store.delete(NACHTRAG_SCHLUESSEL); } catch { /* bleibt stehen: harmlos, er wird erneut eingesammelt */ }
   }
+}
+
+/* --------------------------------------------------------------------------
+   P0 (Betreiberentscheidung 3, 15.12.2026): Rücksprung im laufenden Betrieb. Das Buch wächst nur — fehlt einem frisch
+   gelesenen, gültig gesiegelten Buch etwas, das dieser Prozess im selben Zustandsverzeichnis schon gesehen (gelesen oder
+   geschrieben) hat, wurde ein älterer Stand zurückgelegt (etwa eine Handkopie). Dann gilt kein Zugang mehr, bis der
+   Betreiber freigibt (widerrufstand-tor.mjs, widerrufstand.mjs); das zuletzt gesehene Buch geht als Referenz mit, damit
+   nichts verloren ist. Kein Eintrag wird entfernt, nichts geschrieben.
+   -------------------------------------------------------------------------- */
+const CODES_ABSCHNITTE = ["eintraege", "verwalter", "betriebe", "regime"];
+/** @type {{verz: string, buch: any}|null} */
+let gesehen = null;
+
+/** Einträge von `vorher`, die in `aktuell` fehlen (alle Abschnitte; andere Herkunft: alles). */
+export function buchFehlend(/** @type {any} */ aktuell, /** @type {any} */ vorher) {
+  if (!vorher) return 0;
+  const alle = CODES_ABSCHNITTE.reduce((n, a) => n + Object.keys(vorher[a] || {}).length, 0);
+  if (!aktuell || !Array.isArray(aktuell.ids) || !aktuell.ids.includes(vorher.id)) return Math.max(1, alle);
+  let fehlt = 0;
+  for (const a of CODES_ABSCHNITTE) for (const k of Object.keys(vorher[a] || {})) if (!Object.hasOwn(aktuell[a] || {}, k)) fehlt++;
+  return fehlt;
+}
+
+function gesehenPruefen(/** @type {string} */ verz, /** @type {any} */ buch) {
+  if (gesehen && gesehen.verz === verz) {
+    const fehlt = buchFehlend(buch, gesehen.buch);
+    if (fehlt) {
+      widerrufstandRuecksprungSperren({ quelle: "laufend", buecher: [BUCH_DATEI], fehlend: fehlt, referenz: { codes: gesehen.buch } });
+      throw new WiderrufbuchFehler(`${RUECKSPRUNG_GRUND}.`);
+    }
+  }
+  gesehen = { verz, buch };
 }
 
 /** Zwischenspeicher: geprüftes Buch zum Dateistand (Größe, Zeit, Inode) und Verzeichnis. Jede Prüfung kostet ein stat. */
@@ -641,6 +692,7 @@ async function standJetzt(store) {
   if (buch) {
     if (anker && !buch.ids.includes(anker.id))
       throw new WiderrufbuchFehler("Widerrufbuch gehört nicht zu dieser Ablage (Kennung des Ankers unbekannt).");
+    gesehenPruefen(verz, buch);
     if (!anker) await store.setJSON(ANKER_SCHLUESSEL, { id: buch.id });
     return buch;
   }
@@ -651,6 +703,8 @@ async function standJetzt(store) {
   einsammeln(neu, a.konten, a);
   const geschrieben = await buchSchreiben(verz, neu);
   await store.setJSON(ANKER_SCHLUESSEL, { id: geschrieben.id });
+  gesehen = { verz, buch: geschrieben };
+  widerrufstandBuchGeschrieben();
   return geschrieben;
 }
 
@@ -678,13 +732,59 @@ export async function buchGeprueft(store) {
 }
 
 /**
- * Steht einer dieser Ablageschlüssel im Buch? Wirft bei unbekanntem Zustand (fail-closed: der Aufrufer weist ab).
+ * Steht einer dieser Ablageschlüssel im Buch? Wirft bei unbekanntem Zustand (fail-closed: der Aufrufer weist ab), auch
+ * wenn der Widerrufstand für `raum` nicht angewandt ist (widerrufstand-tor.mjs; ohne Angabe: sobald irgendein Raum
+ * gesperrt ist) — außer für den eigenen Zugang des Betreibers.
  * @param {any} store
  * @param {Array<string|null|undefined>} schluessel
+ * @param {{betreiber?: boolean, raum?: unknown}} [o]
  */
-export async function istWiderrufen(store, schluessel) {
+export async function istWiderrufen(store, schluessel, { betreiber = false, raum = undefined } = {}) {
+  if (!betreiber && widerrufstandZuFuer(raum)) throw new WiderrufbuchFehler(`${TOR_GRUND}.`);
   const b = await buchGeprueft(store);
   return schluessel.some((s) => typeof s === "string" && s && Object.hasOwn(b.eintraege, s));
+}
+
+/**
+ * Rein lesende Prüfung gegen das Widerrufbuch für Offline-Werkzeuge (WR-4, 2FA-Reset, --dry-run):
+ * schreibt niemals Dateien oder Anker, weist beschädigte oder fehlende Bücher (bei vorhandenem Anker)
+ * fail-closed ab und berücksichtigt `verz`, `CENTRIC_ZUSTAND`, Nachtrag sowie `ersetztDurch`-Ketten.
+ * @param {any} store
+ * @param {Array<string|null|undefined>} schluessel
+ * @param {{verz?: string, pfeffer?: string}} [o]
+ * @returns {Promise<boolean>}
+ */
+export async function istWiderrufenLesend(store, schluessel, { verz = undefined, pfeffer = undefined } = {}) {
+  const buecher = [];
+  if (typeof verz === "string" && verz.trim()) {
+    const b = await buchLesen(verz, { pfeffer });
+    if (b) buecher.push(b);
+  }
+  let zVerz = null;
+  try { zVerz = await verzeichnis(); }
+  catch (e) { if (!verz) throw e; }
+  if (zVerz && zVerz !== verz) {
+    const b = await buchLesen(zVerz, { pfeffer });
+    if (b) buecher.push(b);
+  }
+  const anker = await ankerLesen(store);
+  if (anker && !buecher.some((b) => b.ids.includes(anker.id)))
+    throw new WiderrufbuchFehler("Widerrufbuch fehlt oder gehört nicht zu dieser Ablage.");
+  const n = await store.get(NACHTRAG_SCHLUESSEL, { type: "json" }).catch((e) => {
+    throw new WiderrufbuchFehler(`Nachtrag nicht lesbar (${/** @type {any} */ (e).message || e}).`);
+  });
+  const gesperrt = new Set(nachtragSchluessel(n));
+  for (const b of buecher) for (const k of Object.keys(b.eintraege)) gesperrt.add(k);
+  if (!gesperrt.size) return false;
+  const kandidaten = schluessel.filter((s) => typeof s === "string" && s);
+  if (!kandidaten.length) return false;
+  if (kandidaten.some((s) => gesperrt.has(/** @type {string} */ (s)))) return true;
+  const { alleKontenStreng } = await import("./konten.mjs");
+  const konten = await alleKontenStreng(store).catch((e) => {
+    throw new WiderrufbuchFehler(`Zugänge nicht lesbar (${/** @type {any} */ (e).message || e}).`);
+  });
+  const huelle = kettenHuelle(konten, gesperrt);
+  return kandidaten.some((s) => huelle.has(/** @type {string} */ (s)));
 }
 
 /**
@@ -706,6 +806,8 @@ function fortschreiben(store, aendern) {
     const erg = aendern(b, a);
     if (n || erg.geaendert) {
       const geschrieben = await buchSchreiben(verz, b);
+      gesehen = { verz, buch: geschrieben };
+      widerrufstandBuchGeschrieben();
       const marke = await markeVon();
       zwischen = marke ? { marke, buch: geschrieben } : null;
     }
@@ -821,6 +923,8 @@ export async function widerrufbuchStart(store) {
     const a = await ablageStand(store, { betriebe: true });
     const eingesammelt = einsammeln(b, a.konten, a);
     const geschrieben = eingesammelt ? await buchSchreiben(verz, b) : b;
+    gesehen = { verz, buch: geschrieben };
+    widerrufstandBuchGeschrieben();
     const marke = await markeVon();
     zwischen = marke ? { marke, buch: geschrieben } : null;
     await nachtragAbraeumen(store, a);
@@ -863,7 +967,146 @@ export function nachtragAufnehmen(store, schluessel, grund) {
 }
 
 /** Nur für Prüfungen: Zwischenspeicher leeren. */
-export function widerrufbuchVergessen() { zwischen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.clear(); }
+export function widerrufbuchVergessen() { zwischen = null; gesehen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.clear(); }
 
 /** Ein gescheiterter Bucheintrag eines Aufrufers (z. B. verwalterSperren), der die Ablage schon gesperrt hat. */
 export function nachtragVermerken() { lage.nachtrag = true; }
+
+/* --------------------------------------------------------------------------
+   S-9 Block 6.3 / 6.4 — Aufbewahrungsmetadaten & Marker-Bewertung
+
+   Widerrufe bleiben wirksam, solange irgendein betroffener Zugangscode,
+   Verwalterschlüssel oder Token noch nutzbar oder aus einer Sicherung
+   wiederherstellbar sein könnte. Das Buch selbst ist strikt append-only;
+   die folgende Funktion bewertet rein lesend und gibt niemals Kennungen
+   oder Geheimnisse aus.
+   -------------------------------------------------------------------------- */
+
+export const WIDERRUFBUCH_AUFBEWAHRUNG = Object.freeze({
+  widerrufGiltSolangeNutzbarOderWiederherstellbar: true,
+  sperrmerkerPufferTage: SICHERHEITSPUFFER_TAGE,
+  vollzugsnachweisJahre: VOLLZUGSNACHWEIS_JAHRE,
+  erforderlichkeitsPruefung: true,
+  hashkettenRegel: "nur-praefix-mit-checkpoint",
+  mitteEntfernenErlaubt: false,
+  automatischesKuerzenErlaubt: false,
+  nebenablagen: RESTORE_NEBENABLAGEN,
+});
+
+const WB_TAG_MS = 24 * 60 * 60 * 1000;
+
+function istNebenablageKey(schluessel) {
+  if (typeof schluessel !== "string") return false;
+  return RESTORE_NEBENABLAGEN.some((muster) => {
+    const praefix = muster.endsWith("*") ? muster.slice(0, -1) : muster;
+    return schluessel.startsWith(praefix);
+  });
+}
+
+function dreiJahresFristErreicht(iso, jetztMs) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  if (!m) return false;
+  const ablaufMs = Date.UTC(Number(m[1]) + VOLLZUGSNACHWEIS_JAHRE, Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(ablaufMs) && jetztMs >= ablaufMs;
+}
+
+/**
+ * Reine Bewertung der Widerrufbuch-Marker (verändert nichts, gibt keine Schlüsselwerte zurück).
+ * - Betriebs- und Regime-Marker (`betriebe`, `regime`) werden niemals zur Entfernung freigegeben.
+ * - Zugangs- und Verwalter-Widerrufe bleiben wirksam, solange der Zugang/Token nutzbar oder
+ *   wiederherstellbar sein könnte oder Sicherungsauslauf + 30 Tage Puffer nicht belegt sind.
+ * - OP-09-Nebenablagen (`RESTORE_NEBENABLAGEN`) bleiben immer geschützt.
+ *
+ * @param {any} buch
+ * @param {{
+ *   belegteAuslaufTage?: number|null,
+ *   acronisBestaetigt?: boolean,
+ *   zugangPotenziellNutzbar?: boolean,
+ *   aktiveZugaenge?: Iterable<string>,
+ *   aktiveTokens?: Iterable<string>,
+ *   jetzt?: Date|string,
+ *   nichtKettenMetadaten?: Array<{ schluessel: string, erstelltAm: string, istNachweis?: boolean }>,
+ * }} [optionen]
+ */
+export function widerrufbuchMarkerBewertung(buch, {
+  belegteAuslaufTage = null,
+  acronisBestaetigt = false,
+  zugangPotenziellNutzbar = true,
+  aktiveZugaenge = [],
+  aktiveTokens = [],
+  jetzt = new Date(),
+  nichtKettenMetadaten = [],
+} = {}) {
+  const jetztMs = jetzt instanceof Date ? jetzt.getTime() : Date.parse(String(jetzt || ""));
+  const blockiertDurch = [];
+  const sperrmerkerTage = acronisBestaetigt === true ? sperrmerkerMindestTage(belegteAuslaufTage) : null;
+
+  if (!istMap(buch) || !istMap(buch.eintraege)) blockiertDurch.push("buch_ungueltig");
+  if (!Number.isFinite(jetztMs)) blockiertDurch.push("zeitbasis_ungueltig");
+  if (acronisBestaetigt !== true || sperrmerkerTage === null) {
+    blockiertDurch.push("sicherung_auslauf_unbelegt");
+  }
+  if (zugangPotenziellNutzbar !== false) {
+    blockiertDurch.push("zugang_oder_token_potenziell_nutzbar");
+  }
+
+  const aktivSet = new Set([
+    ...[...(aktiveZugaenge || [])].filter((x) => typeof x === "string"),
+    ...[...(aktiveTokens || [])].filter((x) => typeof x === "string"),
+  ]);
+
+  let behaltenZugaenge = 0;
+  let pruefbarZugaenge = 0;
+  let behaltenVerwalter = 0;
+  let pruefbarVerwalter = 0;
+  const dauerhaftBetriebe = istMap(buch?.betriebe) ? Object.keys(buch.betriebe).length : 0;
+  const dauerhaftRegime = istMap(buch?.regime) ? Object.keys(buch.regime).length : 0;
+
+  const kannBewerten = istMap(buch) && Number.isFinite(jetztMs) && sperrmerkerTage !== null && zugangPotenziellNutzbar === false;
+  for (const [k, v] of Object.entries(istMap(buch?.eintraege) ? buch.eintraege : {})) {
+    const ms = Date.parse(String(v?.am || ""));
+    const abgelaufen = kannBewerten && !aktivSet.has(k) && Number.isFinite(ms) && ((jetztMs - ms) / WB_TAG_MS) >= sperrmerkerTage;
+    if (abgelaufen) pruefbarZugaenge += 1;
+    else behaltenZugaenge += 1;
+  }
+  for (const [k, v] of Object.entries(istMap(buch?.verwalter) ? buch.verwalter : {})) {
+    const ms = Date.parse(String(v?.am || ""));
+    const abgelaufen = kannBewerten && !aktivSet.has(k) && Number.isFinite(ms) && ((jetztMs - ms) / WB_TAG_MS) >= sperrmerkerTage;
+    if (abgelaufen) pruefbarVerwalter += 1;
+    else behaltenVerwalter += 1;
+  }
+
+  const geschuetzteNebenablagen = [];
+  const entfernbareMetadaten = [];
+  for (const m of Array.isArray(nichtKettenMetadaten) ? nichtKettenMetadaten : []) {
+    if (!istMap(m) || typeof m.schluessel !== "string") continue;
+    if (istNebenablageKey(m.schluessel)) {
+      geschuetzteNebenablagen.push(m.schluessel);
+      continue;
+    }
+    if (!Number.isFinite(jetztMs) || sperrmerkerTage === null) continue;
+    const ms = Date.parse(String(m.erstelltAm || ""));
+    if (!Number.isFinite(ms) || ((jetztMs - ms) / WB_TAG_MS) < sperrmerkerTage) continue;
+    if (m.istNachweis === true && !dreiJahresFristErreicht(m.erstelltAm, jetztMs)) continue;
+    entfernbareMetadaten.push({
+      schluessel: m.schluessel,
+      erforderlichkeitsPruefung: true,
+    });
+  }
+
+  return {
+    automatischAusfuehren: false,
+    darfEntfernen: false,
+    mitteGeloescht: 0,
+    erforderlichkeitsPruefung: true,
+    vollzugsnachweisJahre: VOLLZUGSNACHWEIS_JAHRE,
+    sperrmerkerMindestTage: sperrmerkerTage,
+    blockiertDurch: [...new Set(blockiertDurch)],
+    zugaenge: { behalten: behaltenZugaenge, pruefbarNachFreigabe: pruefbarZugaenge },
+    verwalter: { behalten: behaltenVerwalter, pruefbarNachFreigabe: pruefbarVerwalter },
+    dauerhaftGeschuetzt: { betriebe: dauerhaftBetriebe, regime: dauerhaftRegime },
+    geschuetzteNebenablagen,
+    entfernbareMetadaten,
+    nebenablagenPraefixe: RESTORE_NEBENABLAGEN,
+  };
+}

@@ -19,7 +19,7 @@ const PORT = Number(process.env.PORT || 3205), BASE = `http://127.0.0.1:${PORT}`
 const ADMIN = "lokal-admin-" + Math.random().toString(36).slice(2), RAUM = "lokal-einbindung";
 const daten = await mkdtemp(path.join(tmpdir(), "centric-einbindung-"));
 const srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-  env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
     CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true" } });
 let xz = 0;
@@ -82,7 +82,7 @@ try {
   const L = await neu(1280); L.pg.on("pageerror", (x) => fehler.push("L " + String(x).slice(0, 100)));
   L.pg.on("dialog", (dl) => dl.accept("Grund für das Verwerfen der Korrektur"));
   await login(L.pg, codeL);
-  await L.pg.getByRole("button", { name: /^Nachsehen/ }).first().click().catch(() => {});
+  await L.pg.locator(".bpille:visible", { hasText: /^\s*Prüfung/ }).first().click().catch(() => {});
   await L.pg.getByRole("button", { name: /Abrechnungsdaten/ }).locator("visible=true").first().click().catch(() => {});
   await L.pg.waitForTimeout(800);
   const reiter = async (name) => { await L.pg.getByRole("tab", { name }).locator("visible=true").first().click().catch(() => {}); await L.pg.waitForTimeout(700); };
@@ -110,7 +110,7 @@ try {
   await L.pg.waitForTimeout(600);
   await L.pg.locator('[aria-label="Zeitraum wechseln"] button').first().click().catch(() => {});
   await L.pg.waitForTimeout(600);
-  await L.pg.getByRole("button", { name: /^Nachsehen/ }).first().click().catch(() => {});
+  await L.pg.locator(".bpille:visible", { hasText: /^\s*Prüfung/ }).first().click().catch(() => {});
   await L.pg.getByRole("button", { name: /Abrechnungsdaten/ }).locator("visible=true").first().click().catch(() => {});
   await L.pg.waitForTimeout(800);
   await reiter("Stempelbefunde");

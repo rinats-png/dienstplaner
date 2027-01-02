@@ -13,12 +13,29 @@
    Aufrufe das Datum teilen könnten.
    ========================================================================== */
 import { betriebstag } from "../betriebszeit.mjs";
+import { tagNr, tagAus } from "../schutzpruefung.mjs";
 
 let fest = null;
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Heutiger betrieblicher Kalendertag JJJJ-MM-TT (oder der mit mitTagesdatum festgelegte). */
-export const heute = () => (fest !== null ? fest : betriebstag(new Date()));
+export const heute = () => (fest !== null ? fest : uhrTag());
+
+/* Je Kalenderminute nur einmal über Intl rechnen (die Prüfungen fragen je Person und Tag): Der Betriebstag wechselt nur an
+   einer vollen Minute, gleiche Minute heißt gleicher Tag. */
+let minute = null, tagDerMinute = "";
+function uhrTag() {
+  const ms = Date.now(), n = Math.floor(ms / 60000);
+  if (n !== minute) { tagDerMinute = betriebstag(new Date(ms)); minute = n; }
+  return tagDerMinute;
+}
+
+/** Prüft, ob s ein kanonisches, gültiges gregorianisches Datum JJJJ-MM-TT ist (ruft tagNr nie auf Nicht-Strings auf). */
+export function istIsoTagGueltig(s) {
+  if (typeof s !== "string" || s.length !== 10) return false;
+  const n = tagNr(s);
+  return Number.isInteger(n) && tagAus(n) === s;
+}
 
 /**
  * Führt f mit festem Tagesdatum aus (JJJJ-MM-TT). Verschachtelt erlaubt; das

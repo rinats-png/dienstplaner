@@ -165,3 +165,20 @@ describe("Eigene Rollenbezeichnungen", () => {
     expect(nameGueltig("x".repeat(41)).ok).toBe(false);
   });
 });
+
+describe("Meldungstext ohne Rollenangabe", () => {
+  it("eine fehlende Rolle steht nie als „undefined“ im Text, die Ablehnung bleibt", () => {
+    const a = darfVergeben("planer", undefined, undefined);
+    expect(a.ok).toBe(false);
+    expect(a.grund).not.toMatch(/undefined/);
+    const b = pruefeRollenwechsel([{ id: "p2" }], [], "planer");
+    expect(b.ok).toBe(false);
+    expect(b.grund).not.toMatch(/undefined/);
+    const c = darfVergeben("planer", "mitarbeiter", "unbekannt");
+    expect(c.grund || "").not.toMatch(/undefined/);
+  });
+
+  it("benannte Rollen behalten ihren Wortlaut", () => {
+    expect(darfVergeben("planer", "leitung", "mitarbeiter").grund).toBe("„leitung\" liegt nicht unterhalb der eigenen Rolle.");
+  });
+});

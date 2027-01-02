@@ -20,11 +20,12 @@ import { personenAngleichen } from "../server/lib/gestalt.mjs";
 import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
 
 const HEUTE = "2026-11-10", MONAT = "2026-11", T1 = "2026-11-09", T2 = "2026-11-06", T3 = "2026-11-05", T4 = "2026-11-03";
-let A;
+let A, K;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(berlinZeitpunkt(HEUTE, "11:00")));
   A = await import("../src/App.jsx");
+  K = await import("../src/ansichten/korrekturen.jsx");
 }, 120000);
 afterAll(() => { vi.useRealTimers(); });
 
@@ -136,12 +137,34 @@ describe("Leitung und Planung: Anträge, offene Fälle, Altbestand", () => {
     expect(t).toContain("1 ungeplanter Dienst ohne Prüfung (Altbestand)");
     expect(t).toContain("Prüfen und bestätigen");
   });
-  it("ZeitFormular: Beginn, Ende, Pause, Grund; der Knopf erst mit Uhrzeiten und Grund (≥ 10 Zeichen)", () => {
+  /* Geändert 2026-12-03 (W5, D15): WP-40 Befund 2 (docs/acc45/WP-40-BEFUNDE.md, WCAG 3.3.1/3.3.3) — der Knopf bleibt
+     bedienbar; statt stummer Sperre nennt ein per aria-describedby verbundener Hinweis die Bedingung, und beim Senden
+     ohne gültige Angaben wird nichts gesendet, sondern der Fehler gezeigt. Vorher: Knopf „disabled“. */
+  it("ZeitFormular: Beginn, Ende, Pause, Grund; Bedingung als verbundener Hinweis, Knopf bleibt bedienbar (WP-40 Befund 2)", () => {
     const markup = renderToStaticMarkup(h(A.ZeitFormular, { start: "06:00", ende: "14:00", pause: 30, knopf: "Antrag stellen", onSenden() {} }));
     expect(markup).toContain('aria-label="Beginn"');
     expect(markup).toContain('aria-label="Pause in Minuten"');
     expect(markup).toContain('aria-label="Grund"');
-    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Antrag stellen/);
+    expect(markup).not.toMatch(/<button[^>]*disabled[^>]*>Antrag stellen/);
+    const id = (markup.match(/aria-label="Grund"[^>]*aria-describedby="([^"]+)"|aria-describedby="([^"]+)"[^>]*aria-label="Grund"/) || []).slice(1).find(Boolean);
+    expect(id, "Grund-Feld ist mit dem Hinweis verbunden").toBeTruthy();
+    expect(markup).toMatch(new RegExp(`id="${id}"[^>]*>[^<]*mindestens 10 Zeichen`));
+  });
+  it("ZeitFormular: zu kurzer Grund sendet nichts; Fehler als Alarm, am Grund-Feld mit Hinweis verbunden (WP-40 Befund 2)", async () => {
+    const onSenden = vi.fn();
+    const f = await K.sendenGeprueft({ start: "06:00", ende: "14:00", grund: "zu kurz" }, onSenden);
+    expect(onSenden).not.toHaveBeenCalled();
+    const markup = renderToStaticMarkup(h(A.ZeitFormular, { start: "06:00", ende: "14:00", knopf: "Antrag stellen", onSenden, fehlerVorgabe: f }));
+    const feld = (markup.match(/<input[^>]*aria-label="Grund"[^>]*>/) || [""])[0];
+    expect(feld).toContain('aria-invalid="true"');
+    const [hinweisId, fehlerId] = ((feld.match(/aria-describedby="([^"]+)"/) || [])[1] || "").split(" ");
+    expect(markup).toContain(`<span id="${hinweisId}"`);
+    expect(markup).toMatch(new RegExp(`id="${fehlerId}" role="alert"[^>]*>Bitte einen Grund mit mindestens 10 Zeichen angeben\\.`));
+  });
+  it("ZeitFormular: Prüfung vor dem Senden nennt den Fehler", () => {
+    expect(K.zeitFormularFehler({ start: "06:00", ende: "14:00", grund: "Stempel vergessen" })).toBe(null);
+    expect(K.zeitFormularFehler({ start: "06:00", ende: "14:00", grund: "kurz" })).toBe("Bitte einen Grund mit mindestens 10 Zeichen angeben.");
+    expect(K.zeitFormularFehler({ start: "", ende: "14:00", grund: "Stempel vergessen" })).toBe("Bitte Beginn und Ende als Uhrzeit angeben.");
   });
 });
 

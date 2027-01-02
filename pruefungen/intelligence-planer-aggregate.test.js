@@ -74,7 +74,7 @@ describe("1. Schalter AN (Vorgabe seit 30.11.2026); Notschalter AUS: nichts änd
   });
   it("der Planungsassistent der Oberfläche schaltet nichts ein (Quelle: nur maxProPerson)", () => {
     const q = readFileSync("src/ansichten/assistent.jsx", "utf8");
-    expect(q).toContain("planeMonat(m, ym, { maxProPerson: max })");
+    expect(q).toContain("planeMonat(m, ym, { maxProPerson: max, abTag: heute() })");
     expect(q).not.toMatch(/aggregate\s*:/);
   });
 });

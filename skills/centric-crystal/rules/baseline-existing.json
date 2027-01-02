@@ -1,0 +1,167 @@
+{
+  "version": "1.0.0",
+  "baseline_commit": "3ed7528e25d40e70403175543eb0d949c1909734",
+  "auto_update_forbidden": true,
+  "manual_approval_required": true,
+  "alt_petrol_allowlist": [
+    {
+      "file": "src/lib/aushang.js",
+      "lines": [23, 24],
+      "reason": "Remap-Keys für gespeicherte Alt-Petrol-Bestandsdaten auf #1f4e99 / #126369"
+    },
+    {
+      "file": "src/pruefung.jsx",
+      "lines": [5043, 5049],
+      "reason": "Lazy interne Selbsttest-Kopie leererMandant()"
+    }
+  ],
+  "alt_petrol_doc_reference": [
+    "website/README-QUELLE.md:159,172,176"
+  ],
+  "schrift_ausnahmen": [
+    {
+      "file": "src/pruefung.jsx",
+      "line": 56,
+      "reason": "SCHRIFT_AUSNAHMEN in cr14-crystal-waechter.test.js:70-72 (interne Selbsttest-Kopie)"
+    },
+    {
+      "file": "src/pruefung.jsx",
+      "line": 1390,
+      "reason": "Interne Selbsttest-Kopie: eingebetteter Word/HTML-Export mit Calibri,Arial,sans-serif (Bestandsschutz)"
+    }
+  ],
+  "fokus_altlasten": [
+    {
+      "file": "src/App.jsx",
+      "line": 617,
+      "ruleId": "CC-M08",
+      "reason": "Vorbestehende Modal-Container-Regel .sheet-back > .blatt { outline: none } (Bestandsschutz, Fokus auf Dialog-Inhalt)"
+    }
+  ],
+  "window_confirm_prompt_files": [
+    "src/ansichten/demozugaenge.jsx",
+    "src/ansichten/einladungen.jsx",
+    "src/ansichten/entwurfsmodell-steuerung.jsx",
+    "src/ansichten/freigabeleiste.jsx",
+    "src/ansichten/monatskorrektur.jsx",
+    "src/ansichten/personalakte.jsx",
+    "src/ansichten/selbststarts.jsx",
+    "src/komponenten/entwurfsansicht.jsx",
+    "src/komponenten/raum-zugaenge.jsx",
+    "src/app/abmelden.js",
+    "src/app/aktionen/stammdaten.js",
+    "src/lib/veraltet.js"
+  ],
+  "window_confirm_prompt_node_fallback": [
+    "src/ui/rueckfrage.jsx"
+  ],
+  "legacy_c_ueberlagerung_files": [
+    "src/App.jsx:614",
+    "src/gestalt/stil.js:428",
+    "src/ui/geraete.js:111",
+    "src/rechtstexte.jsx:376",
+    "src/komponenten/demo-registrierung.jsx:52",
+    "src/ansichten/ablauf.jsx",
+    "src/ansichten/bestaetigungsfrage.jsx",
+    "src/ansichten/fenster.jsx",
+    "src/ansichten/kommandoleiste.jsx",
+    "src/ansichten/speicherlage.jsx",
+    "src/ansichten/teilkonflikt.jsx"
+  ],
+  "legacy_c_violet_files": [
+    "src/gestalt/ansichten.jsx:29",
+    "src/gestalt/bausteine.jsx:19",
+    "src/gestalt/stil.js:39",
+    "src/pruefung.jsx:7446"
+  ],
+  "mikro_border_radius_literals": [
+    "src/gestalt/bausteine.jsx:62",
+    "src/gestalt/bausteine.jsx:76",
+    "src/gestalt/bausteine.jsx:151",
+    "src/ui/diagramme.jsx:128",
+    "src/ansichten/monatsplan.jsx:280",
+    "src/ansichten/jahresansicht.jsx:150"
+  ],
+  "motion_and_performance_baselines": [
+    {
+      "location": "src/crystal15/CrystalFormen.jsx:266-289",
+      "kind": "setState-in-rAF",
+      "note": "Ruft setForm pro requestAnimationFrame-Schritt auf; Bestand nicht unaufgefordert umbauen"
+    },
+    {
+      "location": "src/app/rahmen-stil.js:182",
+      "kind": "layout-transition",
+      "note": "Desktop-Seitenleiste width .2s und Inhalt margin-left .2s beim manuellen Einklappen"
+    },
+    {
+      "location": "src/tablet/tablet-crystal.css:324",
+      "kind": "layout-transition",
+      "note": "Tablet .tc-nav-rail width-Transition"
+    },
+    {
+      "location": "src/crystal15/betreiber-mobil.css:366-380",
+      "kind": "keyframes-global-reset",
+      "note": "@keyframes c15-ul-scroll-fade über globalen App.jsx:651 Reset abgedeckt"
+    },
+    {
+      "location": "src/crystal15/kaufmaennisch.css:50",
+      "kind": "transition-global-reset",
+      "note": ".c15-km-tab über globalen App.jsx:650 Reset abgedeckt"
+    },
+    {
+      "location": "src/crystal15/arbeitsflaechen.css:320,445",
+      "kind": "transition-global-reset",
+      "note": ".menue-punkt und details > summary über globalen App.jsx:650 Reset abgedeckt"
+    }
+  ],
+  "legacy_css_and_docs": [
+    "design/v4-glass/",
+    "design/app/stil.css",
+    "design/canvas/",
+    "design/referenz/"
+  ],
+  "open_conflicts_E1_to_E7": [
+    {
+      "id": "E1",
+      "title": "Avatar-Kürzel-Inkonsistenz (pers-betrieb / pers-betrieb-planer)",
+      "source": "src/App.jsx:2224 vs. src/App.jsx:2245 (+ 4 Rückrechnungsdateien)",
+      "status": "ungeklaert"
+    },
+    {
+      "id": "E2",
+      "title": "Technischer Env-Name CENTRIC_AUSFALLKETTE_AN im UI-Text",
+      "source": "src/ansichten/AutomatikEinstellungen.jsx:217,237; src/app/aktionen/einstellungen.js:79; pruefungen/p0-ac-ui-optin-regression.test.js:198",
+      "status": "ungeklaert"
+    },
+    {
+      "id": "E3",
+      "title": "betr-selbststarts Warnhinweis mit Doc-Pfad & 19-Tab-Betreiber-Unterleiste",
+      "source": "server/lib/betreibercodes-lage.mjs:25; src/crystal15/betreiber-mobil.css:329-380",
+      "status": "ungeklaert"
+    },
+    {
+      "id": "E4",
+      "title": "7 rechts-/kommerziell gesperrte Ansichten in 425-Matrix",
+      "source": "zug-selbststart-*, zug-konto-*, zeit-vertragsunterlagen, zeit-selbstbuchung",
+      "status": "ungeklaert"
+    },
+    {
+      "id": "E5",
+      "title": "Verwaiste Parallel-Bibliothek src/v4/komponenten.jsx (CR12-091)",
+      "source": "src/v4/komponenten.jsx; pruefungen/v4-tokens.test.js; pruefungen/v4-inventar.test.js",
+      "status": "ungeklaert"
+    },
+    {
+      "id": "E6",
+      "title": "Detail-Abweichungen DESIGN.md (version: alpha) und veralteter Kommentar in tokens.js:47-49",
+      "source": "DESIGN.md:2,754-755; src/v4/tokens.js:47-49",
+      "status": "ungeklaert"
+    },
+    {
+      "id": "E7",
+      "title": "Filter-Unterschied Hell: V4_CRYSTAL.hell.filter vs. V4_GLAS / glas-renderer.js",
+      "source": "src/v4/tokens.js:255 (16px/112%) vs. tokens.js:106,292 & glas-renderer.js:52-69 (19px/150%)",
+      "status": "ungeklaert"
+    }
+  ]
+}

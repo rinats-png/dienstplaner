@@ -84,12 +84,21 @@ export async function verwalterPruefen(store, roh) {
   return null;
 }
 
+/* W55 (Betreiberentscheidung 04.12.2026 nach 09:00 Nr. 5): Ein NEU ausgestellter Verwalterschlüssel gilt höchstens
+   90 Tage — auch ohne Angabe und auch, wenn mehr verlangt wird (das E-8-Skript schickt unverändert "tage": 365 und zeigt
+   das laeuftAb der Antwort). Bereits ausgestellte Schlüssel behalten ihr gespeichertes Ablaufdatum: Nichts hier rechnet
+   einen bestehenden Eintrag neu (keine rückwirkende Verkürzung). Ab 21 Tagen vor Ablauf weisen Betreiberkonsole,
+   /einrichten/umgebung, /gesund (Warnung) und deploy/betreiber/zugaenge-kontrolle.mjs auf die Erneuerung hin. */
+export const VERWALTER_GUELTIG_TAGE = 90;
+export const VERWALTER_HINWEIS_TAGE = 21;
+const TAG_MS = 86400000;
+
 /** Legt ein benanntes Konto an und gibt den Schlüssel genau einmal zurück. */
 export async function verwalterAnlegen(store, { name, email, tage, durch }) {
   const roh = neuerSchluessel();
-  const laeuftAb = tage
-    ? new Date(Date.now() + Math.min(3650, Math.max(1, Number(tage))) * 86400000).toISOString()
-    : null;
+  const verlangt = Math.floor(Number(tage));
+  const gilt = Number.isFinite(verlangt) && verlangt >= 1 ? Math.min(VERWALTER_GUELTIG_TAGE, verlangt) : VERWALTER_GUELTIG_TAGE;
+  const laeuftAb = new Date(Date.now() + gilt * TAG_MS).toISOString();
   await store.setJSON(verwalterSchluessel(roh), {
     name: String(name).trim(),
     email: email ? String(email).trim() : null,
@@ -184,6 +193,37 @@ export async function verwalterZweifaktorIrgendwo(store) {
     }
     return false;
   } catch { return true; }
+}
+
+/**
+ * W55: Wann läuft der Verwalterzugang ab? Maßgeblich ist der am längsten gültige aktive Schlüssel (nicht gesperrt, nicht
+ * abgelaufen); ist einer unbefristet (früher ausgestellt), gibt es keinen Ablauf. „warnung“ ab VERWALTER_HINWEIS_TAGE
+ * vor Ablauf — nie ein Fehler. Ohne Namen; Kennungen nur in `schluessel` (für die Betreiberkonsole).
+ * @param {Array<any>} liste  verwalterListe
+ * @param {{jetzt?: number}} [o]
+ */
+export function verwalterAblaufLage(liste, { jetzt = Date.now() } = {}) {
+  const aktiv = (Array.isArray(liste) ? liste : []).filter((v) => v && !v.gesperrt && !v.abgelaufen
+    && !(v.laeuftAb && Date.parse(v.laeuftAb) < jetzt));
+  const tageBis = (iso) => Math.floor((Date.parse(iso) - jetzt) / TAG_MS);
+  const schluessel = aktiv.map((v) => ({ kennung: v.kennung, laeuftAb: v.laeuftAb || null,
+    tageBisAblauf: v.laeuftAb ? tageBis(v.laeuftAb) : null }));
+  const unbefristet = aktiv.some((v) => !v.laeuftAb);
+  const spaetester = unbefristet || !aktiv.length ? null
+    : aktiv.map((v) => v.laeuftAb).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+  const tageBisAblauf = spaetester ? tageBis(spaetester) : null;
+  const warnung = spaetester !== null && Date.parse(spaetester) - jetzt <= VERWALTER_HINWEIS_TAGE * TAG_MS;
+  return {
+    stufe: warnung ? "warnung" : "ok", aktiv: aktiv.length, laeuftAb: spaetester, tageBisAblauf, schluessel,
+    hinweis: warnung ? `Der Verwalterschlüssel läuft am ${spaetester.slice(0, 10)} ab (in ${tageBisAblauf} Tagen). `
+      + "Rechtzeitig einen neuen ausstellen (docs/BETREIBER-ZUGAENGE-ERNEUERN.md); neue Schlüssel gelten 90 Tage." : null,
+  };
+}
+
+/** W55, für /gesund: nur Stufe und Zahlen, keine Kennungen. */
+export async function verwalterAblaufPruefen(store, { jetzt = Date.now() } = {}) {
+  const l = verwalterAblaufLage(await verwalterListe(store), { jetzt });
+  return { stufe: l.stufe, aktiv: l.aktiv, tageBisAblauf: l.tageBisAblauf };
 }
 
 /** Wie viele Konten gibt es, die nicht gesperrt und nicht abgelaufen sind? */

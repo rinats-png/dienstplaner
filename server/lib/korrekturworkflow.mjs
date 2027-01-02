@@ -30,9 +30,22 @@ import { korrekturAnhaengen, pauseFuerKorrektur, geplant24Stunden, zeitumstellun
 import { berlinZeitpunkt } from "./zeiterfassung.mjs";
 import { istStand } from "./istdaten.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
+import { schreibwegPruefen } from "./zeitmodell.mjs";
 
 export const ANTRAG_RUECKBLICK_TAGE = 62;
+/** N3 (WP-14b): Text bei einem Ende nach „jetzt“ — die Oberfläche zeigt ihn am Feld „Ende“ (W9-B6). */
+export const ENDE_ZUKUNFT = "Das Ende liegt in der Zukunft. Eine Korrektur gilt für Zeiten, die schon vorbei sind.";
+/**
+ * Liegt das Ende nach `jetzt` (Berliner Wanduhr; Ende ≤ Beginn = Folgetag)? Eine Regel für Server und Oberfläche (W9-B6).
+ * @param {string} datum @param {string} start @param {string} ende @param {Date} jetzt
+ */
+export function endeInZukunft(datum, start, ende, jetzt) {
+  const endeAm = berlinZeitpunkt(ende <= start ? tagPlus(datum, 1) : datum, ende);
+  return endeAm !== null && endeAm > jetzt.getTime();
+}
 export const ANTRAEGE_JE_STEMPEL_MAX = 20;
+/** W78 F4: Länge des Grunds der Betreiberfreigabe eines Antrags in eigener Sache (wie die Datenrettung, W78 P6 (5)). */
+export const KORREKTUR_BETREIBER_GRUND = Object.freeze({ min: 20, max: 300 });
 export const ANTRAG_STATUS = ["offen", "genehmigt", "abgelehnt", "zurueckgezogen"];
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -49,9 +62,12 @@ const wer = (w) => ({ personId: w && w.personId !== undefined ? w.personId : nul
  * @param {Date} jetzt
  * @param {string} id  Kennung des Antrags
  * @param {string} heute  Berliner Tag
- * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object}}
+ * @param {{selbstKlaerung?: boolean, klaerungBis?: string}} [opt]  W78 F4: keine andere Person darf den Antrag entscheiden (Ein-Personen-Betrieb,
+ *   vom Server geprüft) — der Antrag bleibt „offen – Klärung“, bis der Betreiber ihn freigibt oder er zurückgezogen wird.
+ *   W193 (F12 C, nur mit Schalter vom Server gesetzt): klaerungBis — Monat, dessen Abschluss die Klärungsfrist beendet
+ * @returns {{status: number, grund: string, art?: string, code?: string} | {mandant: object, eintrag: object, antrag: object}}
  */
-export function antragStellen(m, von, rumpf, jetzt, id, heute) {
+export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
   const { datum, start, ende } = rumpf || {};
   const grund = typeof (rumpf && rumpf.grund) === "string" ? rumpf.grund.trim() : "";
   if (!TAG.test(String(datum || ""))) return { status: 400, grund: "Tag fehlt oder ist ungültig (JJJJ-MM-TT)." };
@@ -60,7 +76,7 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
   if (datum > heute) return { status: 422, grund: "Für künftige Tage gibt es keine Korrektur." };
   if (datum < tagPlus(heute, -ANTRAG_RUECKBLICK_TAGE))
     return { status: 422, grund: `Ein Korrekturantrag geht höchstens ${ANTRAG_RUECKBLICK_TAGE} Tage zurück — danach klärt es die Leitung.` };
-  if (!UHR.test(String(start || "")) || !UHR.test(String(ende || "")))
+  if (typeof start !== "string" || typeof ende !== "string" || !UHR.test(start) || !UHR.test(ende))
     return { status: 422, grund: "Beginn und Ende als Uhrzeit (HH:MM) angeben." };
   const pauseRoh = rumpf.pause;
   const pauseGegeben = pauseRoh !== undefined && pauseRoh !== null && String(pauseRoh) !== "";
@@ -69,14 +85,14 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
   if (pauseGegeben && !(Number.isInteger(pause) && pause >= 0 && pause <= 180))
     return { status: 422, grund: "Die Pause in Minuten angeben (0 bis 180)." };
   /* N3 (WP-14b): Gearbeitet ist, was vorbei ist — ein Ende nach der aktuellen Berliner Uhrzeit ist keine Korrektur. */
-  const endeAm = berlinZeitpunkt(ende <= start ? tagPlus(datum, 1) : datum, ende);
-  if (endeAm !== null && endeAm > jetzt.getTime())
-    return { status: 422, grund: "Das Ende liegt in der Zukunft. Eine Korrektur gilt für Zeiten, die schon vorbei sind." };
+  if (endeInZukunft(datum, start, ende, jetzt)) return { status: 422, grund: ENDE_ZUKUNFT };
   /* Die Pause, mit der die Genehmigung rechnen wird (genannt, sonst zuletzt erfasst, sonst Dienstart; N1),
      gegen die wirkliche Anwesenheit des Tages (Zeitumstellung, M2) — sonst nähme der Antrag an, was die
      Genehmigung später abweist, und er bliebe hängen. */
   const wirksamePause = pauseFuerKorrektur(m, von.personId, datum, pauseGegeben ? pause : undefined);
-  if (pauseZuLang(start, ende, wirksamePause, datum))
+  /* GD-B1: ein schon erfasster zweiter Abschnitt (geteilter Dienst) gehört zur Anwesenheit des Tages — wie bei der Genehmigung. */
+  const z2Antrag = (m.erfassung || {})[`${von.personId}|${datum}`];
+  if (pauseZuLang(start, ende, wirksamePause, datum, z2Antrag && z2Antrag.zweiterAbschnitt))
     return { status: 422, grund: pauseGegeben ? "Die Pause muss kürzer sein als die Anwesenheit von Beginn bis Ende."
       : `Ohne Angabe gilt die bisherige Pause (${wirksamePause} min) — sie muss kürzer sein als die Anwesenheit von Beginn bis Ende. Bitte die Pause angeben.` };
   if (grund.length < KORREKTUR_GRUND_MIN || grund.length > KORREKTUR_GRUND_MAX)
@@ -85,6 +101,9 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
   const stempel = (m.einstempeln || {})[schluessel];
   if (!objekt(stempel))
     return { status: 404, grund: "An diesem Tag gibt es keinen Stempel von dir. Eine Zeit ohne Stempel bestätigst du unter „Zeiten bestätigen“." };
+  /* ZEIT-B Schritt 3 (fail-closed): an einen Stempel mit unbekanntem Zeitmodell wird kein Antrag angehängt. */
+  const zm = schreibwegPruefen(stempel, String(datum));
+  if ("code" in zm) return { status: 409, code: zm.code, art: zm.code, grund: zm.grund };
   const bisher = Array.isArray(stempel.antraege) ? stempel.antraege : [];
   if (bisher.some((a) => a && a.status === "offen"))
     return { status: 409, grund: "Für diesen Tag liegt schon ein offener Antrag vor." };
@@ -107,6 +126,8 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
       ...(ist.pause !== undefined ? { pause: ist.pause } : {}) } : null,
     status: "offen",
     entschieden: null,
+    ...(opt && opt.selbstKlaerung === true ? { selbstKlaerung: true } : {}),
+    ...(opt && opt.selbstKlaerung === true && typeof opt.klaerungBis === "string" ? { klaerungBis: opt.klaerungBis } : {}),
   };
   const eintrag = { ...stempel, antraege: [...bisher, antrag] };
   return { antrag, eintrag, mandant: { ...m, einstempeln: { ...(m.einstempeln || {}), [schluessel]: eintrag } } };
@@ -120,8 +141,10 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute) {
  * @param {{personId: (string|number|null), name?: (string|null), rolle?: (string|null)}} durch  wer entscheidet
  * @param {Date} jetzt
  * @param {string} korrekturId  Kennung des Korrekturereignisses (nur bei „genehmigt")
- * @param {{nachWiederoeffnung?: (string|null)}} [zusatz]  WP-16: Kennung der Wiederöffnung des Monats für das Korrekturereignis
- * @returns {{status: number, grund: string} | {mandant: object, eintrag: object, antrag: object, erfassung?: object, ereignis?: object, hinweise?: Array<{code: string, text: string}>}}
+ * @param {{nachWiederoeffnung?: (string|null), gleicheIdentitaet?: boolean, betreiberFreigabe?: {grund: string, notweg?: string}, nachklaerung?: {grund: string}}} [zusatz]  WP-16: Kennung der Wiederöffnung des Monats für das
+ *   Korrekturereignis; W67: gleicheIdentitaet — entscheidende und betroffene Person sind dieselbe (Personalnummer, vom Aufrufer geprüft);
+ *   W78 F4: betreiberFreigabe — Genehmigung im Ein-Personen-Betrieb durch den Betreiber (nur vom Server gesetzt)
+ * @returns {{status: number, grund: string, code?: string} | {mandant: object, eintrag: object, antrag: object, erfassung?: object, ereignis?: object, hinweise?: Array<{code: string, text: string}>}}
  */
 export function antragEntscheiden(m, r, durch, jetzt, korrekturId, zusatz = {}) {
   const { personId, datum, antragId, entscheidung } = r || {};
@@ -141,7 +164,12 @@ export function antragEntscheiden(m, r, durch, jetzt, korrekturId, zusatz = {}) 
     return { status: 422, grund: `Eine Ablehnung braucht eine Begründung (${KORREKTUR_GRUND_MIN}–${KORREKTUR_GRUND_MAX} Zeichen).` };
 
   /** @type {any} */
-  const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}) };
+  const entschieden = { durch: wer(durch), wann: jetzt.toISOString(), ...(begruendung ? { begruendung } : {}),
+    ...(zusatz && zusatz.betreiberFreigabe && entscheidung === "genehmigt" ? { betreiberFreigabe: { grund: String(zusatz.betreiberFreigabe.grund),
+      /* W193: Notweg Datenrettung (nur mit Schalter vom Server gesetzt) */
+      ...(typeof zusatz.betreiberFreigabe.notweg === "string" ? { notweg: zusatz.betreiberFreigabe.notweg } : {}) } } : {}),
+    /* W193: nachträglicher Klärungsweg nach Fristende (nur mit Schalter vom Server gesetzt) */
+    ...(zusatz && zusatz.nachklaerung && entscheidung !== "zurueckgezogen" ? { nachklaerung: { grund: String(zusatz.nachklaerung.grund) } } : {}) };
   let basis = m;
   let erg = {};
   if (entscheidung === "genehmigt") {
@@ -151,9 +179,12 @@ export function antragEntscheiden(m, r, durch, jetzt, korrekturId, zusatz = {}) 
     if (istStand(antrag.ist) !== istStand((m.erfassung || {})[schluessel]))
       return { status: 409, grund: "Der Antrag ist überholt: Die Ist-Zeit wurde nach dem Antrag geändert. "
         + "Bitte ablehnen (mit Hinweis auf die Änderung) oder einen neuen Antrag stellen lassen." };
+    /* W193: die Nachklärung gehört an die Entscheidung, nicht an das Korrekturereignis. */
+    const zusatzK = { ...(zusatz || {}) };
+    delete zusatzK.nachklaerung;
     const k = korrekturAnhaengen(m, { personId: String(personId), datum, start: antrag.vorschlag.start, ende: antrag.vorschlag.ende,
       pause: antrag.vorschlag.pause, grund: `Antrag ${antrag.id}: ${antrag.grund}`.slice(0, KORREKTUR_GRUND_MAX) },
-    wer(durch), jetzt, korrekturId, { ...zusatz, antrag: { id: antrag.id, vonPersonId: antrag.von ? antrag.von.personId : null } });
+    wer(durch), jetzt, korrekturId, { ...zusatzK, antrag: { id: antrag.id, vonPersonId: antrag.von ? antrag.von.personId : null } });
     if ("status" in k) return k;
     basis = k.mandant;
     erg = { erfassung: k.erfassung, ereignis: k.ereignis, hinweise: k.hinweise, hinweis: k.hinweis };

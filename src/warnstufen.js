@@ -1,7 +1,10 @@
 /* ==========================================================================
    WARNEN STATT SPERREN (E-19)
 
-   Keine Regel verhindert die Entscheidung eines berechtigten Menschen.
+   Betriebliche und planerische Regeln warnen mit Bestätigung; die 9
+   gesetzlichen/Schutz-Befundarten (`sperrt: true`, s. `w5SperrKlassifikation()`
+   in `server/lib/bestaetigungen.mjs`) sowie unbekannte Kennungen bleiben
+   fail-closed gesperrt (`BE-10B Variante A`).
    Jeder Befund trägt eine Stufe:
    - hinweis:  Information, nichts zu bestätigen
    - achtung:  betriebliche Vorgabe, Tarif oder Personalkonflikt — ein Klick
@@ -15,6 +18,7 @@
 import { addDays } from "./regelwerk.js";
 import { BEFUND_KATALOG, sperrtBefund, befundText, protokollFuellstand } from "../server/lib/bestaetigungen.mjs";
 export { BEFUND_KATALOG, befundText, protokollFuellstand };
+export { HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten } from "../server/lib/bestaetigungen.mjs";
 
 export const WARNSTUFEN = {
   hinweis: { rang: 1, label: "Hinweis", ton: "neutral" },
@@ -28,20 +32,21 @@ export const WARNSTUFEN = {
  * Bewerbung, Selbstplanung, Zuschlag, Übernahme, Einsprung und Tausch
  * blockiert), false = warnt (Bestätigung mit Protokoll).
  *
- * Bis zur fachlichen Entscheidung des Nutzers gilt die strenge Variante des
- * Integrationsstands (Kette B): Was dort eine Einteilung verhinderte und
- * rechtlich oder technisch begründet ist, sperrt weiter. Nur, was eine
- * betriebliche Vorgabe oder ein Wunsch ist, wird zur Warnung. Wer das ändern
- * will, ändert es hier — und nur hier (pruefungen/review-wp10.test.js).
+ * Verbindliche Abgrenzung (`BE-10B Variante A`, s. `w5SperrKlassifikation()`
+ * in `server/lib/bestaetigungen.mjs`): Die 9 gesetzlichen/Schutz-Befundarten
+ * (`sperrt: true`) sowie unbekannte Kennungen bleiben fail-closed gesperrt;
+ * betriebliche Vorgaben, interne Vorgaben (`vorgabeMuss`/`Soll`/`Offen`) und
+ * Wünsche warnen mit Bestätigung. Änderungen erfolgen ausschließlich in
+ * `BEFUND_KATALOG` (`server/lib/bestaetigungen.mjs`; `pruefungen/review-wp10.test.js`).
  */
 /* Die Tabelle steht im Befundkatalog des Servers (server/lib/bestaetigungen.mjs),
    damit Oberfläche und Server dieselbe Entscheidung treffen: Der Server weist
    eine Bestätigung ab, die einen sperrenden Befund wegbestätigen soll.
-   Sperrend: nicht im Bestand, harte Schutzbefunde, keine Nacht, kein
+   Sperrend (9): nicht im Bestand, harte Schutzbefunde, keine Nacht, kein
    Alleindienst, Höchstzahl Dienste je Woche, gesetzliche Qualifikation,
-   Einweisung je Gerät, Ruhezeit unter 11 h. Warnend: betriebliche
-   Qualifikation, Ruhezeit über dem Gesetz, Verfügbarkeit, Teilzeit, Dienste
-   in Folge, Abwesenheit (der Dialog bietet das Aufheben an). */
+   Nachweis nach § 34a GewO, Einweisung je Gerät, Ruhezeit unter 11 h.
+   Warnend: betriebliche Qualifikation, Ruhezeit über dem Gesetz, Verfügbarkeit,
+   Teilzeit, Dienste in Folge, Abwesenheit (der Dialog bietet das Aufheben an). */
 export const SPERR_REGELN = Object.freeze(Object.fromEntries(Object.entries(BEFUND_KATALOG).map(([k, v]) => [k, v.sperrt])));
 /** Sperrt diese Befundart? Unbekannte sperren (fail-closed). */
 export const sperrtArt = sperrtBefund;
@@ -91,6 +96,11 @@ export function abwesenheitTagAufheben(abwesenheiten, personId, datum, neueId) {
   }
   return { abwesenheiten: aus, aufgehoben };
 }
+
+/** Die handelnde Person fürs Protokoll. `sitz.rolle` ist in der App immer „kunde" (nur der Betreiber
+    weicht ab); die tatsächliche Rolle steht an der Person. */
+export const handelndePerson = (sitz) => { const p = (sitz && sitz.person) || null;
+  return { personId: p ? p.id : null, name: p ? `${p.vorname} ${p.nachname}` : "unbekannt", rolle: (p && p.rolle) || (sitz ? sitz.rolle : null) }; };
 
 /**
  * Einträge für das Bestätigungsprotokoll aus dem, was der Warndialog

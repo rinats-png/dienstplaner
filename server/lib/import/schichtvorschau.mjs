@@ -2,8 +2,8 @@
    IMP-6 — Schichtmodelle im Import: Analyse und Vorschau (rein, OHNE Schreiben)
 
    Verdrahtet die Bibliothek schichtmodelle.mjs in /api/import (art=schichtzyklus) als reines Leseergebnis. Hier wird
-   nichts gespeichert, nichts in den Bestand geschrieben, nichts protokolliert. Die Übernahme der Modelle fehlt
-   bewusst (Datenmodellentscheidung „mehrere Modelle je Person“ beim Betreiber).
+   nichts gespeichert, nichts in den Bestand geschrieben, nichts protokolliert. Die Übernahme (A2, mit Prüfzeitraum und
+   arbeitszeitrechtlicher Prüfung im Faden) steht in schichtuebernahme.mjs.
 
    Datenschutz der Ausgabe (gleiche Regel wie die Altplan-Vorschau):
    - Freitext aus der Datei wird nicht zurückgegeben. Unbekannte Dienstbezeichnungen erscheinen nur als laufender Index
@@ -26,6 +26,8 @@
 
 import { modelleLesen, zuordnungenLesen, MODELL_FELDER, FREI } from "./schichtmodelle.mjs";
 import { zellText } from "./personen.mjs";
+import { altplanStrukturAusTabelle } from "../intelligence/funktionen/altplan-tabelle.mjs";
+import { ABWESENHEIT_HINWEIS } from "../intelligence/funktionen/altplan.mjs";
 import { createHash } from "node:crypto";
 import { schichtErgebnisHolen, schichtErgebnisMerken, _zaehler } from "./schichtcache.mjs";
 import { norm as bezeichnungNormalisiert, abwesend as abwesenheitsBezeichnung } from "../bezeichnungen.mjs";
@@ -34,23 +36,101 @@ import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, pruefeZuordnungen, geaend
 import { abgeschlosseneMonate } from "../monatsabschluss.mjs";
 
 export const VORSCHAU_GRENZEN = Object.freeze({ zyklusTageMax: 10000, zeilenMax: 10000, zellMax: 100, modelleAnzeige: 50, zeilenJeEintrag: 20, unbekanntAnzeige: 50, dienstartenAnzeige: 30 });
-export const HINWEIS_NUR_VORSCHAU = "Schichtmodelle werden noch nicht übernommen. Dies ist nur eine Vorschau, es wird nichts gespeichert.";
+/** A2: Ohne Prüfzeitraum ist die Vorschau nur eine Strukturvorschau; übernommen wird erst nach der arbeitszeitrechtlichen Prüfung. */
+export const HINWEIS_ZEITRAUM = "Für die Übernahme bitte einen Prüfzeitraum wählen: Die Schichtmodelle und Zuordnungen werden dann arbeitszeitrechtlich geprüft. Gespeichert wird erst nach ausdrücklicher Bestätigung.";
+export const HINWEIS_GEPRUEFT = "Arbeitszeitrechtlich geprüft für den gewählten Zeitraum. Modelle und Zuordnungen mit Befund werden nur auf ausdrückliche Wahl übernommen. Gespeichert wird erst nach ausdrücklicher Bestätigung.";
 
 const G = VORSCHAU_GRENZEN;
 const ROLLE = Object.freeze({ modell: "Modell", tag: "Tag", dienst: "Dienst", personalnummer: "Personalnummer", beginn: "Beginn", versatz: "Versatz" });
 const kappen = (l, n = G.zeilenJeEintrag) => l.slice(0, n);
 const kopfVon = (zeilen) => (Array.isArray(zeilen) && Array.isArray(zeilen[0]) ? zeilen[0] : []);
 
-/** Nur Kopfzeilen prüfen: welche Blätter sehen wie Modell- bzw. Zuordnungstabelle aus. */
+/** Nur Kopfzeilen prüfen (bis zu 10 führende Zeilen für versetzte Überschriften): welche Blätter sehen wie Modell- bzw. Zuordnungstabelle aus. */
 export function blaetterErkennen(blaetter) {
   let modell = null, zuordnung = null;
   (Array.isArray(blaetter) ? blaetter : []).forEach((b, i) => {
-    const kopf = kopfVon(b && b.zeilen);
-    if (!kopf.length) return;
-    if (modell === null && (modelleLesen({ zeilen: [kopf], dienstarten: [] }).fehlendePflicht || [1]).length === 0) { modell = i; return; }
-    if (zuordnung === null && (zuordnungenLesen({ zeilen: [kopf], personen: [], modelle: [] }).fehlendePflicht || [1]).length === 0) zuordnung = i;
+    const zeilen = Array.isArray(b && b.zeilen) ? b.zeilen : [];
+    const maxKopf = Math.min(zeilen.length, 10);
+    for (let r = 0; r < maxKopf; r++) {
+      const kopf = Array.isArray(zeilen[r]) ? zeilen[r] : [];
+      if (!kopf.length) continue;
+      if (modell === null && (modelleLesen({ zeilen: [kopf], dienstarten: [] }).fehlendePflicht || [1]).length === 0) { modell = i; return; }
+      if (zuordnung === null && (zuordnungenLesen({ zeilen: [kopf], personen: [], modelle: [] }).fehlendePflicht || [1]).length === 0) { zuordnung = i; return; }
+    }
   });
   return { modell, zuordnung };
+}
+
+/**
+ * Datenschutzkonforme Strukturvorschau für Altpläne (Listen, Matrizen, transponiert, Wochenpläne,
+ * Mehrfachblöcke, Legenden, Wochentags-Gegenprüfung, Mehrfachschichten & Scoped Mappings).
+ * Rein lesend: speichert nichts, gibt keine Namen/Personalnummern/Diagnosen/unbekannten Kürzeltexte aus.
+ */
+export function altplanStrukturVorschau({ tabelle, mandant, jahr, monat, kw, dateiname, format = "tabelle", blatt, seite, mappings, standortId, vorlageId } = {}) {
+  const struktur = altplanStrukturAusTabelle(tabelle, {
+    jahr,
+    monat,
+    kw,
+    dateiname,
+    format,
+    blatt,
+    seite,
+    dienstarten: (mandant && mandant.dienstarten) || [],
+    personen: (mandant && mandant.personen) || [],
+    mappings,
+    mandantId: mandant && typeof mandant.id === "string" ? mandant.id : undefined,
+    standortId,
+    vorlageId,
+  });
+  const zustandsZaehler = { dienst: 0, leer: 0, dienstfrei: 0, abwesenheit: 0, nicht_sichtbar: 0, nicht_lesbar: 0 };
+  const personenKonflikte = { mehrdeutig: 0, ocrVerdacht: 0, nummerKonflikt: 0, aehnlich: 0 };
+  const gesehenePersonKonflikte = new Set();
+  for (const e of struktur.eintraege) {
+    if (Object.prototype.hasOwnProperty.call(zustandsZaehler, e.zellZustand)) zustandsZaehler[e.zellZustand]++;
+    const pa = e.personAbgleich;
+    if (pa && !pa.sicher && pa.art !== "unbekannt") {
+      const pk = `${e.blockId}|${e.quelle?.zeile || ""}|${e.quelle?.spalte || ""}|${pa.art}`;
+      if (!gesehenePersonKonflikte.has(pk)) {
+        gesehenePersonKonflikte.add(pk);
+        if (pa.art === "personalnummer-ocr") personenKonflikte.ocrVerdacht++;
+        else if (pa.art === "personalnummer-konflikt") personenKonflikte.nummerKonflikt++;
+        else if (pa.art === "personalnummer-aehnlich") personenKonflikte.aehnlich++;
+        else if (pa.art === "name-mehrdeutig" || pa.art === "personalnummer-mehrdeutig") personenKonflikte.mehrdeutig++;
+      }
+    }
+  }
+  const mehrfachSchichten = [];
+  for (const [key, list] of Object.entries(struktur.eintraegeProPersonTag)) {
+    const dienste = list.filter((x) => x.zellZustand === "dienst");
+    if (dienste.length > 1) {
+      mehrfachSchichten.push({
+        blockId: dienste[0].blockId,
+        datum: dienste[0].datum,
+        anzahl: dienste.length,
+        ueberMitternacht: dienste.some((x) => x.ueberMitternacht),
+        geteilt: dienste.some((x) => x.geteilt),
+        quellen: dienste.map((x) => x.quelle),
+      });
+    }
+    void key;
+  }
+  return {
+    ok: struktur.status !== "nicht_erkannt",
+    status: struktur.status,
+    ...(struktur.grund ? { grund: struktur.grund } : {}),
+    bloecke: struktur.bloecke,
+    zustandsZaehler,
+    abwesenheit: zustandsZaehler.abwesenheit > 0 ? { hinweis: ABWESENHEIT_HINWEIS, anzahl: zustandsZaehler.abwesenheit } : null,
+    mehrfachSchichten,
+    personenKonflikte,
+    legende: {
+      legendeHash: struktur.legende.legendeHash,
+      anzahlEintraege: struktur.legende.eintraege.length,
+      konflikte: struktur.legende.konflikte,
+    },
+    unbekannteKuerzel: struktur.unbekannteKuerzel,
+    rueckfragen: struktur.rueckfragen,
+  };
 }
 
 /** Spalten nur mit der festen Rollenbezeichnung, nie mit dem Überschriftstext der Datei. */
@@ -59,6 +139,8 @@ const spaltenAus = (sp) => sp.map((s) => ({ index: s.index, feld: s.feld, kopf: 
 const LANG = "x".repeat(G.zellMax + 1);
 const zuLang = (c) => (typeof c === "string" && c.length > G.zellMax) || (c !== null && typeof c === "object" && typeof c.text === "string" && c.text.length > G.zellMax);
 const gekuerzt = (zeilen) => (Array.isArray(zeilen) ? zeilen.map((r) => (Array.isArray(r) && r.some(zuLang) ? r.map((c) => (zuLang(c) ? LANG : c)) : r)) : zeilen);
+/** Dieselbe Kürzung für die arbeitszeitrechtliche Prüfung (A2), damit Vorschau und Prüfung dieselben Zellen sehen. */
+export const zeilenGekuerzt = gekuerzt;
 const zuViele = (z) => Array.isArray(z) && z.length - 1 > G.zeilenMax;
 const ZU_GROSS = { ok: false, code: "PRUEFUMFANG_ZU_GROSS", nachricht: "Die Tabelle hat zu viele Zeilen für eine Vorschau. Bitte die Datei teilen." };
 
@@ -218,6 +300,9 @@ function eingabeHash({ mandant, modellZeilen, zuordnungZeilen, zuordnung, heute 
   /* Mehrere Modelle je Person (IMP-6 Teil 2): das Ergebnis hängt auch vom Tag und von Modellen, Abschlüssen und Freigaben ab. */
   teil("H", heute); teil("SM", (mandant && mandant[MODELLE_FELD]) || []);
   teil("MA", mandant ? abgeschlosseneMonate(mandant) : []); teil("FG", mandant ? freigegebeneMonate(mandant) : []);
+  teil("VO", mandant && mandant.veroeffentlichung && typeof mandant.veroeffentlichung === "object"
+    ? Object.keys(mandant.veroeffentlichung).filter((k) => mandant.veroeffentlichung[k] && typeof mandant.veroeffentlichung[k] === "object" && !Array.isArray(mandant.veroeffentlichung[k])).sort()
+    : []);
   return h.digest("hex");
 }
 

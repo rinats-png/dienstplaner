@@ -120,8 +120,11 @@ export function haltObergrenze() {
    (werkzeug/ablage-sicherung.mjs). Nur das wird gehalten.
    Unbekannte Stores: gehalten (die sichere Richtung für die Konsistenz).
    --------------------------------------------------------------------------- */
-const OHNE = { "centric": ["token:", "tokencode:", "zweifaktor-nachweis:"] };
-const NUR = { "centric-sitzungen": ["sk:", "skw:", "skraum:"] };
+const OHNE = { "centric": ["token:", "tokencode:", "zweifaktor-nachweis:", "f7b:"] };
+const NUR = {
+  "centric-sitzungen": ["sk:", "skw:", "skraum:"],
+  "centric-ki-lauf": ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:hb:", "ki:kosten:"],
+};
 const FLUECHTIG = new Set(["centric-accountsitzungen", "centric-takt"]);
 
 /** @param {string} store @param {string} schluessel */

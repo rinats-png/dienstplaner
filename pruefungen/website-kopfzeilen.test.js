@@ -93,11 +93,17 @@ describe("Pflicht-Kopfzeilen", () => {
     expect(wert("X-Frame-Options")).toBe("DENY");
   });
 
-  it("HSTS: mindestens ein Jahr; kein includeSubDomains (App und Website teilen die Hauptdomain, Betreiberentscheidung offen)", () => {
+  it("HSTS: mindestens ein Jahr mit includeSubDomains (ohne preload, W19-P2-03)", () => {
     const w = wert("Strict-Transport-Security") || "";
     const alter = Number((w.match(/max-age=(\d+)/) || [])[1]);
     expect(alter).toBeGreaterThanOrEqual(31536000);
-    expect(w).not.toMatch(/includeSubDomains|preload/i);
+    expect(w).toContain("includeSubDomains");
+    expect(w).not.toMatch(/preload/i);
+  });
+
+  it("COOP und CORP setzen same-origin (W19-P2-03)", () => {
+    expect(wert("Cross-Origin-Opener-Policy")).toBe("same-origin");
+    expect(wert("Cross-Origin-Resource-Policy")).toBe("same-origin");
   });
 
   it("Permissions-Policy sperrt Standort, Kamera, Mikrofon, Zahlung", () => {
@@ -105,8 +111,9 @@ describe("Pflicht-Kopfzeilen", () => {
     for (const f of ["geolocation", "camera", "microphone", "payment"]) expect(w, f).toContain(`${f}=()`);
   });
 
-  it("Server-Kopfzeile wird entfernt", () => {
+  it("Server- und Via-Kopfzeilen werden entfernt", () => {
     expect(HEADER).toMatch(/^\s*-Server\s*$/m);
+    expect(HEADER).toMatch(/^\s*-Via\s*$/m);
   });
 
   it("Antworten werden komprimiert (encode zstd gzip)", () => {

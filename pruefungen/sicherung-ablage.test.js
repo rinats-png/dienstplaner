@@ -342,7 +342,7 @@ describe("BE-1: Wiederherstellen ohne gültiges Konto-Widerrufbuch", () => {
     const { neu, k, raumA } = await nurDatenZurueck();
     await gesperrt(k.email);
     // Rückweg §6 Schritt 5.
-    await G.kontowiderrufbuchNeu({ zustand: zustandVon(neu), daten: neu, serverPruefen: false });
+    await G.kontowiderrufbuchNeu({ zustand: zustandVon(neu), daten: neu, serverPruefen: false, alteZugaengeFreigeben: "PRUEF-SA" });
     await offen(k.email, raumA);
     // Ein vorhandenes Buch ersetzt der Befehl nie.
     await expect(G.kontowiderrufbuchNeu({ zustand: zustandVon(neu), daten: neu, serverPruefen: false }))

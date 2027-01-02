@@ -61,33 +61,54 @@
    - gesendet, gescheitert und uebersprungen sind endgültig.
    - Crash-Fenster: Bricht ein Prozess nach dem externen Versand, aber vor dem
      Abschluss des Status ab, steht der Status auf „offen“. Nach OFFEN_FRIST
-     wiederholt nachfassen() den Versuch mit demselben Idempotency-Key (Mail,
-     beim Anbieter 24 Stunden wirksam) bzw. demselben Topic (Push, ersetzt
-     ein noch nicht abgeholtes Duplikat). Ein Rest bleibt: Sendet der Anbieter
-     nach mehr als 24 Stunden oder hat das Gerät die erste Push-Nachricht
-     schon abgeholt, kann sie ein zweites Mal ankommen. Höchstens
-     versucheMax() Versuche insgesamt.
+     wiederholt nachfassen() den Versuch mit demselben Idempotenzschlüssel
+     (Mail: bei Resend als Idempotency-Key, 24 Stunden wirksam; bei SMTP als
+     deterministische Message-ID aus opt.idempotenz, Deduplizierung hängt vom
+     empfangenden Mailserver ab) bzw. demselben Topic (Push, ersetzt ein noch
+     nicht abgeholtes Duplikat). Ein Rest bleibt: Sendet der Anbieter nach mehr
+     als 24 Stunden, dedupliziert der Mailserver nicht anhand der Message-ID
+     oder hat das Gerät die erste Push-Nachricht schon abgeholt, kann sie ein
+     zweites Mal ankommen. Höchstens versucheMax() Versuche insgesamt.
 
    Push-Register: push:<raum>:<mandantId>:<personId> — eine Anmeldung je
    Person (ein Gerät). Abmelden (E-9) entfernt sie nur, wenn sie zum Gerät
    gehört, das sich abmeldet (gleicher Endpunkt); ohne Angabe zum Gerät
    (ältere Oberfläche) wie bisher immer. Der alte Schlüssel push:<raum>:<personId> trug keinen
    Betrieb; er wird nur übernommen, wenn die Kennung im Raum in genau einem
-   Betrieb vorkommt — sonst bleibt er liegen und wird nie benutzt.
+   Betrieb vorkommt — sonst bleibt er liegen und wird nie benutzt. Eine
+   Anmeldung von vor dem Entfernen des Betriebs erbt ein wieder eingefügter
+   nicht (betriebsfolge.mjs).
+
+   Empfänger ist nur, wer im Betrieb gilt und dessen Zugänge nicht ruhen
+   (personengueltig.mjs, aktivePerson) — geprüft bei jedem Versuch.
    ========================================================================== */
 
 import { createHash, createHmac } from "node:crypto";
 import { istProduktion } from "./umgebung.mjs";
-import { sendeMail, anwendungsAdresse } from "./post.mjs";
-import { smtpStatus } from "./post-smtp.mjs";
+import { hmacMitUebergang } from "./pfeffer-pruefen.mjs";
+import { sendeMail, anwendungsAdresse, mailwegKonfiguriert } from "./post.mjs";
+import { vorlageRendern } from "./email-design/index.mjs";
 import { sendePush } from "./webpush.mjs";
+import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
+import { krankMitteilungUeberholt } from "./krankmeldung.mjs";
 import { bestandLesenStreng as bestandLesen } from "./bestand.mjs";
 import { hinweis, pushZiel, betrifftEntwurf, backoffPlan, versucheMax, naechsterVersuch,
   kontingente, kontingentTag, naechsterKontingentTag, kanalAus, einzeilig } from "./zustellregeln.mjs";
 import { zustellEreignis } from "./zustellzaehler.mjs";
+import { resturlaubHinweisNieHinaus } from "./resturlaub-hinweise.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
+import { heuteBerlin } from "./zeiterfassung.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
+import { personenFeedsWiderrufen } from "./feedwiderruf.mjs";
+import { ausfallketteMasterAn } from "./ausfallkette.mjs";
+
+export const istAusfallketteNid = (nid) => typeof nid === "string" && nid.startsWith("n-ausfall-");
 
 export const KANAELE = ["mail", "push"];
 const ENDGUELTIG = ["gesendet", "uebersprungen", "gescheitert"];
@@ -129,11 +150,16 @@ export function eindeutigImRaum(bestand, personId) {
 
 /** Die Push-Anmeldung der Person — mit Übernahme des alten Schlüssels. */
 export async function pushAnmeldung(store, raum, bestand, mandantId, personId) {
+  /* Ohne Zeitangabe gilt eine Anmeldung nach einem Entfernen des Betriebs als älter (fail-closed). */
+  const gilt = async (schluessel) => {
+    const meta = await store.getMetadata(schluessel).catch(() => null);
+    return !bindungEntwertet(bestand, mandantId, meta && meta.metadata && meta.metadata.zeit);
+  };
   const neu = await store.get(pushSchluessel(raum, mandantId, personId), { type: "json" }).catch(() => null);
-  if (neu) return neu;
+  if (neu) return (await gilt(pushSchluessel(raum, mandantId, personId))) ? neu : null;
   if (!eindeutigImRaum(bestand, personId)) return null;
   const alt = await store.get(altPushSchluessel(raum, personId), { type: "json" }).catch(() => null);
-  if (!alt) return null;
+  if (!alt || !(await gilt(altPushSchluessel(raum, personId)))) return null;
   await store.setJSON(pushSchluessel(raum, mandantId, personId), alt,
     { metadata: { zeit: new Date().toISOString(), uebernommen: "ja" } });
   await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
@@ -202,6 +228,35 @@ export async function pushAbmelden(store, raum, bestand, mandantId, personId, ge
     await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
 }
 
+/**
+ * AU-3 (Audit 15.12.2026): Wird der Zugangscode einer Person gesperrt, endet auch die Push-Anmeldung der Person — sonst
+ * ginge jede Mitteilung weiter an das Gerät des gesperrten Zugangs. Es gilt die Anmeldung der Person (je Person ein Gerät,
+ * keine Zuordnung zum Code); sie wird wie beim Abmelden entfernt (neuer und, wenn die Kennung im Raum eindeutig ist,
+ * alter Schlüssel). Wer weiter einen anderen gültigen Zugang hat, meldet das Gerät neu an (strenger, nie weiter).
+ * Konten ohne Person bleiben unberührt; der Betrieb kommt aus `mandantId`, ohne Kennung nur bei eindeutiger Stelle (ohneKennungEindeutig).
+ * @param {any} store
+ * @param {any[]} konten  die gesperrten Konten (Raum `bestand`, Betrieb, Person)
+ * @param {(raum: string) => Promise<any>} bestandVon  liefert den Bestand des Raums (oder null)
+ * @returns {Promise<number>} wie vielen Personen die Anmeldung entzogen wurde
+ */
+export async function pushDerGesperrtenEntfernen(store, konten, bestandVon) {
+  const raeume = new Map();
+  let n = 0;
+  for (const k of konten) {
+    if (!istObjekt(k) || typeof k.bestand !== "string" || !k.bestand || k.person === null || k.person === undefined || k.person === "") continue;
+    if (!raeume.has(k.bestand)) raeume.set(k.bestand, await Promise.resolve(bestandVon(k.bestand)).catch(() => null));
+    const bestand = raeume.get(k.bestand);
+    const ms = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+    /* Ohne Kennung nur nach der Bindungsregel (W243/W225): genau ein Betrieb an Stelle 0, sonst wird nichts geraten. */
+    const mandantId = typeof k.mandantId === "string" && k.mandantId ? k.mandantId
+      : (ohneKennungEindeutig(bestand, k.betrieb) ? ms[0].id : null);
+    if (typeof mandantId !== "string" || !mandantId) continue;
+    await pushAbmelden(store, k.bestand, bestand, mandantId, String(k.person));
+    n += 1;
+  }
+  return n;
+}
+
 /** Was die Person für diese Art bekommen möchte (ohne Prüfung der Wege). */
 export function gewuenscht(person, art) {
   const v = ZUSTELLARTEN[art];
@@ -212,7 +267,7 @@ export function gewuenscht(person, art) {
 
 const mailAdresse = (p) => {
   const a = typeof p.email === "string" ? p.email.trim() : "";
-  return a.includes("@") && a.length <= 254 ? a : null;
+  return a.includes("@") && a.length <= 254 && !/[\r\n\0]/.test(a) ? a : null;
 };
 
 /** Der Adresswert einer Sperre: HMAC mit dem Server-Schlüssel (CENTRIC_PFEFFER,
@@ -229,24 +284,87 @@ const mailAdresse = (p) => {
 const sperrWert = (adresse) => {
   const a = String(adresse).toLowerCase();
   const pfeffer = process.env.CENTRIC_PFEFFER;
-  if (pfeffer) return createHmac("sha256", pfeffer).update(`unzustellbar:${a}`).digest("hex").slice(0, 32);
+  if (typeof pfeffer === "string" && pfeffer.trim().length > 0)
+    return createHmac("sha256", pfeffer).update(`unzustellbar:${a}`).digest("hex").slice(0, 32);
   return istProduktion() ? null : h(a);
 };
-/** Gilt diese Sperre für diese Adresse? Nur mit Ursache „empfaenger“ (B2). */
+/** Gilt diese Sperre für diese Adresse? Nur mit Ursache „empfaenger“ (B2).
+ *  Im OP-13-PR-3-Übergang (`CENTRIC_PFEFFER_ALT` explizit gesetzt) wird rein lesend auch gegen den Alt-Pfeffer geprüft. */
 const sperreGilt = (sperre, an) => {
   const wert = sperrWert(an);
-  return wert !== null && istObjekt(sperre) && sperre.ursache === "empfaenger" && sperre.adresse === wert;
+  if (wert === null || !istObjekt(sperre) || sperre.ursache !== "empfaenger" || typeof sperre.adresse !== "string") return false;
+  const pfeffer = process.env.CENTRIC_PFEFFER;
+  if (typeof pfeffer === "string" && pfeffer.trim().length > 0) {
+    const a = String(an).toLowerCase();
+    return hmacMitUebergang(
+      sperre.adresse,
+      (p) => createHmac("sha256", p).update(`unzustellbar:${a}`).digest("hex").slice(0, 32),
+    ).ok;
+  }
+  return sperre.adresse === wert;
 };
+
+function planungVorlageId(n) {
+  if (istNotruf(n)) return "einspringen_angebot";
+  switch (n && n.art) {
+    case "planFreigegeben": return "plan_veroeffentlicht";
+    case "planGeaendert":
+    case "planVorlaeufig": return "plan_geaendert";
+    case "antragEntschieden": return "antrag_entschieden";
+    case "tauschAngebot": return "diensttausch";
+    case "krankmeldungEingegangen": return "krankmeldung_hinweis";
+    case "einspringen":
+    case "offeneSchicht": return "einspringen_angebot";
+    case "urlaubVerfaellt":
+    case "planBestaetigen":
+    case "zeitFehlt":
+    case "nachweisLaeuftAb":
+    case "aushang":
+    case "uebergabeFehlt":
+    case "einsatzZugesagt":
+    case "kiPauseVerlangt": return "erinnerung";
+    default: return "erinnerung";
+  }
+}
+
+const ERINNERUNG_THEMA_JE_ART = Object.freeze({
+  urlaubVerfaellt: "fristen",
+  nachweisLaeuftAb: "fristen",
+  planBestaetigen: "planung",
+  zeitFehlt: "rueckmeldung",
+  aushang: "allgemein",
+  uebergabeFehlt: "rueckmeldung",
+  einsatzZugesagt: "planung",
+  kiPauseVerlangt: "rueckmeldung",
+});
 
 /** Der Hinweis — nie der gespeicherte Titel oder Text (zustellregeln.mjs).
     Der Betriebsname ist eine Zeile ohne Steuerzeichen (B2: keine Kopfzeilen-Injektion). */
 function mailInhalt(m, n) {
   const t = hinweis(n);
   const name = einzeilig(m.name);
+  const vorlageId = planungVorlageId(n);
+  const thema = vorlageId === "erinnerung" && n && Object.prototype.hasOwnProperty.call(ERINNERUNG_THEMA_JE_ART, n.art)
+    ? ERINNERUNG_THEMA_JE_ART[n.art]
+    : undefined;
+  const monat = typeof n?.tag === "string" && /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(n.tag)
+    ? n.tag.slice(0, 7)
+    : undefined;
+  const gerendert = vorlageRendern(vorlageId, {
+    betrieb: name || undefined,
+    vorlaeufig: n?.art === "planVorlaeufig",
+    monat,
+    ...(thema ? { thema } : {}),
+    appUrl: anwendungsAdresse(),
+  });
+  const betreff = vorlageId === "erinnerung" && t.titel && t.titel !== "Neue Mitteilung"
+    ? einzeilig(`${t.titel} — ${name || "CENTRIC"}`, 180)
+    : (gerendert.betreff || `${t.titel} — ${name || "CENTRIC"}`);
   return {
-    betreff: `${t.titel} — ${name || "CENTRIC"}`,
-    text: [t.text, "", `Öffnen: ${anwendungsAdresse()}`, "", "———", `${name} · Dienstplanung mit CENTRIC`,
-      "Welche Benachrichtigungen du bekommst, stellst du in der Anwendung unter Mehr ein."].join("\n"),
+    betreff,
+    text: gerendert.text,
+    html: gerendert.html,
+    inlineBilder: gerendert.inlineBilder,
   };
 }
 
@@ -263,11 +381,15 @@ const platzGrenze = new Map();
  * fail-closed).
  * @returns {Promise<{schluessel: string, praefix?: string, k?: number}|null>}
  */
-async function platzBeanspruchen(store, praefix, limit) {
+export async function platzBeanspruchen(store, praefix, limit) {
   if (limit <= 0) return null;
   let k = Math.max(1, platzGrenze.get(praefix) || 1);
   while (k <= limit) {
-    if (await store.setJSONWennNeu(`${praefix}${k}`, { k })) { platzGrenze.set(praefix, k + 1); return { schluessel: `${praefix}${k}`, praefix, k }; }
+    if (await store.setJSONWennNeu(`${praefix}${k}`, { k })) {
+      if (platzGrenze.size > 5000) platzGrenze.clear();
+      platzGrenze.set(praefix, k + 1);
+      return { schluessel: `${praefix}${k}`, praefix, k };
+    }
     k += 1;
   }
   platzGrenze.set(praefix, limit + 1);
@@ -376,7 +498,7 @@ async function kontingentPruefen(store, { raum, m, n, p, kanal, jetzt }) {
  * Ein Kanal einer Mitteilung. Gibt "erledigt" (endgültig) oder "offen"
  * (später erneut anstoßen) zurück. Wirft nicht für Versandfehler.
  */
-async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr }) {
+async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr, ausfallketteAn = ausfallketteMasterAn() }) {
   /* Nachtrag 2 (F3): `jetzt` gilt für die Entscheidungen (Frist, Backoff,
      Kontingenttag); Claim und Status tragen die Zeit, zu der sie geschrieben
      werden (uhr()), und die Übernahme eines Claims misst gegen uhr(). Sonst
@@ -391,6 +513,17 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   if (st && ENDGUELTIG.includes(st.status)) {
     await store.delete(wk).catch(() => {});              // B3: ein liegengebliebener Wartesatz wird geräumt
     return "erledigt";
+  }
+  /* D-01 / L2 (Rollback-Kante): Bei abgeschaltetem Master-Schalter oder deaktiviertem Betriebs-Opt-in
+     keine `n-ausfall-*`-Mitteilungen weiter zustellen — VOR Claim/Status/Versuchszähler sicher zurückstellen
+     (es sei denn, die Mitteilung ist älter als ALTER_MAX_MS — dann normal endgültig als "alt" schließen). */
+  const erstelltPruef = Date.parse(n.erstellt || "");
+  if (istAusfallketteNid(n.id) && Number.isFinite(erstelltPruef) && jetzt - erstelltPruef <= ALTER_MAX_MS
+    && (ausfallketteAn !== true || !istObjekt(m.einstellungen)
+      || !istObjekt(m.einstellungen.ausfallkette) || m.einstellungen.ausfallkette.an !== true)) {
+    const naechster = new Date(uhr() + OFFEN_FRIST_MS).toISOString();
+    await store.setJSON(wk, { raum, mandantId: m.id, nid: String(n.id), kanal, naechster }).catch(() => {});
+    return "offen";
   }
   const bisher = st && Number.isInteger(st.versuche) ? st.versuche : 0;
   if (st && st.status === "offen" && jetzt - Date.parse(st.zeit || "") < OFFEN_FRIST_MS) return "offen";
@@ -441,7 +574,17 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   };
   await schreiben("offen");
   const status = (s, extra) => endgueltig(s, extra);
+  const istUnsicher = (x) => !!x && (
+    x.unsicher === true
+    || x.klasse === "unsicher"
+    || x.code === "VERSAND_UNSICHER"
+    || x.code === "VERSAND_UNSICHER_GESPERRT"
+  );
   const fehlschlag = async (r, code) => {
+    if (istUnsicher(r)) {
+      zustellEreignis(kanal, "endgueltig");
+      return endgueltig("gescheitert", { grund: "unsicher", code: "unsicher", klasse: "unsicher" });
+    }
     const klasse = r && (r.klasse === "dauerhaft" || r.klasse === "konfiguration") ? r.klasse : "temporaer";
     if (klasse === "dauerhaft") {
       zustellEreignis(kanal, "endgueltig");
@@ -453,7 +596,10 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
       return endgueltig("gescheitert", { grund: "versuche", code, klasse });
     }
     zustellEreignis(kanal, "zurueck");
-    const naechster = new Date(naechsterVersuch(versuch, jetzt, plan)).toISOString();
+    const retryAfterMs = r && Number.isInteger(r.retryAfterS) && r.retryAfterS > 0
+      ? Math.min(r.retryAfterS, 3600) * 1000
+      : 0;
+    const naechster = new Date(Math.max(naechsterVersuch(versuch, jetzt, plan), jetzt + retryAfterMs)).toISOString();
     await schreiben("fehler", { code, klasse, naechster });
     await store.setJSON(wk, { raum, mandantId: m.id, nid: String(n.id), kanal, naechster });
     return "offen";
@@ -466,8 +612,19 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   const erstellt = Date.parse(n.erstellt || "");
   if (!Number.isFinite(erstellt) || jetzt - erstellt > ALTER_MAX_MS) return status("uebersprungen", { grund: "alt" });
   if (!gewuenscht(p, n.art)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
-  if (p.anonym === true) return status("uebersprungen", { grund: "keinWeg" });
+  /* S1: Nichts geht an Geräte oder Adressen von Personen, die nicht (mehr) gelten — ausgeschieden, deaktiviert,
+     anonymisiert — oder deren Zugang nach einer Sperre ruht. Der Austrittstag zählt noch. */
+  if (!aktivePerson(m, p.id, kontingentTag(jetzt))) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
+  if (krankMitteilungUeberholt(m, n)) return status("uebersprungen", { grund: "erledigt" });
+  /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
+     CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */
+  if (resturlaubHinweisNieHinaus(raum, m, n)) return status("uebersprungen", { grund: "testraum" });
+
+  /* PUSH-1: Zustellung an Geräte gesperrt (Sicherheitsabschaltung): endgültig übersprungen, kein Versuch, keine
+     Wiederholung und kein Nachholen nach der Aufhebung (sonst käme danach ein Schwall alter Hinweise). Die Mitteilung
+     bleibt in der Anwendung; Mail ist nicht betroffen. */
+  if (kanal === "push" && pushBetriebBeobachten().zustellungGesperrt) return status("uebersprungen", { grund: "push-gesperrt" });
 
   let an = null, anmeldung = null;
   if (kanal === "mail") {
@@ -517,9 +674,14 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
 
   const opt = `${h(n.id)}-${kanal}-${idemVersuch}`;
   if (kanal === "mail") {
-    const { betreff, text } = mailInhalt(m, n);
-    const r = /** @type {any} */ (await sendeMail(an, betreff, text, { idempotenz: opt, dringend: istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend })
-      .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
+    const { betreff, text, html, inlineBilder } = mailInhalt(m, n);
+    const r = /** @type {any} */ (await sendeMail(an, betreff, text, {
+      html,
+      inlineBilder,
+      idempotenz: opt,
+      dringend: istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend,
+    })
+      .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer", ...(istUnsicher(e) ? { unsicher: true } : {}) })));
     if (r.ok) {
       if (!r.trocken) zustellEreignis("mail", "zugestellt");
       return status("gesendet", r.trocken ? { trocken: true } : {});
@@ -536,14 +698,20 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   /* Nachtrag 2 (F4): Notrufe und dringende Arten mit hoher Dringlichkeit
      (Web Push „Urgency: high“ — das Gerät stellt sie auch im Ruhezustand zu). */
   const dringend = istNotruf(n) || !!(ZUSTELLARTEN[n.art] || {}).dringend;
-  const r = /** @type {any} */ (await sendePush(anmeldung, t.titel, t.text, pushZiel(n), { topic: h(n.id), dringend })
+  const r = /** @type {any} */ (await sendePush(anmeldung, t.titel, t.text, pushZiel(n), { topic: h(n.id), dringend, jetzt })
     .catch((e) => ({ ok: false, fehler: String(e), klasse: "temporaer" })));
   if (r.ok) {
     if (!r.trocken) zustellEreignis("push", "zugestellt");
     return status("gesendet", r.trocken ? { trocken: true } : {});
   }
   if (r.erloschen) {
-    await store.delete(pushSchluessel(raum, m.id, p.id)).catch(() => {});
+    /* Nur die Anmeldung löschen, deren Endpunkt tatsächlich 404/410 gemeldet hat — eine inzwischen
+       neu registrierte Anmeldung derselben Person bleibt erhalten. */
+    const pk = pushSchluessel(raum, m.id, p.id);
+    const aktuell = await store.get(pk, { type: "json" }).catch(() => undefined);
+    if (aktuell === null || (istObjekt(aktuell) && aktuell.endpoint === anmeldung.endpoint)) {
+      await store.delete(pk).catch(() => {});
+    }
     return status("uebersprungen", { grund: "erloschen" });
   }
   return fehlschlag(r, codeVon(r));
@@ -559,15 +727,16 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
  * Antwort verrät nicht, ob es eine Mitteilung, eine Adresse oder eine
  * Push-Anmeldung gibt.
  * @param {any} store
- * @param {{raum: string, bestand: any, m: any, ids: string[], erlaubt?: (n: any, p: any) => boolean, jetzt?: number}} auftrag
+ * @param {{raum: string, bestand: any, m: any, ids: string[], erlaubt?: (n: any, p: any) => boolean, jetzt?: number, ausfallketteMaster?: boolean}} auftrag
  * @returns {Promise<Map<string, "erledigt"|"offen">>}
  */
-export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => true, jetzt = Date.now() }) {
+export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => true, jetzt = Date.now(), ausfallketteMaster = undefined }) {
   /* Nachtrag 2 (F3): `jetzt` ist der Bezug der Entscheidungen; was danach
      vergeht (langsame Anbieter), läuft in uhr() mit — Claim und Status
      tragen die fortgeschriebene Zeit. Ohne Vorgabe ist das Date.now(). */
   const anfang = Date.now();
   const uhr = () => jetzt + (Date.now() - anfang);
+  const ausfallketteAn = ausfallketteMaster !== undefined ? ausfallketteMaster === true : ausfallketteMasterAn();
   const ergebnis = new Map();
   if (!istObjekt(m)) return ergebnis;
   const nachId = new Map((Array.isArray(m.nachrichten) ? m.nachrichten : [])
@@ -582,7 +751,7 @@ export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => 
     if (!n || !p || !erlaubt(n, p)) { ergebnis.set(sid, "erledigt"); continue; }
     let offen = false;
     for (const kanal of KANAELE) {
-      const r = await kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr }).catch(() => "offen");
+      const r = await kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr, ausfallketteAn }).catch(() => "offen");
       if (r === "offen") offen = true;
     }
     ergebnis.set(sid, offen ? "offen" : "erledigt");
@@ -605,37 +774,58 @@ export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => 
  * Zusammen mit den Fristen bei Mail und Push (post.mjs, webpush.mjs) endet
  * jeder Durchgang.
  * @param {any} store
- * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number}} [opt]
+ * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number, abbruch?: () => boolean, ausfallketteMaster?: boolean}} [opt]
  * @returns {Promise<{geprueft: number, angestossen: number, entfallen: number, fehler: number}>}
  */
-export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined } = {}) {
+export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined, abbruch = () => false, ausfallketteMaster = undefined } = {}) {
   const anfang = Date.now();
   const uhr = () => jetzt + (Date.now() - anfang);
+  const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
+  const ausfallketteAn = ausfallketteMaster !== undefined ? ausfallketteMaster === true : ausfallketteMasterAn();
   const aus = { geprueft: 0, angestossen: 0, entfallen: 0, fehler: 0 };
+  if (stoppen()) return aus;
   const { blobs } = await store.list({ prefix: "zustellwarte:" });
-  const faellig = [];
-  for (const b of blobs.slice(0, durchsicht)) {
-    const w = await store.get(b.key, { type: "json" }).catch(() => null);
-    if (!istObjekt(w)) { await store.delete(b.key).catch(() => {}); continue; }
-    aus.geprueft += 1;
-    const z = Date.parse(w.naechster || "");
-    if (Number.isFinite(z) && z <= jetzt) faellig.push({ key: b.key, z, ...w });
-  }
-  /* B3: fair — das am längsten Fällige zuerst, nicht in Schlüsselordnung. */
-  faellig.sort((a, b) => a.z - b.z || (a.key < b.key ? -1 : 1));
   /* Was dieser Durchgang nicht erledigen konnte (Raum nicht lesbar, Versuch
-     eines anderen Anstoßes noch unterwegs), rückt um OFFEN_FRIST nach hinten
-     — sonst belegte ein hängender Satz jeden Takt einen der Plätze. */
+     eines anderen Anstoßes noch unterwegs, oder Ausfallkette abgeschaltet),
+     rückt um OFFEN_FRIST nach hinten — sonst belegte ein hängender Satz jeden
+     Takt einen der Plätze. */
   const zurueckstellen = async (w) => {
     const t = uhr();
     const jetztSatz = await store.get(w.key, { type: "json" }).catch(() => null);
     if (istObjekt(jetztSatz) && Date.parse(jetztSatz.naechster || "") <= t)
       await store.setJSON(w.key, { ...jetztSatz, naechster: new Date(t + OFFEN_FRIST_MS).toISOString() }).catch(() => {});
   };
+  const faellig = [];
+  for (const b of blobs.slice(0, durchsicht)) {
+    if (stoppen()) break;
+    const w = await store.get(b.key, { type: "json" }).catch(() => null);
+    if (!istObjekt(w) || typeof w.raum !== "string" || !w.raum || w.mandantId === undefined || w.mandantId === null
+      || w.nid === undefined || w.nid === null || !KANAELE.includes(w.kanal)) {
+      if (istObjekt(w)) aus.fehler += 1;
+      await store.delete(b.key).catch(() => {});
+      continue;
+    }
+    aus.geprueft += 1;
+    const z = Date.parse(w.naechster || "");
+    if (!Number.isFinite(z) || z > jetzt) continue;
+    /* D-01 / L2: `n-ausfall-*` bei ausgeschaltetem Master außerhalb von `faellig` zurückstellen,
+       damit reguläre Mitteilungen niemals durch geparkte Ausfallketten-Einträge verdrängt werden. */
+    if (istAusfallketteNid(w.nid) && ausfallketteAn !== true) {
+      await zurueckstellen({ key: b.key, ...w });
+      continue;
+    }
+    faellig.push({ key: b.key, z, ...w });
+  }
+  /* B3: fair — das am längsten Fällige zuerst, nicht in Schlüsselordnung. */
+  faellig.sort((a, b) => a.z - b.z || (a.key < b.key ? -1 : 1));
   const staende = new Map();
   for (const w of faellig.slice(0, max)) {
-    if (Number.isFinite(bis) && Date.now() >= bis) break;
+    if (stoppen()) break;
     try {
+      /* Widerrufstand für diesen Raum nicht angewandt: nichts hinaus und nichts entfallen lassen, später erneut. */
+      if (widerrufstandZuFuer(w.raum)) { await zurueckstellen(w); continue; }
+      /* § 11 (BE19): Nach Vertragsende/Exportfenster/Abschluss keinen Hintergrund-Versand mehr anstoßen. */
+      if (!(await vertragLaufendFuerHintergrund(store, w.raum, w.mandantId, heuteBerlin(new Date(uhr()))))) { await zurueckstellen(w); continue; }
       if (!staende.has(w.raum)) {
         const g = await bestandLesen(store, w.raum).catch(() => null);
         staende.set(w.raum, g && g.bestand ? g.bestand : null);
@@ -660,7 +850,7 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
         aus.entfallen += 1;
         continue;
       }
-      await zustellen(store, { raum: w.raum, bestand, m, ids: [String(w.nid)], jetzt: uhr() });
+      await zustellen(store, { raum: w.raum, bestand, m, ids: [String(w.nid)], jetzt: uhr(), ausfallketteMaster: ausfallketteAn });
       await zurueckstellen(w);
       aus.angestossen += 1;
     } catch { aus.fehler += 1; }
@@ -669,6 +859,68 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
 }
 
 /* ------------------------------------------------- Anzeige und Auskunft */
+
+/**
+ * D-01 / L1: Prüft serverseitig, ob für genau diesen Raum und Betrieb echte,
+ * nicht-trockene `status === "gesendet"`-Belege für BEIDE Kanäle (`mail` und `push`)
+ * mit gültigem, nicht in der Zukunft liegendem Zeitstempel vorliegen (fail-closed).
+ * @param {any} store
+ * @param {string} raum
+ * @param {string|number} mandantId
+ * @param {{ durchsicht?: number, jetzt?: number }} [opt]
+ * @returns {Promise<{ ok: boolean, mailOk: boolean, pushOk: boolean, fehler?: boolean }>}
+ */
+export async function zustellpruefungImStoreBelegt(store, raum, mandantId, { durchsicht = 5000, jetzt = Date.now() } = {}) {
+  if (!store || typeof store.list !== "function" || typeof store.get !== "function"
+    || typeof raum !== "string" || !raum || mandantId === undefined || mandantId === null || String(mandantId) === "") {
+    return { ok: false, mailOk: false, pushOk: false, fehler: true };
+  }
+  const praefix = `zustellung:${raum}:${String(mandantId)}:`;
+  let liste;
+  try {
+    liste = await store.list({ prefix: praefix });
+  } catch {
+    return { ok: false, mailOk: false, pushOk: false, fehler: true };
+  }
+  const blobs = Array.isArray(liste && liste.blobs) ? liste.blobs : [];
+  /* L-09: Durchsichtsgrenze getrennt je Kanal (:mail / :push) zählen, damit >= 5.000 :mail-Belege
+     vor :push-Schlüsseln nicht zu falsch-negativem pushOk: false führen. */
+  const grenze = Number.isFinite(durchsicht) && durchsicht >= 0 ? Math.floor(durchsicht) : 5000;
+  let mailOk = false;
+  let pushOk = false;
+  let mailGeprueft = 0;
+  let pushGeprueft = 0;
+  let lesefehler = false;
+  const maxZeit = jetzt + 60_000;
+  for (const b of blobs) {
+    if ((mailOk || mailGeprueft >= grenze) && (pushOk || pushGeprueft >= grenze)) break;
+    const key = b && typeof b.key === "string" ? b.key : "";
+    const istMail = key.endsWith(":mail");
+    const istPush = key.endsWith(":push");
+    if (!istMail && !istPush) continue;
+    if (istMail) {
+      if (mailOk || mailGeprueft >= grenze) continue;
+      mailGeprueft += 1;
+    } else {
+      if (pushOk || pushGeprueft >= grenze) continue;
+      pushGeprueft += 1;
+    }
+    let st;
+    try {
+      st = await store.get(key, { type: "json" });
+    } catch {
+      lesefehler = true;
+      continue;
+    }
+    if (!istObjekt(st) || st.status !== "gesendet" || st.trocken === true) continue;
+    const z = typeof st.zeit === "string" ? Date.parse(st.zeit) : NaN;
+    if (!Number.isFinite(z) || z > maxZeit) continue;
+    if (istMail) mailOk = true;
+    else pushOk = true;
+  }
+  const ok = mailOk && pushOk;
+  return ok ? { ok: true, mailOk: true, pushOk: true } : { ok: false, mailOk, pushOk, ...(lesefehler ? { fehler: true } : {}) };
+}
 
 /** Der Zustellstatus in Wörtern der Oberfläche. Ohne Inhalt, ohne Adresse. */
 export function anzeigeStatus(st) {
@@ -701,8 +953,7 @@ export async function zustellStatusEigene(store, raum, m, personId) {
 export function zustellKonfiguration() {
   const gesetzt = (x) => !!(process.env[x] || "").trim();
   return {
-    mail: (gesetzt("RESEND_API_KEY") && gesetzt("CENTRIC_ABSENDER") && !/@resend\.dev\b/i.test(process.env.CENTRIC_ABSENDER || ""))
-      || smtpStatus() === "konfiguriert",
+    mail: mailwegKonfiguriert(),
     push: gesetzt("VAPID_PUBLIC") && gesetzt("VAPID_PRIVATE"),
   };
 }
@@ -715,6 +966,41 @@ const praefixWeg = async (store, praefix) => {
   for (const b of blobs) { await store.delete(b.key).catch(() => {}); n += 1; }
   return n;
 };
+
+/**
+ * Bricht noch offene Wiederholungen (zustellwarte:) zu einem bereits
+ * zurückgezogenen oder abgeschlossenen Krankmeldungsfall sofort ab, ohne
+ * bereits zugestellte Status ("gesendet") zu verändern.
+ */
+export async function offeneFallZustellungenBeenden(store, { raum, m, fallId, jetzt = Date.now() }) {
+  if (!istObjekt(m) || fallId === undefined || fallId === null) return 0;
+  const betroffen = (Array.isArray(m.nachrichten) ? m.nachrichten : []).filter(
+    (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.art === "krankmeldung" && gleichId(n.quelle.id, fallId),
+  );
+  let beendet = 0;
+  const zeit = new Date(jetzt).toISOString();
+  for (const n of betroffen) {
+    for (const kanal of KANAELE) {
+      const wk = warteSchluessel(raum, m.id, n.id, kanal);
+      if (await store.getMetadata(wk).catch(() => null)) {
+        await store.delete(wk).catch(() => {});
+        beendet += 1;
+      }
+      const sk = statusSchluessel(raum, m.id, n.id, kanal);
+      const st = await store.get(sk, { type: "json" }).catch(() => null);
+      if (istObjekt(st) && !ENDGUELTIG.includes(st.status)) {
+        await store.setJSON(sk, {
+          status: "uebersprungen",
+          versuche: Number.isInteger(st.versuche) ? st.versuche : 0,
+          zeit,
+          nid: String(n.id),
+          grund: "erledigt",
+        }).catch(() => {});
+      }
+    }
+  }
+  return beendet;
+}
 
 /**
  * Löscht Zustellstatus, Claims und Wartemarken zu den Mitteilungen `ids` eines
@@ -740,11 +1026,23 @@ export async function personBereinigen(store, raum, mandantId, personId, nachric
   await store.delete(pushSchluessel(raum, mandantId, personId)).catch(() => {});
   await store.delete(sperrSchluessel(raum, mandantId, personId)).catch(() => {});
   await bestaetigungEntfernen(store, raum, mandantId, personId);          // E-9
+  await personenFeedsWiderrufen(store, [{ raum, mandantId: String(mandantId), personId: String(personId) }]);
   const { blobs } = await store.list({ prefix: `zustellquote:${raum}:${mandantId}:` });
   const wer = `:p-${h(personId)}:`;
   for (const b of blobs) if (b.key.includes(wer)) await store.delete(b.key).catch(() => {});
   platzGrenze.clear();
   if (nachrichtenIds.length) await zustellungenLoeschen(store, raum, mandantId, nachrichtenIds);
+}
+
+/**
+ * Art. 17 / Anonymisierung (auch nach Wiederherstellung einer älteren Sicherung):
+ * räumt Push-Anmeldung (inkl. eindeutigem Altschlüssel), Adresssperre, Mailbestätigung,
+ * Tageskontingente und Kalender-Feed samt Feeddaten der anonymisierten Person sofort ab.
+ */
+export async function personAnonymisiertBereinigen(store, raum, bestand, mandantId, personId) {
+  await personBereinigen(store, raum, mandantId, personId);
+  if (eindeutigImRaum(bestand, personId))
+    await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
 }
 
 /** Dasselbe für die Anmeldung beim Abmelden des Geräts (Logout) — seit E-9
@@ -766,18 +1064,21 @@ export async function geraetAbmelden(store, raum, bestand, mandantId, personId, 
  * Mit `trocken` wird nur gezählt (Vorschau-Modus des Datenschutzlaufs, WP-26).
  * @returns {Promise<{protokoll: number, kontingent: number, waisen: number, sperren: number, fehler: number}>}
  */
-export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 30, trocken = false, sperrenAufheben = false } = {}) {
+export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 30, trocken = false, sperrenAufheben = false, bis = undefined, abbruch = /** @type {() => boolean} */ (() => false) } = {}) {
   const aus = { protokoll: 0, kontingent: 0, waisen: 0, sperren: 0, fehler: 0 };
   const grenze = jetzt - tage * 24 * 3600 * 1000;
+  const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
   const weg = async (k) => { if (!trocken) await store.delete(k).catch(() => { aus.fehler += 1; }); };
 
+  if (stoppen()) return aus;
   try {
     const { blobs } = await store.list({ prefix: "zustellung:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       const st = await store.get(b.key, { type: "json" }).catch(() => null);
       if (!istObjekt(st)) { aus.fehler += 1; continue; }
       const z = Date.parse(st.zeit || "");
-      if (Number.isFinite(z) && z >= grenze) continue;
+      if (!Number.isFinite(z) || z >= grenze) continue;
       aus.protokoll += 1;
       const teile = b.key.split(":");                       // zustellung:<raum>:<m>:<h>:<kanal>
       await weg(b.key);
@@ -789,16 +1090,19 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     }
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const heute = kontingentTag(jetzt);
     const { blobs } = await store.list({ prefix: "zustellquote:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       const tag = /:(\d{4}-\d{2}-\d{2}):/.exec(b.key);
       if (tag && tag[1] < heute) { aus.kontingent += 1; await weg(b.key); }
     }
-    platzGrenze.clear();
+    if (!trocken) platzGrenze.clear();
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const stande = new Map();
     const stand = async (raum) => {
@@ -810,8 +1114,10 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     };
     /* E-9: Bestätigungen und offene Codes (mailbest…) wie Sperren: Schlüssel mit h(person). */
     for (const praefix of ["push:", "unzustellbar:", "mailbest:", "mailbestcode:"]) {
+      if (stoppen()) break;
       const { blobs } = await store.list({ prefix: praefix });
       for (const b of blobs) {
+        if (stoppen()) break;
         const t = b.key.split(":");
         if (t.length !== 4) continue;                                 // push: alter Schlüssel — nie benutzt, bleibt
         if (praefix === "mailbestcode:") {                            // abgelaufener Code: weg
@@ -828,9 +1134,11 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     }
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const { blobs } = await store.list({ prefix: "unzustellbar:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       if (!(await store.getMetadata(b.key).catch(() => null))) continue;            // schon als Waise entfernt
       const sp = await store.get(b.key, { type: "json" }).catch(() => undefined);
       if (sp === undefined) { aus.fehler += 1; continue; }                          // nicht lesbar: nichts folgern

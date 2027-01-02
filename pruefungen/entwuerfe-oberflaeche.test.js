@@ -18,6 +18,7 @@ import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { migriere } from "../src/migration.js";
 import { personenAngleichen } from "../server/lib/gestalt.mjs";
+import { aktionenStammdaten } from "../src/app/aktionen/stammdaten.js";
 
 const HEUTE = "2026-11-04", MORGEN = "2026-11-05", SPAET = "2026-11-20", MONAT = "2026-11", FOLGE = "2026-12";
 let A;
@@ -160,5 +161,88 @@ describe("Schalter in der Betriebsverwaltung", () => {
     expect(knoepfe.length).toBeGreaterThan(0);
     knoepfe[knoepfe.length - 1].props.onClick();
     expect(log).toEqual([["setzePlanFreigabePflicht", [true]]]);
+  });
+
+  /* FB1-13: Betriebsrat-Entwurfsfilter-Schalter und präziser Hilfetext (Server-Schreibschutz FB1-02). */
+  const schalterHtml = (m, rolle, zugangRolle = rolle) =>
+    renderToStaticMarkup(h(A.PlanFreigabeSchalter, { sitz: { ...sitzFuer(m, rolle), zugangRolle }, akt: aktAufnahme().akt }));
+  const findeSchalter = (wurzel) => {
+    const treffer = [];
+    const such = (n) => {
+      if (!n || typeof n !== "object") return;
+      if (Array.isArray(n)) return n.forEach(such);
+      if (n.props && typeof n.props.onChange === "function" && n.props.label === "Entwürfe vor dem Betriebsrat verbergen") treffer.push(n);
+      if (n.props) such(n.props.children);
+    };
+    such(wurzel);
+    return treffer;
+  };
+  it("FB1-13: veralteter Hilfetext entfernt; brEntwurfVerbergen Standard aus zeigt Schalter und „sieht Entwürfe“", () => {
+    const m = betrieb({ pflicht: true });
+    const html = schalterHtml(m, "leitung");
+    const t = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    expect(t).not.toContain("Betriebsrat, Schichtverantwortung und Planung sehen weiter alles");
+    expect(t).toContain("Entwürfe vor dem Betriebsrat verbergen");
+    expect(t).toContain("sieht Entwürfe");
+    expect(t).toContain("Kalender-Feed");
+    expect(t).toContain("Betriebsratsauswertung");
+    expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*aria-label="Entwürfe vor dem Betriebsrat verbergen"/);
+    const { log, akt } = aktAufnahme();
+    const sw = findeSchalter(A.PlanFreigabeSchalter({ sitz: sitzFuer(m, "leitung"), akt }));
+    expect(sw).toHaveLength(1);
+    sw[0].props.onChange(true);
+    expect(log).toEqual([["setzeBrEntwurfVerbergen", [true]]]);
+  });
+  it("FB1-13: brEntwurfVerbergen true mit aktiver Planfreigabe meldet verborgene Entwürfe und schaltet zurück auf false", () => {
+    const m = betrieb({ pflicht: true });
+    m.einstellungen.brEntwurfVerbergen = true;
+    const html = schalterHtml(m, "leitung");
+    expect(html).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="Entwürfe vor dem Betriebsrat verbergen"/);
+    expect(html).toContain("für den Betriebsrat sind Entwürfe derzeit ebenfalls verborgen");
+    const { log, akt } = aktAufnahme();
+    const sw = findeSchalter(A.PlanFreigabeSchalter({ sitz: sitzFuer(m, "leitung"), akt }));
+    expect(sw).toHaveLength(1);
+    sw[0].props.onChange(false);
+    expect(log).toEqual([["setzeBrEntwurfVerbergen", [false]]]);
+  });
+  it("FB1-13: brEntwurfVerbergen true ohne aktive Planfreigabe weist auf „erst mit Planfreigabe“ hin", () => {
+    const m = betrieb({ pflicht: false });
+    m.einstellungen.brEntwurfVerbergen = true;
+    const html = schalterHtml(m, "leitung");
+    expect(html).toContain("erst mit Planfreigabe");
+    expect(html).toContain("wirkt aber erst, sobald die Planfreigabe aktiv ist");
+    expect(html).not.toContain("für den Betriebsrat sind Entwürfe derzeit ebenfalls verborgen");
+  });
+  it("FB1-13: nicht-boolean brEntwurfVerbergen zählt wie auf dem Server als ausgeschaltet", () => {
+    for (const wert of ["true", 1, null]) {
+      const m = betrieb({ pflicht: true });
+      m.einstellungen.brEntwurfVerbergen = wert;
+      const html = schalterHtml(m, "leitung");
+      expect(html, String(wert)).toMatch(/role="switch"[^>]*aria-checked="false"/);
+      expect(html, String(wert)).toContain("sieht Entwürfe");
+    }
+  });
+  it("FB1-13: Planung (ohne org.edit) und Altrolle kunde (ohne plan.publish) sehen keine Umschalter", () => {
+    const m = betrieb({ pflicht: true });
+    const planerHtml = schalterHtml(m, "planer");
+    expect(planerHtml).not.toContain('role="switch"');
+    expect(planerHtml).not.toContain("Planfreigabe ausschalten");
+    expect(planerHtml).toContain("Umschalten kann nur die Leitung");
+    const kundeHtml = schalterHtml(m, "leitung", "kunde");
+    expect(kundeHtml).not.toContain('role="switch"');
+    expect(kundeHtml).not.toContain("Planfreigabe ausschalten");
+  });
+  it("FB1-13: aktionenStammdaten.setzeBrEntwurfVerbergen schreibt striktes boolean", () => {
+    let gespeichert = betrieb({ pflicht: true });
+    const meldungen = [];
+    const akt = aktionenStammdaten({
+      mUpd: (fn, msg) => { gespeichert = fn(gespeichert); meldungen.push(msg); },
+      melde: () => {},
+    });
+    akt.setzeBrEntwurfVerbergen(1);
+    expect(gespeichert.einstellungen.brEntwurfVerbergen).toBe(true);
+    akt.setzeBrEntwurfVerbergen(0);
+    expect(gespeichert.einstellungen.brEntwurfVerbergen).toBe(false);
+    expect(meldungen).toHaveLength(2);
   });
 });

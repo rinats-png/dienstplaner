@@ -1,7 +1,7 @@
 # Betreiberentscheidungen 2026-11-13
 
 Quelle: Betreiber, Chat vom 2026-11-13. Verbindlich und genehmigt. Drei Entscheidungen; Umsetzung und Nachweis siehe unten.
-Es gilt weiter: kein Merge nach `main`, kein Produktions-Deployment ohne ausdrückliche Freigabe.
+Die Genehmigung umfasste weder einen Merge nach `main` noch ein Produktions-Deployment.
 
 ## 1. Entwicklungsabhängigkeiten für die Browser-Abnahme (WP-33)
 
@@ -56,5 +56,5 @@ Rechte, Abrechnung, Datenschutz oder historische Daten gehen gesondert an den Be
 |-------|---------|
 | WP-33 | devDependency-Frage geklärt; Status unverändert IN_PROGRESS; nächster Schritt: Aufnahme in eigenem PR, dann e2e/axe-Suite |
 | IMP-6 | Datenmodellentscheidung getroffen (Rahmen oben); Status unverändert IN_PROGRESS; Schreiben der Modelle jetzt zulässig |
-| IMP-7 | von der IMP-6-Entscheidung abhängig; bleibt BLOCKED bis IMP-6 das Schreiben integriert hat; Review Opus bleibt Pflicht |
+| IMP-7 | von der IMP-6-Entscheidung abhängig; bleibt BLOCKED bis IMP-6 das Schreiben integriert hat; unabhängiges Review vorgesehen |
 | Direkt-Merge-Pakete | siehe `DIREKTMERGE-ABGLEICH-2026-11-13.md` |

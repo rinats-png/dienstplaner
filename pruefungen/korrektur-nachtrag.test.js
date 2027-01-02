@@ -363,28 +363,30 @@ describe("N3: Antrag mit Ende in der Zukunft", () => {
 });
 
 /* ======================================================================== */
-describe("N2: Selbstfreigabe gekennzeichnet (Vier-Augen bleibt offene Entscheidung)", { timeout: 120000 }, () => {
-  it("Leitung korrigiert die eigene Zeit direkt ⇒ Ereignis selbstfreigabe: true; Planung korrigiert fremde ⇒ ohne Kennzeichen", async () => {
+/* W78 F4 (ENTSCHEIDUNG-BETREIBER-2026-12-04-1500.md F4): Die offene Vier-Augen-Entscheidung ist gefallen — gesperrt statt
+   gekennzeichnet. Vorher: 200 mit selbstfreigabe: true. */
+describe("N2: Selbstkorrektur gesperrt (W78 F4; vorher nur gekennzeichnet)", { timeout: 120000 }, () => {
+  it("Leitung korrigiert die eigene Zeit direkt ⇒ 403 SELBSTKORREKTUR, nichts geändert; Planung korrigiert fremde ⇒ ohne Kennzeichen", async () => {
+    const vorher = (await mandant()).erfassung[`l1|${tag(-1)}`];
     const r = await anfrage("stempel-korrektur", { token: await token("l1"),
       rumpf: { personId: "l1", datum: tag(-1), start: "06:00", ende: "14:30", pause: 30, grund: "Eigene Zeit laut Dienstbuch" } });
-    expect(r.status, r.roh).toBe(200);
-    expect(r.ereignis.selbstfreigabe).toBe(true);
+    expect([r.status, r.code], r.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect((await mandant()).erfassung[`l1|${tag(-1)}`]).toEqual(vorher);
     const f = await anfrage("stempel-korrektur", { token: await token("p1"),
       rumpf: { personId: "a2", datum: tag(-1), start: "06:00", ende: "14:30", pause: 30, grund: "Zeit laut Dienstbuch korrigiert" } });
     expect(f.status, f.roh).toBe(200);
     expect(f.ereignis).not.toHaveProperty("selbstfreigabe");
   });
-  it("Leitung stellt Antrag für sich und genehmigt ihn selbst ⇒ 200 (Recht unverändert), Ereignis selbstfreigabe: true, Spur nennt es", async () => {
+  it("Leitung stellt Antrag für sich (erlaubt) und genehmigt ihn selbst ⇒ 403 SELBSTKORREKTUR, Antrag offen, Spur nennt die Absage", async () => {
     const a = await anfrage("korrektur-antrag", { token: await token("l1"), rumpf: antrag(tag(-2), "06:00", "15:00", "Länger geblieben wegen Übergabe") });
     expect(a.status, a.roh).toBe(200);
     const g = await anfrage("korrektur-entscheiden", { token: await token("l1"),
       rumpf: { personId: "l1", datum: tag(-2), antragId: a.antrag.id, entscheidung: "genehmigt" } });
-    expect(g.status, g.roh).toBe(200);
-    expect(g.ereignis.selbstfreigabe).toBe(true);
+    expect([g.status, g.code], g.roh).toEqual([403, "SELBSTKORREKTUR"]);
     const m = await mandant();
-    expect(m.einstempeln[`l1|${tag(-2)}`].korrekturen.at(-1).selbstfreigabe).toBe(true);
+    expect(m.einstempeln[`l1|${tag(-2)}`].antraege.at(-1).status).toBe("offen");
+    expect(m.einstempeln[`l1|${tag(-2)}`].korrekturen).toBeUndefined();
     const spur = await schutz.spurLesen(1);
-    expect(spur.some((z) => z.zusatz === `Korrekturantrag ${a.antrag.id}: genehmigt · Korrektur ${g.ereignis.id} · Selbstfreigabe`
-      || (z.zusatz || "").startsWith(`Korrekturantrag ${a.antrag.id}: genehmigt · Korrektur ${g.ereignis.id} · Selbstfreigabe`))).toBe(true);
+    expect(spur.some((z) => z.ausgang === "abgewiesen" && z.zusatz === "Korrekturantrag entscheiden: SELBSTKORREKTUR")).toBe(true);
   });
 });

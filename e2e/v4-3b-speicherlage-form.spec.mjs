@@ -29,7 +29,7 @@ test.describe("V4-3b: Speicherlage mit Radiusstufen", () => {
       const wo = `${breite.width} px`;
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       await expect(leiste, `${wo}: online keine Leiste`).toHaveCount(0);
 
       await context.setOffline(true);

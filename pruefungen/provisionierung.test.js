@@ -221,8 +221,9 @@ describe("Ein vollständiger Selbsteintritt bekommt seinen Betrieb", () => {
     const nachher = Date.now();
     expect(e.ok, e.grund).toBe(true);
 
-    /* Genau ein Raum, aus dem Betriebsnamen gebildet. */
-    expect(e.raum).toMatch(/^t-wachdienst-nordlicht-[acdefghjkmnpqrtuvwxy34679]{5}$/);
+    /* Genau ein Raum. S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs). */
+    expect(e.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
+    expect(e.raum).not.toMatch(/wachdienst|nordlicht/);
     expect((await s.list({ prefix: "kern:" })).blobs.length).toBe(1);
 
     const { bestandLesen } = await import("../server/lib/bestand.mjs");
@@ -373,7 +374,7 @@ describe("Ein vollständiger Selbsteintritt bekommt seinen Betrieb", () => {
     expect((await A.testbetriebOeffnen(s, konto.id)).ok).toBe(true);
     const e = await anlegen(s, konto.id);
     expect(e.ok, e.grund).toBe(true);
-    expect(e.raum).toMatch(/^t-eigener-betrieb-/);
+    expect(e.raum).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/); /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs) */
     expect((await A.mitgliedschaftLesen(s, konto.id, e.raum)).rolle).toBe("leitung");
     /* Und danach ist auch sein Anspruch verbraucht. */
     expect((await anlegen(s, konto.id)).grund).toBe("verbraucht");
@@ -573,6 +574,77 @@ describe("Scheitert etwas, bleibt kein halber Betrieb", () => {
     expect(e.raum).not.toBe("t-nie-entstanden-abcde");
     expect((await A.accountLesenPerId(s, konto.id)).testbetriebRaum).toBe(e.raum);
   }, LIMIT);
+
+  it("rollt bei Lesefehler der Mitgliedschaft nach Anlage nicht zurück und nimmt wieder auf", async () => {
+    const s = neuerSpeicher();
+    const konto = await fertigerAccount(s, "nachlesefehler@example.org");
+    let mitgliedGelesen = 0;
+    const kaputt = new Proxy(s, {
+      get(ziel, name) {
+        if (name !== "get") return Reflect.get(ziel, name);
+        return (key, ...rest) => {
+          if (String(key).startsWith("mitglied:")) {
+            mitgliedGelesen += 1;
+            if (mitgliedGelesen === 2) return Promise.reject(new Error("Lesefehler Mitgliedschaft"));
+          }
+          return ziel.get(key, ...rest);
+        };
+      },
+    });
+    const e = await P.testbetriebFuerAccountAnlegen(kaputt, sitzungen, { accountId: konto.id });
+    expect(e).toEqual({ ok: false, grund: "mitgliedschaft-nicht-pruefbar" });
+    const nachFehler = await A.accountLesenPerId(s, konto.id);
+    expect(nachFehler.testbetriebRaum).toBeTruthy();
+    expect(nachFehler.testbetriebVerbrauchtAm).toBe(null);
+    expect((await s.list({ prefix: "kern:" })).blobs.length).toBe(1);
+
+    const wieder = await anlegen(s, konto.id);
+    expect(wieder.ok, wieder.grund).toBe(true);
+    expect(wieder.wiederaufgenommen).toBe(true);
+    expect(wieder.raum).toBe(nachFehler.testbetriebRaum);
+  }, LIMIT);
+
+  it("behält Vermerk und Raum bei Lesefehler in wiederaufnehmen (Bestand, Mitgliedschaft, Index)", async () => {
+    const s = neuerSpeicher();
+    const konto = await fertigerAccount(s, "wiederlese@example.org");
+    const e = await anlegen(s, konto.id);
+    expect(e.ok, e.grund).toBe(true);
+    await A.accountAendern(s, konto.id,
+      { testbetriebVerbrauchtAm: null, testbetriebOffenSeit: new Date().toISOString() });
+
+    const mitLeseFehler = (trifft, fehler = new Error("EIO")) => new Proxy(s, {
+      get(ziel, name) {
+        if (name !== "get" && name !== "getMetadata") return Reflect.get(ziel, name);
+        return (key, ...rest) => (trifft(String(key))
+          ? Promise.reject(fehler)
+          : Reflect.get(ziel, name).call(ziel, key, ...rest));
+      },
+    });
+
+    await expect(P.testbetriebFuerAccountAnlegen(
+      mitLeseFehler((k) => k.startsWith("kern:"), new Error("Platte kaputt")),
+      sitzungen,
+      { accountId: konto.id },
+    )).rejects.toThrow(/Kern|Platte/);
+    expect((await A.accountLesenPerId(s, konto.id)).testbetriebRaum).toBe(e.raum);
+    expect((await s.list({ prefix: "kern:" })).blobs.length).toBe(1);
+
+    for (const praefix of ["mitglied:", "raummitglied:"]) {
+      const erg = await P.testbetriebFuerAccountAnlegen(
+        mitLeseFehler((k) => k.startsWith(praefix)),
+        sitzungen,
+        { accountId: konto.id },
+      );
+      expect(erg, praefix).toEqual({ ok: false, grund: "mitgliedschaft-nicht-pruefbar" });
+      expect((await A.accountLesenPerId(s, konto.id)).testbetriebRaum, praefix).toBe(e.raum);
+      expect((await s.list({ prefix: "kern:" })).blobs.length, praefix).toBe(1);
+    }
+
+    const wieder = await anlegen(s, konto.id);
+    expect(wieder.ok, wieder.grund).toBe(true);
+    expect(wieder.wiederaufgenommen).toBe(true);
+    expect(wieder.raum).toBe(e.raum);
+  }, LIMIT);
 });
 
 /* ==========================================================================
@@ -693,7 +765,9 @@ describe("Der gemeinsame Kern", () => {
     const a = P.raumKennung("Gleicher Name");
     const b = P.raumKennung("Gleicher Name");
     expect(a).not.toBe(b);
-    expect(a.slice(0, -5)).toBe(b.slice(0, -5));
+    /* S-7 (Betreiberentscheidung 03.12.): Raumkennungen sind zufällig und ohne Namensteil (raumkennung.mjs): kein gemeinsamer lesbarer Anteil mehr. */
+    expect(a).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
+    expect(b).toMatch(/^t-[acdefghjkmnpqrtuvwxy34679]{16}$/);
   });
 
   it("kennt keine HTTP-Schicht und keine Sitzung", async () => {

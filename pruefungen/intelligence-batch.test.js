@@ -13,7 +13,8 @@ import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
-import { VERSIONEN, bestand, S, sitzung, vollQuelle, verbotenImPaket, schluesselbundTest, registryTest } from "./intelligence-gateway-fixture.mjs";
+import { VERSIONEN, bestand, S, sitzung, vollQuelle, verbotenImPaket, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
+/* Nachtrag I-a/I-b (Review W10): Gateways nur mit Kostenrechner (KOSTEN_TEST) und bereiten Limits (testLimits: Senke + geladener Stand). */
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AN = { prozess: () => "an", laufzeit: () => "an" };
@@ -25,34 +26,38 @@ const spec = (n = 3, extra = {}) => ({ schluessel: "auftrag-0001", eintraege: ei
 const code = async (p) => { try { await p; return "ok"; } catch (e) { return e.code || String(e); } };
 let zaehlerId = 0;
 
+/* Nachtrag Stufe 2: Kostenhöchstwert je Stufe ist Pflicht (Batch-Vorabcheck, Gateway); in den Tests 0 €, sofern nicht anders gesetzt. */
+const KOSTEN_NULL = () => 0;
 function bauen(o = {}) {
   const uhr = { t: Date.UTC(2026, 10, 15, 10, 0, 0) };
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = o.limits || new Limits({ jetzt: () => uhr.t, betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000,
+  const limits = o.limits || testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000,
     personJeStunde: { leitung: 500, planer: 500 }, personJeTag: { leitung: 500, planer: 500 }, parallelJeBetrieb: 2, ...(o.limitKonfig || {}) });
   const ladeBestand = o.ladeBestand || vi.fn(() => bestand());
-  const gw = erzeugeGateway({
+  const gw = erzeugeGateway({ ...KOSTEN_TEST,
     anbieter, ladeBestand, schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
     audit: erzeugeAudit({ senke: () => {}, jetzt: () => uhr.t }), schalter: AN, betriebAktiv: () => true,
     funktionenFreigegeben: ["F2", "F3", "F4", "F11", "F12"], faktenquelle: vollQuelle,
-    zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: KEIN_WARTEN,
-    zufallId: () => `Testauftrag${String(++zaehlerId).padStart(6, "0")}`,
+    /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
+       konnten unter Volllast reißen. Tests, die Zeitüberschreitung prüfen, setzen ihre Fristen selbst. */
+    zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: KEIN_WARTEN,
+    zufallId: () => `Testauftrag${String(++zaehlerId).padStart(6, "0")}`, kostenMaxJeStufe: o.kosten || KOSTEN_NULL, kostenIst: o.kosten || KOSTEN_NULL,   // I-a: Istkosten = Höchstwert (Attrappe)
   });
   const gateway = o.gateway === undefined ? { ausfuehren: vi.fn((s, a) => gw.ausfuehren(s, a)) } : o.gateway;
   const batch = erzeugeBatchLauf({ gateway, limits, schalter: "schalter" in o ? o.schalter : AN, funktionenFreigegeben: o.freigegeben || ["F2", "F3", "F4", "F11", "F12"],
-    jetzt: o.jetzt || (() => uhr.t), zufallId: () => `batch${String(++zaehlerId).padStart(6, "0")}` });
+    jetzt: o.jetzt || (() => uhr.t), zufallId: () => `batch${String(++zaehlerId).padStart(6, "0")}`, kostenMaxJeStufe: o.kosten || KOSTEN_NULL });
   return { batch, gateway, anbieter, limits, uhr, ladeBestand };
 }
 async function laufen(t, s, sp) { const r = await t.batch.starten(s, sp); return t.batch.warten(s, r.id); }
 
 describe("Spec: geschlossenes Schema und Obergrenzen", () => {
   it("gültige Spec wird gelesen, Vorgaben gesetzt", () => {
-    expect(batchSpecLesen(spec(2))).toMatchObject({ maxIE: null, fristMs: BATCH_GRENZEN.fristVorgabeMs, parallel: 1 });
+    expect(batchSpecLesen(spec(2))).toMatchObject({ maxCredits: null, fristMs: BATCH_GRENZEN.fristVorgabeMs, parallel: 1 });
   });
   it("zu viele Einträge, leer, fremde Schlüssel, falsche Typen, zu großer Inhalt, schlechter Schlüssel", () => {
     const schlecht = [
       spec(BATCH_GRENZEN.eintraege + 1), { ...spec(), eintraege: [] }, { ...spec(), extra: 1 }, { ...spec(), schluessel: "kurz" }, { ...spec(), schluessel: "ungültig!!!!" },
-      { ...spec(), maxIE: 0 }, { ...spec(), maxIE: BATCH_GRENZEN.maxIE + 1 }, { ...spec(), maxIE: 1.5 }, { ...spec(), parallel: 3 }, { ...spec(), parallel: 0 },
+      { ...spec(), maxCredits: 0 }, { ...spec(), maxCredits: BATCH_GRENZEN.maxCredits + 1 }, { ...spec(), maxCredits: 1.5 }, { ...spec(), maxIE: 5 }, { ...spec(), parallel: 3 }, { ...spec(), parallel: 0 },
       { ...spec(), fristMs: 10 }, { ...spec(), fristMs: BATCH_GRENZEN.fristMaxMs + 1 }, null, [], "x",
       { ...spec(), eintraege: [{ ...eintrag(1), extra: true }] }, { ...spec(), eintraege: [{ funktion: "F2" }] }, { ...spec(), eintraege: [{ funktion: "F99", eingabe: {} }] },
       { ...spec(), eintraege: [{ ...eintrag(1), bezug: { personId: "x".repeat(70) } }] },
@@ -204,48 +209,99 @@ describe("Idempotenz", () => {
   });
 });
 
+/* Nachtrag Stufe 1 (Credits): `maxIE` heißt `maxCredits`; der Vorab-Rest kommt aus stand().credits.rest und dem
+   Plattform-Tagesbudget (konfig().tagesCredits − gesamtStand().creditsTag). Knappe Kontingente werden hier über das
+   Plattform-Tagesbudget erzeugt, weil das Monatskontingent jetzt aus dem Tarif kommt (≥ 1.000 Credits). */
 describe("Kontingent", () => {
   it("reicht der Rest vor dem Start nicht: kein Gateway-Aufruf, klarer Status", async () => {
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 2 } });
+    const t = bauen({ limitKonfig: { gesamtTagesCredits: 2 } });
     const r = await t.batch.starten(S.leitung, spec(3));
     expect(r.status).toBe("kontingent_zu_knapp");
     expect(r.grund).toBe("KI_KONTINGENT");
     expect(t.gateway.ausfuehren).not.toHaveBeenCalled();
     expect(r.id).toBe(null);
     expect(r.eintraege.every((x) => x.status === "nicht_ausgefuehrt")).toBe(true);
-    expect(t.limits.stand("raum-a|0").ieMonat).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
   });
-  it("Auftragsbudget maxIE unter der Mindestmenge: kein Start", async () => {
+  /* Nachtrag Stufe 2 (Koordination 03.12.): der Vorabcheck kennt auch den Tagesanteil je Betrieb (tageslimitAnteil des
+     Tarifs), nicht nur Monatsrest und Plattform-Tagesbudget. */
+  it("Tagesanteil je Betrieb reicht nicht: kein Start, kein Gateway-Aufruf (Monat und Plattform hätten gereicht)", async () => {
+    const t = bauen({ limitKonfig: { tageslimitAnteil: 0.002 } });   // 0,2 % von 1.000 = 2 Credits am Tag
+    expect(t.limits.stand("raum-a|0")).toMatchObject({ credits: { rest: 1000 }, tagesRest: 2 });
+    const r = await t.batch.starten(S.leitung, spec(3));
+    expect(r).toMatchObject({ status: "kontingent_zu_knapp", grund: "KI_KONTINGENT", id: null });
+    expect(t.gateway.ausfuehren).not.toHaveBeenCalled();
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    const passt = await laufen(t, S.leitung, { schluessel: "tagesrest-002", eintraege: eintraege(2) });
+    expect(passt.status).toBe("fertig");
+    expect(t.limits.stand("raum-a|0").tagesRest).toBe(0);
+    expect((await t.batch.starten(S.leitung, { schluessel: "tagesrest-003", eintraege: eintraege(1) })).status).toBe("kontingent_zu_knapp");
+  });
+  it("Tagesanteil unlesbar (fehlt im Stand) → fail closed", async () => {
+    const limits = { konfig: () => ({ tagesCredits: 1000 }), stand: () => ({ credits: { verbraucht: 0, rest: 100 } }), gesamtStand: () => ({ creditsTag: 0 }) };
+    const gateway = { ausfuehren: vi.fn() };
+    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
+    expect((await batch.starten(S.leitung, spec(1))).status).toBe("kontingent_zu_knapp");
+    expect(gateway.ausfuehren).not.toHaveBeenCalled();
+  });
+  /* Nachtrag Stufe 2 (Koordination 03.12.): auch das €-Restbudget des Betriebs gehört in den Vorabcheck. Mindestkosten je
+     Eintrag = kostenMaxJeStufe(1) (Pflicht, wie im Gateway); fehlt die Angabe oder der Budgetstand → fail closed. */
+  it("€-Restbudget reicht nicht für die Mindestkosten aller Einträge: kein Start; genau passend läuft", async () => {
+    const vier = () => 4_000_000;                                    // 4 € je Aufruf; Budget „intelligence“ 8 €
+    const t = bauen({ kosten: vier });
+    expect(t.limits.stand("raum-a|0").budget.restMikroEuro).toBe(8_000_000);
+    const r = await t.batch.starten(S.leitung, spec(3));
+    expect(r).toMatchObject({ status: "kontingent_zu_knapp", grund: "KI_KONTINGENT", id: null });
+    expect(t.gateway.ausfuehren).not.toHaveBeenCalled();
+    const passt = await laufen(t, S.leitung, { schluessel: "budget-0002", eintraege: eintraege(2) });
+    expect(passt.status).toBe("fertig");
+    expect((await t.batch.starten(S.leitung, { schluessel: "budget-0003", eintraege: eintraege(1) })).status).toBe("kontingent_zu_knapp");
+  });
+  it("ohne kostenMaxJeStufe, mit unbrauchbarem Wert oder ohne Budgetstand → fail closed", async () => {
+    const mitBudget = () => ({ konfig: () => ({ tagesCredits: 1000 }), gesamtStand: () => ({ creditsTag: 0 }),
+      stand: () => ({ credits: { verbraucht: 0, rest: 100 }, tagesRest: 100, budget: { restMikroEuro: 8_000_000 } }) });
+    const ohneBudget = { ...mitBudget(), stand: () => ({ credits: { verbraucht: 0, rest: 100 }, tagesRest: 100 }) };
+    for (const [limits, kosten] of [[mitBudget(), undefined], [mitBudget(), () => null], [mitBudget(), () => -1], [mitBudget(), () => { throw new Error("x"); }], [ohneBudget, () => 0]]) {
+      const gateway = { ausfuehren: vi.fn() };
+      const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: kosten });
+      expect((await batch.starten(S.leitung, spec(1))).status).toBe("kontingent_zu_knapp");
+      expect(gateway.ausfuehren).not.toHaveBeenCalled();
+    }
+    const gateway = { ausfuehren: vi.fn(async () => ({ status: "fertig", ergebnis: { text: "ok" }, kennzeichnung: {} })) };
+    const ok = erzeugeBatchLauf({ gateway, limits: mitBudget(), schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: () => 0 });
+    expect((await ok.starten(S.leitung, spec(1))).status).not.toBe("kontingent_zu_knapp");
+  });
+  it("Auftragsbudget maxCredits unter der Mindestmenge: kein Start", async () => {
     const t = bauen();
-    const r = await t.batch.starten(S.leitung, spec(3, { maxIE: 2 }));
+    const r = await t.batch.starten(S.leitung, spec(3, { maxCredits: 2 }));
     expect(r.status).toBe("kontingent_zu_knapp");
     expect(t.gateway.ausfuehren).not.toHaveBeenCalled();
   });
   it("ohne Kontingentwissen (kein limits) läuft nichts (fail closed)", async () => {
     const gw = { ausfuehren: vi.fn() };
-    const batch = erzeugeBatchLauf({ gateway: gw, schalter: AN, funktionenFreigegeben: ["F2"] });
+    const batch = erzeugeBatchLauf({ gateway: gw, schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
     const r = await batch.starten(S.leitung, spec(1));
     expect(r.status).toBe("kontingent_zu_knapp");
     expect(gw.ausfuehren).not.toHaveBeenCalled();
   });
   it("Kontingent wird mitten im Lauf erreicht: der Auftrag stoppt, nie über dem Kontingent", async () => {
-    /* 4 IE Rest, 6 Einträge zu je 1 IE: vor dem Start 6 > 4 → zu knapp; also Verbrauch vorab erzeugen. */
-    const t = bauen({ limitKonfig: { betriebKontingentIE: 10, gesamtTagesIE: 1000, tageslimitAnteil: 1 } });
+    /* 10 Credits Tagesbudget, je Eintrag 1 Credit: erst Verbrauch vorab erzeugen, dann genau den Rest. */
+    const t = bauen({ limitKonfig: { gesamtTagesCredits: 10 } });
     const vor = await laufen(t, S.leitung, { schluessel: "vorlauf-001", eintraege: eintraege(4).map((e, i) => ({ ...e, eingabe: { zeitraum: { von: tag(20 + i), bis: tag(20 + i) } } })) });
     expect(vor.status).toBe("fertig");
-    const verbraucht = t.limits.stand("raum-a|0").ieMonat;
+    const verbraucht = t.limits.stand("raum-a|0").credits.verbraucht;
     expect(verbraucht).toBeGreaterThan(0);
     const r = await laufen(t, S.leitung, spec(10 - verbraucht));      // genau der Rest: läuft
     expect(r.status).toBe("fertig");
-    expect(t.limits.stand("raum-a|0").ieMonat).toBeLessThanOrEqual(10);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBeLessThanOrEqual(10);
     const nochmal = await t.batch.starten(S.leitung, { schluessel: "zweiter-lauf", eintraege: eintraege(1) });
     expect(nochmal.status).toBe("kontingent_zu_knapp");
   });
-  it("Faktenpaket größer als erwartet verbraucht mehr IE: die Schleife bricht je Eintrag ab (kontingent_erreicht), restliche nicht_ausgefuehrt", async () => {
+  it("Faktenpaket größer als erwartet verbraucht mehr Credits: die Schleife bricht je Eintrag ab (kontingent_erreicht), restliche nicht_ausgefuehrt", async () => {
     let verbrauch = 0;
-    const limits = { konfig: () => ({ kontingentIE: 10, tagesIE: 1000 }), stand: () => ({ ieMonat: verbrauch }), gesamtStand: () => ({ ieTag: 0 }) };
+    const limits = { konfig: () => ({ tagesCredits: 1000 }), stand: () => ({ credits: { verbraucht: verbrauch, rest: 10 - verbrauch }, tagesRest: 1000, budget: { restMikroEuro: 8_000_000 } }), gesamtStand: () => ({ creditsTag: 0 }) };
     const gateway = { ausfuehren: vi.fn(async () => { verbrauch += 4; return { status: "fertig", ergebnis: { text: "ok" }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } }; }) };
-    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"] });
+    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
     const s = await batch.starten(S.leitung, spec(8));
     const r = await batch.warten(S.leitung, s.id);
     expect(r.status).toBe("kontingent_erreicht");
@@ -264,12 +320,12 @@ describe("Kontingent", () => {
       expect(gateway.ausfuehren).toHaveBeenCalledTimes(2);
     }
   });
-  it("Auftragsbudget maxIE wird je Eintrag eingehalten (Verbrauch je Eintrag höher als die Mindestkosten)", async () => {
+  it("Auftragsbudget maxCredits wird je Eintrag eingehalten (Verbrauch je Eintrag höher als die Mindestkosten)", async () => {
     let verbrauch = 0;
-    const limits = { konfig: () => ({ kontingentIE: 100, tagesIE: 1000 }), stand: () => ({ ieMonat: verbrauch }), gesamtStand: () => ({ ieTag: 0 }) };
+    const limits = { konfig: () => ({ tagesCredits: 1000 }), stand: () => ({ credits: { verbraucht: verbrauch, rest: 100 - verbrauch }, tagesRest: 1000, budget: { restMikroEuro: 8_000_000 } }), gesamtStand: () => ({ creditsTag: 0 }) };
     const gateway = { ausfuehren: vi.fn(async () => { verbrauch += 2; return { status: "fertig", ergebnis: { text: "ok" }, kennzeichnung: {} }; }) };
-    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"] });
-    const s = await batch.starten(S.leitung, spec(4, { maxIE: 4 }));
+    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
+    const s = await batch.starten(S.leitung, spec(4, { maxCredits: 4 }));
     const r = await batch.warten(S.leitung, s.id);
     expect(r.status).toBe("kontingent_erreicht");
     expect(r.grund).toBe("auftragsbudget");
@@ -341,7 +397,7 @@ describe("Rollenmatrix", () => {
   });
 });
 
-const LIMIT_OK = () => ({ konfig: () => ({ kontingentIE: 100, tagesIE: 1000 }), stand: () => ({ ieMonat: 0 }), gesamtStand: () => ({ ieTag: 0 }) });
+const LIMIT_OK = () => ({ konfig: () => ({ tagesCredits: 1000 }), stand: () => ({ credits: { verbraucht: 0, rest: 100 }, tagesRest: 1000, budget: { restMikroEuro: 8_000_000 } }), gesamtStand: () => ({ creditsTag: 0 }) });
 const GW_OK = () => ({ ausfuehren: vi.fn(async () => ({ status: "fertig", ergebnis: { text: "ok" }, kennzeichnung: {} })) });
 
 describe("Nach Review: Lesewege, Kappen, Ablehnungen, Rollenentzug", () => {
@@ -379,7 +435,7 @@ describe("Nach Review: Lesewege, Kappen, Ablehnungen, Rollenentzug", () => {
   const job = (i, extra = {}) => ({ schluessel: `job-schluessel-${i}`, eintraege: [eintrag(i + 1)], ...extra });
   const TOR = () => { let frei; const tor = new Promise((r) => { frei = r; }); return { frei, gateway: { ausfuehren: vi.fn(async () => { await tor; return { status: "fertig", ergebnis: { text: "ok" }, kennzeichnung: {} }; }) } }; };
   it("F2: Betrieb A verdrängt nie Ergebnisse von Betrieb B; A an der Kappe wird abgelehnt, B arbeitet weiter", async () => {
-    const batch = erzeugeBatchLauf({ gateway: GW_OK(), limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"] });
+    const batch = erzeugeBatchLauf({ gateway: GW_OK(), limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
     const sB = { ...S.leitung, bestand: "raum-b" };
     const wart = async (s, j) => { const r = await batch.starten(s, j); return batch.warten(s, r.id); };
     const rB = await wart(sB, job(0));
@@ -389,17 +445,17 @@ describe("Nach Review: Lesewege, Kappen, Ablehnungen, Rollenentzug", () => {
     expect(await code(Promise.resolve().then(() => batch.status(S.leitung, eigene[0].id)))).toBe("KI_NICHT_GEFUNDEN");
     expect(batch.ergebnis(sB, rB.id).status).toBe("fertig");
     const x = TOR();
-    const b2 = erzeugeBatchLauf({ gateway: x.gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"] });
+    const b2 = erzeugeBatchLauf({ gateway: x.gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
     for (let i = 0; i < BATCH_GRENZEN.jePerson; i++) await b2.starten(S.leitung, job(i));
     expect(await code(b2.starten(S.leitung, job(30)))).toBe("KI_LIMIT");
     expect((await b2.starten(sB, job(0))).status).toBe("laeuft");
     x.frei();
   });
   it("F2: Betriebskappe über Personen hinweg; abgelehnte Aufträge belegen keinen Platz", async () => {
-    const knapp = bauen({ limitKonfig: { betriebKontingentIE: 1 } });
+    const knapp = bauen({ limitKonfig: { gesamtTagesCredits: 1, gesamtHartTagesCredits: 2000 } });
     for (let i = 0; i < 30; i++) expect((await knapp.batch.starten(S.leitung, job(i, { eintraege: [eintrag(1), eintrag(2), eintrag(3)] }))).status).toBe("kontingent_zu_knapp");
     const x = TOR();
-    const b3 = erzeugeBatchLauf({ gateway: x.gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"] });
+    const b3 = erzeugeBatchLauf({ gateway: x.gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
     for (let i = 0; i < BATCH_GRENZEN.jeBetrieb; i++) await b3.starten(sitzung(i % 2 ? "leitung" : "planer", `p${i}`), job(i));
     expect(await code(b3.starten(sitzung("planer", "pNeu"), job(40)))).toBe("KI_LIMIT");
     x.frei();
@@ -414,13 +470,13 @@ describe("Nach Review: Lesewege, Kappen, Ablehnungen, Rollenentzug", () => {
     expect(await code(Promise.resolve().then(() => t.batch.status(S.leitung, r.id)))).toBe("KI_NICHT_GEFUNDEN");
   });
   it("F3: eine Kontingent-Ablehnung belegt den Idempotenz-Schlüssel nicht; nach dem Zurücksetzen läuft derselbe Schlüssel neu", async () => {
-    let ieMonat = 100;
-    const limits = { konfig: () => ({ kontingentIE: 100, tagesIE: 1000 }), stand: () => ({ ieMonat }), gesamtStand: () => ({ ieTag: 0 }) };
+    let verbraucht = 100;
+    const limits = { konfig: () => ({ tagesCredits: 1000 }), stand: () => ({ credits: { verbraucht, rest: 100 - verbraucht }, tagesRest: 1000, budget: { restMikroEuro: 8_000_000 } }), gesamtStand: () => ({ creditsTag: 0 }) };
     const gateway = GW_OK();
-    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"] });
+    const batch = erzeugeBatchLauf({ gateway, limits, schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL });
     expect((await batch.starten(S.leitung, spec(2))).status).toBe("kontingent_zu_knapp");
     expect(gateway.ausfuehren).not.toHaveBeenCalled();
-    ieMonat = 0;
+    verbraucht = 0;
     const b = await batch.starten(S.leitung, spec(2));
     expect(b.neu).toBe(true);
     expect((await batch.warten(S.leitung, b.id)).status).toBe("fertig");
@@ -429,7 +485,7 @@ describe("Nach Review: Lesewege, Kappen, Ablehnungen, Rollenentzug", () => {
   it("F4: Rollenentzug mitten im Lauf stoppt den Auftrag mit klarem Status", async () => {
     let gueltig = true;
     const gateway = { ausfuehren: vi.fn(async () => { gueltig = false; return { status: "fertig", ergebnis: { text: "ok" }, kennzeichnung: {} }; }) };
-    const batch = erzeugeBatchLauf({ gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], sitzungGueltig: () => gueltig });
+    const batch = erzeugeBatchLauf({ gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL, sitzungGueltig: () => gueltig });
     const s = await batch.starten(S.leitung, spec(5));
     const r = await batch.warten(S.leitung, s.id);
     expect(r.status).toBe("nicht_mehr_berechtigt");
@@ -440,7 +496,7 @@ describe("Nach Review: Lesewege, Kappen, Ablehnungen, Rollenentzug", () => {
   it("F4: wirft die Gültigkeitsprüfung oder liefert sie nicht true, läuft nichts (fail closed)", async () => {
     for (const pruefung of [() => { throw new Error("x"); }, () => false, () => undefined, () => "ja"]) {
       const gateway = GW_OK();
-      const batch = erzeugeBatchLauf({ gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], sitzungGueltig: pruefung });
+      const batch = erzeugeBatchLauf({ gateway, limits: LIMIT_OK(), schalter: AN, funktionenFreigegeben: ["F2"], kostenMaxJeStufe: KOSTEN_NULL, sitzungGueltig: pruefung });
       const s = await batch.starten(S.leitung, spec(2));
       expect((await batch.warten(S.leitung, s.id)).status).toBe("nicht_mehr_berechtigt");
       expect(gateway.ausfuehren).not.toHaveBeenCalled();

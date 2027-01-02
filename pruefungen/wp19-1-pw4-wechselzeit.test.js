@@ -188,9 +188,15 @@ describe("PW-4 Teil B — der echte Schreibweg (zusammenfuehren)", () => {
     const ok = schreibeAls(gesamt(), "LT", (m) => { m.abweichungen["a2|2026-03-27"] = "F"; m.postenPlan = { [`a2|${TAG_F}`]: WECHSEL("10:00") }; });
     expect(ok.verweigert).toBeUndefined();
   });
-  it("Modul „geplant“ (echte Registry): unverändert geschlossen, auch für einen gültigen Wechsel", () => {
-    const v = schreibeAlsEcht(gesamt(), "LT", (m) => { m.postenPlan = { [`a1|${TAG_F}`]: WECHSEL("10:00") }; });
+  it("Modul „geplant“ (Fixture: Registry-Stand vor 2026-12-02): unverändert geschlossen, auch für einen gültigen Wechsel", () => {
+    const GEPLANT = BRANCHENMODULE.map((x) => { const { abnahme, ...rest } = x; return { ...rest, status: "geplant" }; });
+    const v = schreibeAlsEcht(gesamt(), "LT", (m) => { m.postenPlan = { [`a1|${TAG_F}`]: WECHSEL("10:00") }; }, { liste: GEPLANT });
     expect(v && v.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+  });
+  it("Modul „vorläufig“ (echte Registry, Stand 2026-12-02: alle Module vorläufig aktiviert): ein gültiger Wechsel wird nicht wegen des Modulstands verweigert", () => {
+    expect(BRANCHENMODULE.find((x) => x.id === "posten").status).toBe("vorlaeufig");
+    const v = schreibeAlsEcht(gesamt(), "LT", (m) => { m.postenPlan = { [`a1|${TAG_F}`]: WECHSEL("10:00") }; });
+    expect(v && v.verweigert).toBeUndefined();
   });
 });
 

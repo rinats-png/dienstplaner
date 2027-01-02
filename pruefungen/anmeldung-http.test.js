@@ -316,12 +316,13 @@ describe("Eine fehlgeschlagene Anmeldung verrät nichts", () => {
   it("weist ein gesperrtes Konto ab", async () => {
     const k = await konto(adresse("gesperrt"));
     await A.accountSperren(laden(), k.id);
+    const vorher = (await sitzAblage().list({ prefix: "as:" })).blobs.map((b) => b.key).sort();
     const a = await anfrage({ rumpf: { email: k.email, passwort: GUT } });
     expect(a.status).toBe(401);
     expect(a.daten.fehler).toBe("zugangsdaten");
     /* Keine Sitzung entstanden. */
-    expect((await sitzAblage().list({ prefix: "as:" })).blobs.length)
-      .toBeGreaterThanOrEqual(0);
+    expect((await sitzAblage().list({ prefix: "as:" })).blobs.map((b) => b.key).sort())
+      .toEqual(vorher);
     faelle.push(a.daten.fehler);
   }, LIMIT);
 
@@ -1016,6 +1017,33 @@ describe("Die Bremse fällt nicht ins Unbegrenzte aus", () => {
     expect(gebremst).toBe(1);
     expect(versuche).toBeLessThanOrEqual(SCH.NOTGRENZEN["anmelden-konto"].versuche + 1);
   }, 90000);
+
+  it("protokolliert bremse-ausfall auch bei b.fehler && !b.frei (anmelden) und blockiert abmelden nicht", async () => {
+    const ip = "10.90.0.55";
+    const hk = SCH.kennung(new Request(EIGEN, { headers: { "x-forwarded-for": ip } }), null);
+    const sperreKey = `sperre:anmelden-konto:${hk}`;
+    const sperrePfad = path.join(wurzel, "centric-takt", `${encodeURIComponent(sperreKey)}.json`);
+    const vorher = (await SCH.spurLesen(1)).filter((z) => z.ausgang === "bremse-ausfall").length;
+    await mkdir(sperrePfad, { recursive: true });
+    try {
+      const a = await anfrage({ rumpf: { email: adresse("eisdir-test"), passwort: ANDERS }, herkunft: ip });
+      expect(a.status).toBe(429);
+    } finally {
+      await rm(sperrePfad, { recursive: true, force: true });
+    }
+    const danachAn = (await SCH.spurLesen(1)).filter((z) => z.art === "anmelden-konto" && z.ausgang === "bremse-ausfall");
+    expect(danachAn.length).toBeGreaterThan(0);
+
+    const heile = await ablageKaputt("centric-takt");
+    try {
+      const ab = await anfrage({ pfad: P_AB, methode: "POST", herkunft: "10.90.0.56" });
+      expect(ab.status).toBe(200);
+      expect(ab.daten.ok).toBe(true);
+    } finally { await heile(); }
+    const danachAb = (await SCH.spurLesen(1)).filter((z) => z.art === "konto-sitzung" && z.ausgang === "bremse-ausfall");
+    expect(danachAb.length).toBeGreaterThan(0);
+    expect((await SCH.spurLesen(1)).filter((z) => z.ausgang === "bremse-ausfall").length).toBeGreaterThanOrEqual(vorher + 2);
+  }, LIMIT);
 
   /**
    * Füllt die Gesamtgrenze der Notbremse bis zur Sperre und gibt zurück, wie

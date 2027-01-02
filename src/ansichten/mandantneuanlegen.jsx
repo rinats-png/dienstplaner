@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useState, useRef } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Card, CardHead, Lab, Btn, Inp, Sel, Field } from "../ui/bausteine.jsx";
@@ -30,34 +30,50 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
   /* SI-P6: Code des zweiten Faktors; und: steht der Raum schon, fehlen nur noch die Zugänge (kein zweites Anlegen). */
   const [faktor, setFaktor] = useState("");
   const [angelegt, setAngelegt] = useState(null);
-
-  const raum = name.trim().toLowerCase()
-    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  /* Wiederholschutz: Ein neuer Versuch mit denselben Angaben schickt denselben Inhalt unter derselben Vorgangskennung. */
+  const raumVorgang = useRef(null);
+  const zugangVorgang = useRef(null);
+  const anlegenRef = useRef(false);
 
   const anlegen = async () => {
-    if (!name.trim() || laeuft) return;
+    if (!name.trim() || laeuft || anlegenRef.current) return;
+    anlegenRef.current = true;
     setLaeuft(true); setFehler(null);
     try {
-      const m = angelegt ? angelegt.m : mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt,
-        zusatzRollen: extra });
-      const zielRaum = angelegt ? angelegt.raum : raum;
-      /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die
-         ins Leere führen. */
-      if (!angelegt) {
-        await SP.bestandAnlegen(raum, { version: 5, mandanten: [m], session: null,
-          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 });
-        setAngelegt({ m, raum });
+      const angaben = JSON.stringify([name.trim(), branche, anschrift, kontakt, extra]);
+      if (!angelegt && raumVorgang.current?.angaben !== angaben) {
+        const neuerBetrieb = mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt, zusatzRollen: extra });
+        raumVorgang.current = { angaben, kennung: SP.vorgangKennung(), m: neuerBetrieb,
+          inhalt: { version: 5, mandanten: [neuerBetrieb], session: null,
+            tarife: db?.tarife, betreiber: db?.betreiber || BETREIBER_LEER, stand: 1 } };
       }
+      const m = angelegt ? angelegt.m : raumVorgang.current.m;
+      /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die
+         ins Leere führen. S-7: Die Raumkennung vergibt der Server zufällig, ohne den Namen. */
+      let zielRaum = angelegt ? angelegt.raum : null;
+      if (!angelegt) {
+        const neu = await SP.bestandAnlegen(null, raumVorgang.current.inhalt, undefined,
+          { neu: true, vorgang: raumVorgang.current.kennung });
+        zielRaum = neu.bestand;
+        setAngelegt({ m, raum: zielRaum });
+      }
+      zugangVorgang.current ||= SP.vorgangKennung();
       const codes = await SP.zugaengeErzeugen(zielRaum,
-        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim());
+        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim(), zugangVorgang.current);
       setFaktor("");
       setErgebnis({ mandant: m, raum: zielRaum, codes: codes.map((c) => ({ ...c,
         label: ROLLEN.find((r) => r.id === c.rolle)?.label || c.rolle })) });
       akt.mandantVermerken({ id: m.id, name: m.name, branche, raum: zielRaum,
         angelegt: new Date().toISOString(), zugaenge: codes.length });
-    } catch (e) { setFehler(e.message); }
-    finally { setLaeuft(false); }
+    } catch (e) {
+      /* Schon ausgeführt oder halb ausgeführt: Erst der nächste, bewusste Klick ist ein neuer Vorgang. */
+      const verbraucht = e.grund === "schon_ausgefuehrt" || e.grund === "vorgang_unvollstaendig";
+      if (verbraucht) { raumVorgang.current = null; zugangVorgang.current = null; }
+      setFehler(e.grund === "schon_ausgefuehrt"
+        ? `${e.message} Ein weiterer Klick erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.`
+        : e.message);
+    }
+    finally { anlegenRef.current = false; setLaeuft(false); }
   };
 
   if (ergebnis) return (
@@ -80,10 +96,10 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
           sich nicht wiederherstellen. Geht einer verloren, muss ein neuer erzeugt werden.
         </div>
         {ergebnis.codes.map((c, i) => (
-          <div key={i} style={{ display: "flex", alignItems: "center", gap: 16,
+          <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16,
             padding: "15px var(--pad-x)",
             borderBottom: i < ergebnis.codes.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: "1 1 180px", minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 600 }}>{c.label}</div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
                 {ROLLEN.find((r) => r.id === c.rolle)?.beschreibung || ""}</div>
@@ -92,7 +108,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
               padding: "9px 14px", borderRadius: "var(--v4-r-klein)", background: C.bg,
               border: `1px solid ${C.line}`, ...NUM }}>{c.code}</code>
             <Btn size="sm" onClick={() => {
-              try { navigator.clipboard.writeText(c.code); } catch { /* egal */ }
+              try { navigator.clipboard.writeText(c.code).catch(() => { /* Zwischenablage nicht erlaubt: egal */ }); } catch { /* egal */ }
             }}>Kopieren</Btn>
           </div>))}
         <div style={{ padding: "16px var(--pad-x)", display: "flex", gap: 10 }}>
@@ -101,7 +117,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
               ...ergebnis.codes.map((c) => `${c.label.padEnd(24)} ${c.code}`),
               "", ANWENDUNG_URL,
               "Der Code gilt zwölf Stunden je Anmeldung.",
-              "Beim ersten Öffnen startet die geführte Tour."].join("\\n");
+              "Beim ersten Öffnen startet die geführte Tour."].join("\n");
             const b = new Blob([txt], { type: "text/plain;charset=utf-8" });
             const u = URL.createObjectURL(b);
             const a = document.createElement("a");
@@ -121,7 +137,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
 
       {name.trim() && (
         <div style={{ fontSize: 13, color: C.dim, marginTop: -8 }}>
-          Datenraum: <code style={{ ...NUM }}>{raum}</code>
+          Datenraum: <code style={{ ...NUM }}>{angelegt ? angelegt.raum : "wird zufällig vergeben, ohne den Namen"}</code>
         </div>)}
 
       <Field label="Branche" hint="Bestimmt Begriffe und verfügbare Pakete.">
@@ -177,7 +193,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
           {fehler}</div>)}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
-        <Btn kind="quiet" onClick={onFertig}>Abbrechen</Btn>
+        <Btn kind="quiet" disabled={laeuft} onClick={onFertig}>Abbrechen</Btn>
         <Btn kind="primary" disabled={!name.trim() || laeuft} onClick={anlegen}>
           {laeuft ? "Wird angelegt …" : "Anlegen und Zugänge erzeugen"}</Btn>
       </div>

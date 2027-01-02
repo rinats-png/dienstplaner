@@ -31,13 +31,15 @@ const ROLLEN = {
 };
 const person = (id, rolle, einheit) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: einheit, status: "aktiv",
   geburtstag: "1980-01-01", qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }], telefon: "0", email: `${id}@example.org` });
-function bestandC({ alt = true } = {}) {
+function bestandC({ alt = true, standort = false } = {}) {
   const plan = {};
   for (const pid of ["m0", "a1"]) for (const n of [20, 23]) plan[`${pid}|${tag(n)}`] = "F";
   /* Jenseits der Plandatenfrist (Vorgabe 24 Monate): fällig für den Löschlauf. */
   if (alt) for (const n of [-1000, -900]) plan[`a1|${tag(n)}`] = "F";
   const stempel = { [`a1|${tag(-1)}`]: { start: "06:01", ende: "14:00", quelle: "app" },
-    ...(alt ? { [`a1|${tag(-1000)}`]: { start: "06:02", ende: "14:00", quelle: "app" } } : {}) };
+    ...(alt ? { [`a1|${tag(-1000)}`]: { start: "06:02", ende: "14:00", quelle: "app" } } : {}),
+    /* W151: Standort-Ergebnis jenseits der Frist der Gründe, Stempel noch aufzubewahren → Löschlauf nicht ausführbar (W149). */
+    ...(standort ? { [`a1|${tag(-120)}`]: { start: "06:00", ende: "14:00", quelle: "app", ortStart: "Haus", geprueftStart: true, innerhalbStart: true } } : {}) };
   return { version: 9, stand: 1, mandanten: [{ id: "m1", name: "Haus", branche: "pflege", bundesland: "BE", status: "aktiv",
     einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
     dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
@@ -97,7 +99,8 @@ async function oberflaeche(token, pid) {
   SP.teilwegUebernehmen(g.teilAntwort);
   const o = { SP, g, meldungen: [], mUpd: [], nachgeladen: 0,
     ref: { current: { ...g.bestand, session: { mandantId: "m1", personId: pid } } } };
-  o.akt = aktionenAusgaben({ melde: (t) => o.meldungen.push(t), ref: o.ref, setAusgabe: () => {}, ym: tag(0).slice(0, 7),
+  o.ausgaben = [];
+  o.akt = aktionenAusgaben({ melde: (t) => o.meldungen.push(t), ref: o.ref, setAusgabe: (a) => o.ausgaben.push(a), ym: tag(0).slice(0, 7),
     mUpd: (fn, text) => { o.mUpd.push(text); const s = o.ref.current; o.ref.current = { ...s, mandanten: s.mandanten.map((m) => (m.id === "m1" ? fn(m) : m)) }; },
     /* Wie App.jsx serverstandNachladen: nur ohne Ausstehendes den gelesenen Stand übernehmen (neue Basis des Teilwegs). */
     serverstandNachladen: async () => {
@@ -126,6 +129,7 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
     process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    process.env.CENTRIC_BESTAND_FENSTER = "aus";
     const schutz = await import("../server/lib/schutz.mjs");
     for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
     const { getStore } = await import("../server/lib/ablage.mjs");
@@ -141,6 +145,7 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
   afterEach(() => { vi.unstubAllGlobals(); aufrufe.length = 0; antwortErsetzen = null; nachAntwort = null; netzNach = null; });
   afterAll(async () => {
     delete process.env.CENTRIC_TEILSPEICHERUNG;
+    delete process.env.CENTRIC_BESTAND_FENSTER;
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
   });
 
@@ -203,6 +208,50 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     /* Das Speichern danach ist der heutige Voll-PUT. */
     await o.SP.schreib(o.ref.current, { sofort: true, durch: "Pruefung" });
     expect(wege()).toEqual(["PUT /api/bestand"]);
+  });
+
+  /* PR #809 Review P1 (Art. 17): nach einem einmaligen 413-Rückfall ist teilwegAktiv() false, die Wiederaufnahme steht aus. */
+  const rueckfall413 = async (o) => {
+    const s0 = o.ref.current;
+    o.ref.current = { ...s0, mandanten: [{ ...s0.mandanten[0], abweichungen: { ...s0.mandanten[0].abweichungen, [`a1|${tag(20)}`]: "-" } }] };
+    antwortErsetzen = (u) => (u === "/api/bestand/teile" ? { status: 413, daten: { code: "TEILE_ZU_GROSS", text: "zu groß" } } : null);
+    await o.SP.schreib(o.ref.current, { sofort: true, durch: "Pruefung" });
+    await o.SP.schreibenAbschliessen();
+    antwortErsetzen = null;
+    expect(o.SP.teilwegAktiv()).toBe(false);
+    expect(o.SP.teilwegWiederaufnahmeAusstehend()).toBe(true);
+  };
+
+  it("PR #809 P1: Leitung nach 413-Rückfall → Löschlauf über den Server (POST /api/loeschlauf), kein lokales Löschen", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT"]);
+    const o = await oberflaeche(token.LT, "l1");
+    await rueckfall413(o);
+    aufrufe.length = 0;
+    expect(await o.akt.loeschlauf()).toEqual({ ergebnis: "ausgefuehrt" });
+    expect(wege()).toEqual(["POST /api/loeschlauf", "POST /api/loeschlauf", "GET /api/bestand"]);
+    expect(o.mUpd).toEqual([]);
+    expect(await geloescht(raum)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("PR #809 P1: Kundenrolle nach 413-Rückfall → Löschlauf per Voll-PUT (kein Delta), Stempel gelöscht, neu laden Pflicht", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["KU"]);
+    const o = await oberflaeche(token.KU, "l1");
+    await rueckfall413(o);
+    aufrufe.length = 0;
+    o.akt.loeschlauf();
+    expect(o.mUpd).toHaveLength(1);
+    await o.SP.schreib(o.ref.current, { sofort: true, durch: "Pruefung" });
+    await o.SP.schreibenAbschliessen();
+    expect(wege()).toEqual(["GET /api/bestand", "PUT /api/bestand"]);   // nie POST /api/bestand/teile
+    expect(o.SP.neuLadenNoetig()).toBe(true);
+    const m = await gespeichertM(raum);
+    expect(m.abweichungen[`a1|${tag(-1000)}`]).toBeUndefined();
+    expect(m.einstempeln[`a1|${tag(-1000)}`]).toBeUndefined();
+    expect(m.einstempeln[`a1|${tag(-1)}`]).toBeTruthy();
   });
 
   it("Kundenrolle mit Teilweg: heutiger Weg, das Speichern geht als Voll-PUT (Stempel stehen nie im Delta)", async () => {
@@ -269,7 +318,7 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     await o.SP.schreib(o.ref.current, { ...opt, sofort: true });
     await o.SP.schreibenAbschliessen();
     expect(o.mUpd).toHaveLength(1);
-    expect(fehler.map((l) => l.art)).toEqual(["unbekannt"]);
+    expect(fehler.map((l) => l.art)).toEqual(["zuViel"]);
     aufrufe.length = 0;
     expect((await o.SP.nochmalSchreiben()).ok).toBe(true);
     expect(wege()).toEqual(["GET /api/bestand", "PUT /api/bestand"]);   // der Löschlauf geht als Voll-PUT, nicht als Delta
@@ -537,4 +586,47 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     expect(o.SP.neuLadenNoetig()).toBe(true);
     expect(o.meldungen.at(-1)).toMatch(/Ausgang unklar/);
   });
+
+  /* W151 (Opus zu W149): „Nicht ausführbar“ fragt nicht nach „lässt sich nicht rückgängig machen“, sondern zeigt den
+     Grund — ohne Bestätigen-Knopf (setAusgabe, kein confirm). Ebenso auf dem Weg ohne Teilweg und für die Kundenrolle. */
+  const gesperrtGezeigt = (o, rueckfragen) => {
+    expect(rueckfragen, "keine Rückfrage").toEqual([]);
+    expect(o.ausgaben).toHaveLength(1);
+    expect(o.ausgaben[0].titel).toBe("Löschlauf nicht ausführbar");
+    expect(o.ausgaben[0].inhalt).toMatch(/^Nicht ausführbar: /);
+    expect(o.ausgaben[0].inhalt).toContain("Stempel-Unveränderlichkeit");
+    expect(o.ausgaben[0].inhalt).not.toContain("rückgängig");
+    expect(o.mUpd).toEqual([]);
+    expect(o.meldungen.at(-1)).toMatch(/nicht ausführbar — es wurde nichts gelöscht/);
+  };
+  it("W151 Leitung mit Teilweg, Vorschau „Nicht ausführbar“: Grund gezeigt, keine Rückfrage, keine Bestätigung", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT"], { standort: true });
+    const o = await oberflaeche(token.LT, "l1");
+    const rueckfragen = [];
+    vi.stubGlobal("window", { confirm: (x) => { rueckfragen.push(x); return true; } });
+    aufrufe.length = 0;
+    const vorher = await gespeichertM(raum);
+    expect(await o.akt.loeschlauf()).toEqual({ ergebnis: "gesperrt" });
+    expect(wege()).toEqual(["POST /api/loeschlauf"]);
+    gesperrtGezeigt(o, rueckfragen);
+    expect(await gespeichertM(raum)).toEqual(vorher);
+  });
+  for (const [name, schalter, rolle] of [["Leitung, Schalter aus", false, "LT"], ["Kundenrolle mit Teilweg", true, "KU"]]) {
+    it(`W151 ${name} (Weg ohne Server-Vorschau): derselbe Grund, keine Rückfrage, nichts gespeichert`, async () => {
+      if (schalter) process.env.CENTRIC_TEILSPEICHERUNG = "true"; else delete process.env.CENTRIC_TEILSPEICHERUNG;
+      fetchStub();
+      const { raum, token } = await raumMit([rolle], { standort: true });
+      const o = await oberflaeche(token[rolle], rolle === "KU" ? null : "l1");
+      const rueckfragen = [];
+      vi.stubGlobal("window", { confirm: (x) => { rueckfragen.push(x); return true; } });
+      aufrufe.length = 0;
+      const vorher = await gespeichertM(raum);
+      o.akt.loeschlauf();
+      gesperrtGezeigt(o, rueckfragen);
+      expect(wege()).toEqual([]);
+      expect(await gespeichertM(raum)).toEqual(vorher);
+    });
+  }
 });

@@ -1,0 +1,15 @@
+# Gilt statt der .dockerignore des Quellarchivs (BuildKit: <Dockerfile>.dockerignore). Gehört dem Tor.
+.git
+.github
+node_modules
+dist
+marketing
+pruefungen
+e2e
+deploy
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+design/referenz

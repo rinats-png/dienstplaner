@@ -42,7 +42,10 @@ export function auftraggeberBericht(m, von, bis, einheitId) {
   for (let d = von; d <= bis; d = addDays(d, 1)) {
     const bes = besetzung(m, d);
     const summe = Object.values(bes).reduce((a, b) => a + b.anzahl, 0);
-    const soll = Object.values(bes).reduce((a, b) => a + b.soll, 0);
+    /* W79 F7: Ist an einem Tag für einen Dienst kein Bedarf festgelegt, fehlt die Bewertungsgrundlage — der Tag ist weder
+       „vollständig“ noch Lücke und zählt nicht in die Quote. */
+    const ohneGrundlage = Object.values(bes).some((b) => b.bedarfOffen === true || !Number.isFinite(b.soll));
+    const soll = ohneGrundlage ? null : Object.values(bes).reduce((a, b) => a + b.soll, 0);
     /* Was davon aus der gewählten Einheit kam. Die Mindestbesetzung ist je
        Dienstart hinterlegt, nicht je Einheit — ein Soll für die Einheit
        gibt es also nicht. Gezählt wird, was sich ehrlich zählen lässt:
@@ -51,15 +54,16 @@ export function auftraggeberBericht(m, von, bis, einheitId) {
     const ausEinheit = einheitId
       ? Object.values(bes).reduce((a, b) => a + b.personen.filter((p) => einheitAm(p, d) === einheitId).length, 0)
       : summe;
-    besetzt.push({ datum: d, ist: summe, soll, gedeckt: soll === 0 || summe >= soll, ausEinheit });
+    besetzt.push({ datum: d, ist: summe, soll, gedeckt: soll === null ? null : soll === 0 || summe >= soll, ausEinheit });
   }
   const mehrereEinheiten = (m.einheiten || []).length > 1;
   return {
     von, bis,
     tage: besetzt.length,
-    vollstaendig: besetzt.filter((b) => b.gedeckt).length,
-    quote: besetzt.length
-      ? Math.round((besetzt.filter((b) => b.gedeckt).length / besetzt.length) * 100) : null,
+    vollstaendig: besetzt.filter((b) => b.gedeckt === true).length,
+    ohneGrundlage: besetzt.filter((b) => b.gedeckt === null).length,
+    quote: besetzt.some((b) => b.gedeckt !== null)
+      ? Math.round((besetzt.filter((b) => b.gedeckt === true).length / besetzt.filter((b) => b.gedeckt !== null).length) * 100) : null,
     /* Die Besetzungsquote gilt für den Betrieb; sie ist nur dann die Quote
        der Einheit, wenn es keine andere gibt. Der Bericht sagt das dazu. */
     betriebsweit: !!einheitId && mehrereEinheiten,

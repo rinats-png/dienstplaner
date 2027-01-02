@@ -78,26 +78,37 @@ describe("Neue Codes: Position und Kennung", () => {
 describe("Anmelden: Bindung prüfen", () => {
   it("passende Position und Kennung: Zugang", () => {
     expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1, mandantId: "m-lindenhof" }))
-      .toEqual({ ok: true, mandantId: "m-lindenhof" });
+      .toEqual({ ok: true, mandantId: "m-lindenhof", betrieb: 1 });
   });
-  it("falsche Kennung oder verschobene Position: kein Zugang", () => {
+  it("W225 (Betreibervorgabe 07.12.): maßgeblich ist die Kennung, nie die gespeicherte Stelle", () => {
+    /* Verschobene Stelle: Der Code öffnet den Betrieb SEINER Kennung an dessen jetziger Stelle — nie den Betrieb, der
+       jetzt an der alten Stelle steht. Bis W225 hieß das „kein Zugang“ (mandant-verschoben); damit sperrte jedes
+       Löschen oder Umsortieren davor die Zugänge der übrigen Betriebe aus. */
     expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1, mandantId: "m-nordwacht" }))
-      .toMatchObject({ ok: false, grund: "mandant-verschoben" });
+      .toEqual({ ok: true, mandantId: "m-nordwacht", betrieb: 0 });
     const verschoben = demo();
     verschoben.mandanten = [verschoben.mandanten[1], verschoben.mandanten[0], verschoben.mandanten[2]];
     expect(codeBindung(verschoben, { rolle: "leitung", betrieb: 1, mandantId: "m-lindenhof" }))
-      .toMatchObject({ ok: false, grund: "mandant-verschoben" });
+      .toEqual({ ok: true, mandantId: "m-lindenhof", betrieb: 0 });
+    /* Fehlt die Kennung oder steht sie doppelt: kein Zugang (fail-closed). */
+    expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1, mandantId: "m-weg" }))
+      .toMatchObject({ ok: false, grund: "mandant-fehlt" });
+    const doppelt = demo();
+    doppelt.mandanten.push({ ...doppelt.mandanten[1] });
+    expect(codeBindung(doppelt, { rolle: "leitung", betrieb: 1, mandantId: "m-lindenhof" }))
+      .toMatchObject({ ok: false, grund: "mandant-doppelt" });
   });
   it("Altcode im Raum mit genau einem Betrieb: eindeutig, wird gebunden", () => {
     expect(codeBindung({ mandanten: [{ id: "haus" }] }, { rolle: "mitarbeiter", betrieb: 0 }))
-      .toEqual({ ok: true, mandantId: "haus", migrieren: true });
+      .toEqual({ ok: true, mandantId: "haus", betrieb: 0, migrieren: true });
   });
-  it("Altcode im Raum mit mehreren Betrieben: nicht raten, gilt weiter über die Position", () => {
-    expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1 })).toEqual({ ok: true, mandantId: null });
+  it("Altcode im Raum mit mehreren Betrieben: nicht raten, kein Zugang (W225, fail-closed)", () => {
+    expect(codeBindung(demo(), { rolle: "leitung", betrieb: 1 }))
+      .toEqual({ ok: false, mandantId: null, grund: "ohne-kennung-mehrdeutig" });
   });
   it("Betreiber und leerer Raum: nichts zu binden", () => {
-    expect(codeBindung(demo(), { rolle: "betreiber" })).toEqual({ ok: true, mandantId: null });
-    expect(codeBindung(null, { rolle: "leitung", betrieb: 0 })).toEqual({ ok: true, mandantId: null });
+    expect(codeBindung(demo(), { rolle: "betreiber" })).toEqual({ ok: true, mandantId: null, betrieb: 0 });
+    expect(codeBindung(null, { rolle: "leitung", betrieb: 0 })).toEqual({ ok: true, mandantId: null, betrieb: 0 });
   });
   it("dieselbe Prüfung wie für Sitzungen aus einem Konto", () => {
     expect(mandantPruefen(demo(), 2, "m-steinbach")).toBeNull();

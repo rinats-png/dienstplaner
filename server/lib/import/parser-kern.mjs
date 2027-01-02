@@ -19,7 +19,22 @@
    - Keine Interpretation von Werten (Datum, Zahl, Spaltenbedeutung) hier.
    ========================================================================== */
 import zlib from "node:zlib";
+import { createHash } from "node:crypto";
 import * as XLSX from "../../../vendor/sheetjs/xlsx.mjs";
+import {
+  ABWESENHEIT_TEXT,
+  istAbwesenheitsHinweis,
+  istDienstfreiHinweis,
+  erstelleAltplanErgebnis,
+  erstelleVollstaendigkeit,
+  erstelleZellEintrag,
+  markiereAusgelassenenBereich,
+} from "./altplan-modell.mjs";
+import {
+  CHUNK_MAX_BYTES,
+  CHUNK_MAX_ZEILEN_STANDARD,
+  erzeugeTabellenChunks,
+} from "./chunking.mjs";
 
 export const STANDARD_GRENZEN = Object.freeze({
   dateiBytes: 10 * 1024 * 1024,
@@ -314,11 +329,12 @@ export function pruefeBlattXml(xml) {
 
 /** Prüft und entpackt jeden Eintrag selbst; Ist-Größe, CRC, Gesamtbudget, Kodierung, Blatt-XML;
     liefert die geprüften Inhalte. Einträge mit Endung .bin gehen nicht in das saubere Archiv (E3/E4). */
-function pruefeEintraege(buf, verzeichnis, g) {
+function pruefeEintraege(buf, verzeichnis, g, { sammleAltplanTeile = false } = {}) {
   const { eintraege, cdVersatz } = verzeichnis;
   const inhalte = new Map();
   const teile = [];
   const ausgelassen = [];
+  const xmlEintraege = [];
   let entpackt = 0;
   let zeilenMax = 0;
   let inhaltsFehler = null, ctFehler = null;
@@ -397,9 +413,23 @@ function pruefeEintraege(buf, verzeichnis, g) {
       if (hatUtf16Bom(aus)) ctFehler = kaputt("Bestandteil nicht UTF-8-kodiert");
       else try { pruefeUtf8Xml(aus); } catch (x) { ctFehler = x; }
     }
+    if (sammleAltplanTeile && (
+      klein === "content.xml"
+      || klein === "styles.xml"
+      || klein === "meta-inf/manifest.xml"
+      || klein === "xl/workbook.xml"
+      || klein === "xl/_rels/workbook.xml.rels"
+      || klein === "xl/styles.xml"
+      || /^xl\/worksheets\/[^/]+\.xml$/.test(klein)
+    )) {
+      inhalte.set(klein, aus.toString("utf8"));
+    }
+    if (sammleAltplanTeile && klein.endsWith(".xml")) {
+      xmlEintraege.push({ name: e.name, klein, text: aus.toString("utf8") });
+    }
     teile.push({ nameBytes: e.normBytes, daten: aus, crc: e.crc });
   }
-  return { inhalte, teile, entpackt, zeilenMax, ausgelassen, inhaltsFehler, ctFehler };
+  return { inhalte, teile, entpackt, zeilenMax, ausgelassen, inhaltsFehler, ctFehler, xmlEintraege };
 }
 
 /** Baut aus geprüften Einträgen ein neues, minimales Archiv (unkomprimiert). */
@@ -436,17 +466,17 @@ function baueSauberesZip(teile) {
  * `inhaltsFehler` ist der erste Befund der Inhaltsprüfung (Kodierung, Blatt-XML); erkenne()
  * meldet ihn nach der Formatbestimmung.
  */
-export function pruefeZip(buf, grenzen) {
+export function pruefeZip(buf, grenzen, optionen = {}) {
   const g = { ...STANDARD_GRENZEN, ...(grenzen || {}) };
   const verzeichnis = liesZipVerzeichnis(buf, g);
-  const geprueft = pruefeEintraege(buf, verzeichnis, g);
+  const geprueft = pruefeEintraege(buf, verzeichnis, g, optionen);
   const namen = verzeichnis.eintraege.map((e) => e.name);
   const sauber = baueSauberesZip(geprueft.teile);
   geprueft.teile = null; /* entpackte Einzelpuffer freigeben, nur das neue Archiv bleibt */
   return {
     namen, klein: new Set(namen.map((n) => n.toLowerCase())), inhalte: geprueft.inhalte, sauber,
     entpackt: geprueft.entpackt, zeilenMax: geprueft.zeilenMax, ausgelassen: geprueft.ausgelassen,
-    inhaltsFehler: geprueft.inhaltsFehler, ctFehler: geprueft.ctFehler,
+    inhaltsFehler: geprueft.inhaltsFehler, ctFehler: geprueft.ctFehler, xmlEintraege: geprueft.xmlEintraege,
   };
 }
 
@@ -804,6 +834,38 @@ function istText(buf) {
   return steuer / n < 0.01;
 }
 
+/* E-3 (IMPORT-RESTLISTE-2026-12): Excel „Unicode-Text“ = UTF-16 mit BOM, Tabulator-getrennt. Erkannt NUR an der BOM
+   (FF FE = Little Endian, FE FF = Big Endian); UTF-32 (FF FE 00 00) und UTF-16 ohne BOM bleiben abgewiesen (NUL-Bytes, istText).
+   Dekodiert wird streng (TextDecoder fatal: ungerade Länge, einzelne Ersatzzeichenhälften → Abweisung, kein Ersatzzeichen), danach
+   dieselbe Textprüfung wie bei 8-Bit-Text (keine NUL, Steuerzeichenanteil < 1 %) und dieselbe XML/HTML-Abweisung. Die Größengrenze
+   (10 MB) gilt vorher für die Bytes; der Text ist höchstens halb so lang. Kein Nachladen, keine weitere Kodierung. */
+function utf16Kennung(buf) {
+  if (buf.length < 2) return null;
+  if (buf[0] === 0xff && buf[1] === 0xfe) return buf.length >= 4 && buf[2] === 0 && buf[3] === 0 ? null : "utf-16le";
+  if (buf[0] === 0xfe && buf[1] === 0xff) return "utf-16be";
+  return null;
+}
+const UTF16_KAPUTT = "Die Datei ist als Unicode-Text (UTF-16) gekennzeichnet, lässt sich aber nicht fehlerfrei lesen. Bitte als CSV (UTF-8) speichern. ";
+function dekodiereUtf16(buf, kodierung) {
+  if (buf.length % 2 !== 0) throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+  let text;
+  try {
+    text = new TextDecoder(kodierung, { fatal: true }).decode(buf);   // BOM wird dabei entfernt (ignoreBOM: false)
+  } catch {
+    throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+  }
+  const n = Math.min(text.length, 8192);
+  let steuer = 0;
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0) throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+    if (c < 9 || (c > 13 && c < 32)) steuer++;
+  }
+  if (n > 0 && steuer / n >= 0.01) throw abbruch("UNBEKANNTES_FORMAT", UTF16_KAPUTT + UNTERSTUETZT);
+  if (text.trimStart().startsWith("<")) throw abbruch("NICHT_UNTERSTUETZT", "XML- und HTML-Dateien werden nicht unterstützt. " + UNTERSTUETZT);
+  return text;
+}
+
 function erkenne(buf, g) {
   if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) {
     const p = pruefeZip(buf, g);
@@ -828,6 +890,8 @@ function erkenne(buf, g) {
       (kopf[0] === 0x50 && kopf[1] === 0x4b)) {
     throw abbruch("UNBEKANNTES_FORMAT", "Dieses Dateiformat wird nicht unterstützt. " + UNTERSTUETZT);
   }
+  const u16 = utf16Kennung(buf);
+  if (u16) return { format: "text", text: dekodiereUtf16(buf, u16), namen: [], inhalte: new Map() };
   if (!istText(buf)) {
     throw abbruch("UNBEKANNTES_FORMAT", "Das Dateiformat ist nicht erkennbar oder wird nicht unterstützt (bei Textdateien bitte als UTF-8 speichern). " + UNTERSTUETZT);
   }
@@ -863,6 +927,11 @@ function waehleTrenner(text, ext) {
     }
   }
   if (ext === "tsv" && zaehl["\t"] > 0) return "\t";
+  /* Trägt die erste Zeile (Kopf) nur EINE Art Trennzeichen mehrfach, gilt diese: Kommas in den Datenzeilen
+     („Ersthelfer, Brandschutz“, Dezimalkomma) überstimmen sonst das Semikolon aus Excel/LibreOffice. */
+  const kopf = probe.replace(/^(?:[ \t]*[\r\n])+/, "").replace(/"[^"]*"/g, "").split(/[\r\n]/, 1)[0];
+  const imKopf = Object.keys(zaehl).filter((t) => kopf.includes(t));
+  if (imKopf.length === 1 && kopf.split(imKopf[0]).length > 2) return imKopf[0];
   let best = ";", max = 0;
   for (const t of ["\t", ";", ","]) if (zaehl[t] > max) { best = t; max = zaehl[t]; }
   return max === 0 ? (ext === "tsv" ? "\t" : ";") : best;
@@ -1032,6 +1101,10 @@ function zelle(c, versatz) {
       if (c.z && typeof c.z === "string" && XLSX.SSF.is_date(c.z)) {
         return { typ: "datum", roh: hatDatumsteil(c.z) ? c.v + versatz : c.v, text: String(c.w ?? "") };
       }
+      /* Format nur aus Nullen („00000“, Personalnummern): der angezeigte Text, sonst gingen führende Nullen verloren. */
+      if (/^0{2,}$/.test(String(c.z ?? "")) && Number.isInteger(c.v) && c.v >= 0) {
+        return typeof c.w === "string" && c.w.length > 0 ? c.w : String(c.v).padStart(String(c.z).length, "0");
+      }
       return c.v;
     }
     case "s": return c.v === "" ? null : String(c.v);
@@ -1044,6 +1117,13 @@ function zelle(c, versatz) {
 
 /* --------------------------------- Haupt ---------------------------------- */
 export function parseKern({ buffer, name, grenzen }) {
+  if (grenzen && grenzen.__altplanModus === "datei") {
+    return parseAltplanKern({ buffer, name, grenzen });
+  }
+  if (grenzen && grenzen.__altplanModus === "text") {
+    const bufText = Buffer.from(buffer.buffer, buffer.byteOffset, buffer.length);
+    return parseAltplanText({ text: bufText.toString("utf8"), name, grenzen });
+  }
   const g = { ...STANDARD_GRENZEN, ...(grenzen || {}) };
   const buf = Buffer.from(buffer.buffer, buffer.byteOffset, buffer.length);
   const hinweise = [];
@@ -1060,7 +1140,7 @@ export function parseKern({ buffer, name, grenzen }) {
     let datumssystem, datumssystemQuelle;
 
     if (format === "text") {
-      const text = dekodiere(buf, hinweise);
+      const text = typeof erk.text === "string" ? erk.text : dekodiere(buf, hinweise);
       const trenner = waehleTrenner(text, ext);
       format = trenner === "\t" ? "tsv" : "csv";
       const roh = leseCsv(text, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));
@@ -1187,9 +1267,10 @@ export function parseKern({ buffer, name, grenzen }) {
     }
     if (aus.every((b) => b.zeilen.length === 0)) return fehler("LEER", "Die Datei enthält keine Daten.");
 
+    /* E-4 (IMPORT-RESTLISTE-2026-12): Der Hinweis nennt nur das erkannte Format, keinen Teil des Dateinamens. Die „Endung“
+       ist alles nach dem letzten Punkt und kann ein Namensteil sein („Liste.Mueller“); Datenschutz D4: kein Dateiname in Meldungen. */
     if (ext && !ENDUNGEN[format].includes(ext)) {
-      const zeige = ext.length > 10 ? `${ext.slice(0, 10)}…` : ext;
-      hinweise.unshift(hinweis("ENDUNG_ABWEICHEND", `Die Dateiendung „.${zeige}“ passt nicht zum Inhalt; die Datei wurde als ${format.toUpperCase()} gelesen.`));
+      hinweise.unshift(hinweis("ENDUNG_ABWEICHEND", `Die Dateiendung passt nicht zum Inhalt; die Datei wurde als ${format.toUpperCase()} gelesen.`));
     }
     /* Review 1da3ceb H2 / 8725dc5 E5: Textmenge einschließlich aller Hinweise, als letzter Schritt. */
     pruefeTextmenge(aus, hinweise, g);
@@ -1197,6 +1278,1757 @@ export function parseKern({ buffer, name, grenzen }) {
     return datumssystemQuelle
       ? { ok: true, format, datumssystem, datumssystemQuelle, blaetter: aus, hinweise }
       : { ok: true, format, datumssystem, blaetter: aus, hinweise };
+  } catch (x) {
+    if (x instanceof Abbruch) return fehler(x.code, x.message);
+    return fehler("BESCHAEDIGT", "Die Datei konnte nicht gelesen werden.");
+  }
+}
+
+/* ==========================================================================
+   ALT-01 — Altplan-Parser (Excel XLSX/XLS/makrofreies XLSM, ODS nach strenger
+   Vorprüfung, XLSB explizit gesperrt, CSV/TSV/TXT/Copy-Paste).
+
+   Alle bestehenden Schutzschranken (ZIP-Bombe, CFB, Kodierung, Blatt-XML,
+   Textmenge, kein Formel-Ausführen, keine Makros) bleiben vollständig aktiv.
+   Der Personalimport (`parseKern` / `parseDatei`) bleibt unverändert streng.
+   ========================================================================== */
+const ALTPLAN_BLATTNAME_MAX = 128;
+const ALTPLAN_EINTRAEGE_MAX = 50_000;
+const ALTPLAN_STIL_MAX = 50_000;
+const ODS_TABLE_NS = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+const ODS_XML_GEFAHR_RE = /<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b/i;
+const ODS_PI_GEFAHR_RE = /<\?(?!xml(?:\s|\?>))/i;
+const ODS_AKTIVE_TAGS = new Set([
+  "scripts",
+  "script",
+  "table-source",
+  "dde-links",
+  "dde-connection-decls",
+  "event-listeners",
+  "event-listener",
+  "plugin",
+  "applet",
+  "floating-frame",
+]);
+const ODS_VERSCHLUESSELT_RE = /<\s*(?:[A-Za-z0-9_-]+:)?encryption-data\b/i;
+const ODS_MAX_ROWS_ABSOLUTE = 1_048_576;
+const ODS_MAX_COLS_ABSOLUTE = 16_384;
+const MAKRO_EINTRAG_RE = /(?:^|\/)vbaProject\.bin$/i;
+const MAKRO_ORDNER_RE = /^(?:Scripts|Basic)\//i;
+const MAKRO_CT_RE = /ContentType\s*=\s*["']application\/vnd\.ms-office\.vbaProject["']/i;
+const ALTPLAN_XLSB_GESPERRT = "Das Binärformat .xlsb wird im Altplan-Import derzeit nicht unterstützt (BIFF12-Binärströme bleiben ohne vollständige Vorprüfung gesperrt). Bitte als .xlsx oder .ods speichern.";
+const ALTPLAN_MAKRO_ABGEWIESEN = "Dateien mit Makros (xlsm/VBA) werden nicht gelesen. Bitte die Datei ohne Makros als .xlsx speichern.";
+
+const BLATT_HISTORISCH_RE = /(?:^|[\s_-])(?:archiv|alt|backup|bak|histor(?:ie|isch)?|vorjahr|old|ehemalig)(?:[\s_-]|$|\d)/i;
+const BLATT_ALTERNATIV_RE = /(?:^|[\s_-])(?:v\d+|entwurf|draft|variante|kopie|copy|test|probe|alternativ|neu\d*)(?:[\s_-]|$|\d)/i;
+const ZEILE_SUMME_RE = /^(?:summe|gesamt(?:stunden|besetzung|zeit)?|total|zwischensumme|uebertrag|übertrag|soll(?:\s*stunden|\s*zeit)?|ist(?:\s*stunden|\s*zeit)?|anzahl|köpfe|koepfe|besetzung)(?![A-Za-zÄÖÜäöüß0-9_])/i;
+const ZEILE_KONTROLLE_RE = /^(?:kontrolle|prüfung|pruefung|diff(?:erenz)?|soll\s*[/\\-]\s*ist|abweichung|check|saldo|kontrollsumme)\b/i;
+const ZEILE_FUSSNOTE_RE = /^(?:\*+|†|‡|hinweis\s*:|anm(?:\.|erkung)\s*:|stand\s*:|\d+\)|[a-z]\)\s)/i;
+const ZEILE_LEGENDE_RE = /^(?:legende|abkürzungen|abkuerzungen|kürzel|kuerzel|bedeutung)\b/i;
+const LEGENDE_PAAR_RE = /^[A-Za-zÄÖÜäöüß0-9/+-]{1,6}\s*[=:]\s*\S+/;
+
+const altplanGrenzenZusammen = (grenzen) => {
+  const g = { ...STANDARD_GRENZEN };
+  if (grenzen && typeof grenzen === "object") {
+    for (const k of Object.keys(STANDARD_GRENZEN)) {
+      const v = grenzen[k];
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) g[k] = v;
+    }
+  }
+  return g;
+};
+
+function odsXmlUnescape(s) {
+  return String(s || "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+function hatMakroBestandteile(p) {
+  const ct = p.inhalte.get("[Content_Types].xml") || "";
+  return p.namen.some((n) => MAKRO_EINTRAG_RE.test(n) || MAKRO_ORDNER_RE.test(n)) || MAKRO_CT_RE.test(ct);
+}
+
+/**
+ * Linearer O(n) XML-Tag-Scanner ohne verschachtelte Quantifier (ReDoS-frei).
+ * Liefert `{ start, ende, roh, schliessend, selbstSchliessend, name, lokal, attrs }`.
+ */
+function scanneOdsXmlTags(xml, beiTag, beiText) {
+  const n = xml.length;
+  let pos = 0;
+  while (pos < n) {
+    const lt = xml.indexOf("<", pos);
+    if (lt < 0) {
+      if (beiText && pos < n) beiText(xml.slice(pos));
+      break;
+    }
+    if (beiText && lt > pos) beiText(xml.slice(pos, lt));
+    /* XML-Kommentar oder CDATA linear überspringen */
+    if (xml.startsWith("<!--", lt)) {
+      const cEnde = xml.indexOf("-->", lt + 4);
+      if (cEnde < 0) throw kaputt("ODS-XML enthält ungeschlossenen Kommentar");
+      pos = cEnde + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", lt)) {
+      const dEnde = xml.indexOf("]]>", lt + 9);
+      if (dEnde < 0) throw kaputt("ODS-XML enthält ungeschlossenes CDATA");
+      if (beiText) beiText(xml.slice(lt + 9, dEnde));
+      pos = dEnde + 3;
+      continue;
+    }
+    if (xml.startsWith("<?", lt)) {
+      const pEnde = xml.indexOf("?>", lt + 2);
+      if (pEnde < 0) throw kaputt("ODS-XML enthält ungeschlossene Verarbeitungsanweisung");
+      const pi = xml.slice(lt, pEnde + 2);
+      if (ODS_PI_GEFAHR_RE.test(pi)) throw kaputt("ODS-XML enthält unzulässige Verarbeitungsanweisung");
+      pos = pEnde + 2;
+      continue;
+    }
+    if (xml.startsWith("<!", lt)) {
+      throw kaputt("ODS-XML enthält unzulässige Deklaration");
+    }
+    /* Tag-Ende unter Beachtung quotierter Attribute finden (linear). */
+    let gt = lt + 1;
+    let quote = "";
+    while (gt < n) {
+      const ch = xml[gt];
+      if (quote) {
+        if (ch === quote) quote = "";
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
+        break;
+      }
+      gt += 1;
+    }
+    if (gt >= n) throw kaputt("ODS-XML enthält ungeschlossenes Element");
+    const roh = xml.slice(lt, gt + 1);
+    const innen = roh.slice(1, -1).trim();
+    const schliessend = innen.startsWith("/");
+    const selbstSchliessend = !schliessend && innen.endsWith("/");
+    const kernInnen = (schliessend ? innen.slice(1) : (selbstSchliessend ? innen.slice(0, -1) : innen)).trim();
+    let sp = 0;
+    while (sp < kernInnen.length && !/[\s/]/.test(kernInnen[sp])) sp += 1;
+    const name = kernInnen.slice(0, sp);
+    const attrs = kernInnen.slice(sp);
+    const dopp = name.indexOf(":");
+    const lokal = (dopp >= 0 ? name.slice(dopp + 1) : name).toLowerCase();
+    beiTag({ start: lt, ende: gt + 1, roh, schliessend, selbstSchliessend, name, lokal, attrs });
+    pos = gt + 1;
+  }
+}
+
+function odsAttrWert(attrs, gesuchtLokal) {
+  if (!attrs) return null;
+  ATTR_RE.lastIndex = 0;
+  let m;
+  while ((m = ATTR_RE.exec(attrs))) {
+    const raw = m[0].slice(1);
+    const eq = raw.indexOf("=");
+    const q = raw.slice(0, eq).trim();
+    const dopp = q.indexOf(":");
+    const lokal = (dopp >= 0 ? q.slice(dopp + 1) : q).toLowerCase();
+    if (lokal === gesuchtLokal) {
+      return m[3] ?? m[4] ?? m[5] ?? "";
+    }
+  }
+  return null;
+}
+
+function pruefeOdsStileLinear(xml, hiddenTableStyles, zellStilFarben) {
+  if (!xml) return;
+  let aktivStyle = null;
+  scanneOdsXmlTags(xml, (tag) => {
+    if (ODS_AKTIVE_TAGS.has(tag.lokal)) {
+      throw abbruch("NICHT_UNTERSTUETZT", `ODS enthält ein unzulässiges aktives Element (<${tag.name}>). Bitte als .xlsx speichern.`);
+    }
+    if (tag.lokal === "style") {
+      if (tag.schliessend) { aktivStyle = null; return; }
+      const name = odsAttrWert(tag.attrs, "name");
+      aktivStyle = tag.selbstSchliessend ? null : (name || null);
+      return;
+    }
+    if (!aktivStyle) return;
+    if (tag.lokal === "table-properties" && !tag.schliessend) {
+      const disp = odsAttrWert(tag.attrs, "display");
+      if (disp && disp.toLowerCase() === "false") hiddenTableStyles.add(aktivStyle);
+    }
+    if (tag.lokal === "table-cell-properties" && !tag.schliessend) {
+      const bg = odsAttrWert(tag.attrs, "background-color");
+      if (bg && /^#[0-9A-Fa-f]{6}$/.test(bg)) {
+        const rgb = bg.slice(1).toUpperCase();
+        if (rgb !== "FFFFFF") zellStilFarben.set(aktivStyle, { rgb, patternType: "solid" });
+      }
+    }
+  });
+}
+
+function pruefeOdsXmlEintrag(name, text) {
+  if (ODS_XML_GEFAHR_RE.test(text)) {
+    throw kaputt(`ODS-XML-Teil (${name}) enthält unzulässige XML-Deklaration`);
+  }
+  if (ODS_PI_GEFAHR_RE.test(text)) {
+    throw kaputt(`ODS-XML-Teil (${name}) enthält unzulässige Verarbeitungsanweisung`);
+  }
+  scanneOdsXmlTags(text, (tag) => {
+    if (ODS_AKTIVE_TAGS.has(tag.lokal)) {
+      throw abbruch("NICHT_UNTERSTUETZT", `ODS enthält ein unzulässiges aktives Element (<${tag.name}>). Bitte als .xlsx speichern.`);
+    }
+  });
+}
+
+/**
+ * Strenge Vorprüfung für OpenDocument-Tabellen (ODS) vor SheetJS.
+ * Prüft JEDEN `.xml`-Eintrag im Archiv, nutzt einen linearen O(n)-Scanner,
+ * prüft `number-rows-repeated` / `number-columns-repeated` unbedingt (auch bei
+ * verschachteltem `<text:span>`) und blockt aktive Elemente sowie Verschlüsselung.
+ */
+function pruefeOdsPaket(p, g, lesegrenze) {
+  const hat = (n) => p.klein.has(n.toLowerCase());
+  const mime = p.inhalte.get("mimetype");
+  if (mime === undefined || mime.trim() !== "application/vnd.oasis.opendocument.spreadsheet") {
+    throw abbruch("NICHT_UNTERSTUETZT", "Dies ist ein OpenDocument-Dokument, aber keine unterstützte Tabelle. " + UNTERSTUETZT);
+  }
+  if (hatMakroBestandteile(p)) {
+    throw abbruch("NICHT_UNTERSTUETZT", ALTPLAN_MAKRO_ABGEWIESEN);
+  }
+  if (hat("objectdata.xml") || p.namen.some((n) => /^Objects\//i.test(n) || n.toLowerCase().endsWith(".bin"))) {
+    throw abbruch("NICHT_UNTERSTUETZT", "ODS-Dateien mit eingebetteten Objekten oder Binärteilen werden nicht unterstützt. Bitte als .xlsx speichern.");
+  }
+
+  /* P1-Fix #1: JEDEN .xml-Eintrag im ODS-Archiv prüfen (inkl. meta.xml, settings.xml, sonstige .xml). */
+  const alleXml = Array.isArray(p.xmlEintraege) ? p.xmlEintraege : [];
+  for (const x of alleXml) {
+    pruefeOdsXmlEintrag(x.name, x.text);
+  }
+
+  const manifest = p.inhalte.get("meta-inf/manifest.xml");
+  if (manifest !== undefined && ODS_VERSCHLUESSELT_RE.test(manifest)) {
+    throw abbruch("PASSWORTGESCHUETZT", "Die ODS-Datei ist passwortgeschützt (verschlüsselt). Bitte ohne Passwort speichern.");
+  }
+  const stylesXml = p.inhalte.get("styles.xml") || "";
+  const content = p.inhalte.get("content.xml");
+  if (!content) throw kaputt("ODS-Inhalt (content.xml) fehlt");
+
+  const tablePrefixes = new Set();
+  for (const m of content.matchAll(/xmlns:([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*["']([^"']*)["']/g)) {
+    if (m[2] === ODS_TABLE_NS) tablePrefixes.add(m[1]);
+  }
+  if (tablePrefixes.size > 1) {
+    throw kaputt("ODS enthält mehrdeutige Tabellen-Namensräume");
+  }
+  if (tablePrefixes.size === 0) {
+    throw abbruch("NICHT_UNTERSTUETZT", "Die ODS-Datei enthält keinen gültigen OpenDocument-Tabellen-Namensraum.");
+  }
+  const pfx = [...tablePrefixes][0];
+  if (pfx !== "table") {
+    throw abbruch("NICHT_UNTERSTUETZT", "ODS-Tabellen mit abweichendem Tabellen-Präfix werden aus Sicherheitsgründen nicht unterstützt. Bitte als .xlsx speichern.");
+  }
+
+  /* Stile & ausgeblendete Tabellen linear einsammeln */
+  const hiddenTableStyles = new Set();
+  const zellStilFarben = new Map();
+  pruefeOdsStileLinear(stylesXml, hiddenTableStyles, zellStilFarben);
+  pruefeOdsStileLinear(content, hiddenTableStyles, zellStilFarben);
+
+  /* P1-Fix #2: Linearer O(n)-Scan über content.xml mit unbedingter Repeat-Prüfung (inkl. verschachteltem <text:span>). */
+  let date1904 = false;
+  let nullDateGesehen = null;
+  const hiddenSheets = new Set();
+  const zellFarben = new Map();
+  let tableCount = 0;
+  let inTable = false;
+  let tName = "";
+  let rIdx = 0;
+  let inRow = false;
+  let rowRpt = 1;
+  let rowHatInhalt = false;
+  let rowZellen = [];
+  let inCell = false;
+  let cIdx = 0;
+  let colRpt = 1;
+  let cellHatInhalt = false;
+  let cellStyle = null;
+  let cellStartCol = 0;
+
+  const parseRepeat = (val, feld) => {
+    if (val === null || val === undefined) return 1;
+    if (!/^[0-9]+$/.test(val)) throw kaputt(`ODS ${feld} ungültig`);
+    const n = parseInt(val, 10);
+    if (!Number.isSafeInteger(n) || n < 1) throw kaputt(`ODS ${feld} außerhalb des zulässigen Bereichs`);
+    return n;
+  };
+
+  const zelleAbschliessen = () => {
+    if (!inCell) return;
+    if (cellHatInhalt) {
+      rowHatInhalt = true;
+      if (colRpt > g.spalten) {
+        throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ hat zu viele wiederholte Datenspalten (erlaubt sind höchstens ${g.spalten}).`);
+      }
+      if (cellStartCol + colRpt > ODS_MAX_COLS_ABSOLUTE) {
+        throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ überschreitet die maximale Spaltenanzahl.`);
+      }
+    } else if (colRpt > ODS_MAX_COLS_ABSOLUTE) {
+      throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${tName}“ enthält eine unzulässig hohe Spaltenwiederholung.`);
+    }
+    if (cellStyle && zellStilFarben.has(cellStyle) && colRpt <= g.spalten) {
+      rowZellen.push({ cStart: cellStartCol, colRpt, stil: zellStilFarben.get(cellStyle) });
+    }
+    inCell = false;
+  };
+
+  const zeileAbschliessen = () => {
+    if (!inRow) return;
+    if (inCell) zelleAbschliessen();
+    if (rowHatInhalt) {
+      if (rowRpt > g.zeilen) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ hat zu viele wiederholte Datenzeilen (erlaubt sind höchstens ${g.zeilen}).`);
+      }
+      if (rIdx + rowRpt > lesegrenze) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+      }
+    } else if (rowRpt > ODS_MAX_ROWS_ABSOLUTE) {
+      throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${tName}“ enthält eine unzulässig hohe Zeilenwiederholung.`);
+    }
+    if (rowZellen.length > 0 && rowRpt <= g.zeilen) {
+      for (const rz of rowZellen) {
+        for (let dr = 0; dr < rowRpt && zellFarben.size < ALTPLAN_STIL_MAX; dr++) {
+          for (let dc = 0; dc < rz.colRpt && zellFarben.size < ALTPLAN_STIL_MAX; dc++) {
+            const addr = XLSX.utils.encode_cell({ r: rIdx + dr, c: rz.cStart + dc });
+            zellFarben.set(`${tName}\0${addr}`, rz.stil);
+          }
+        }
+      }
+    }
+    rIdx += rowRpt;
+    inRow = false;
+    rowZellen = [];
+  };
+
+  scanneOdsXmlTags(
+    content,
+    (tag) => {
+      if (ODS_AKTIVE_TAGS.has(tag.lokal)) {
+        throw abbruch("NICHT_UNTERSTUETZT", `ODS enthält ein unzulässiges aktives Element (<${tag.name}>). Bitte als .xlsx speichern.`);
+      }
+      if (tag.lokal === "null-date" && !tag.schliessend) {
+        const dv = odsAttrWert(tag.attrs, "date-value");
+        if (!dv) throw kaputt("ODS null-date ohne date-value");
+        const val = dv.trim();
+        if (val !== "1899-12-30" && val !== "1904-01-01") {
+          throw abbruch("NICHT_UNTERSTUETZT", `ODS-Datumssystem (${val}) wird nicht unterstützt. Bitte als .xlsx speichern.`);
+        }
+        if (nullDateGesehen !== null && nullDateGesehen !== val) {
+          throw kaputt("ODS enthält widersprüchliche null-date-Angaben");
+        }
+        nullDateGesehen = val;
+        date1904 = val === "1904-01-01";
+        return;
+      }
+      if (tag.lokal === "table") {
+        if (tag.schliessend) {
+          if (!inTable) throw kaputt("ODS enthält ein unerwartetes Tabellenende");
+          if (inRow) zeileAbschliessen();
+          inTable = false;
+          return;
+        }
+        if (inTable) {
+          throw abbruch("NICHT_UNTERSTUETZT", "Verschachtelte Tabellen in ODS werden nicht unterstützt. Bitte als .xlsx speichern.");
+        }
+        tableCount += 1;
+        if (tableCount > g.blaetter) {
+          throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
+        }
+        const rohName = odsAttrWert(tag.attrs, "name");
+        tName = rohName !== null ? odsXmlUnescape(rohName) : `Tabelle${tableCount}`;
+        if (tName.length > ALTPLAN_BLATTNAME_MAX) {
+          throw abbruch("BESCHAEDIGT", `Die Datei ist beschädigt: ein Tabellenblatt hat einen ungültigen Namen (mehr als ${ALTPLAN_BLATTNAME_MAX} Zeichen).`);
+        }
+        const tStyle = odsAttrWert(tag.attrs, "style-name");
+        if (tStyle && hiddenTableStyles.has(tStyle)) hiddenSheets.add(tName);
+        rIdx = 0;
+        inTable = !tag.selbstSchliessend;
+        return;
+      }
+      if (!inTable) return;
+      if (tag.lokal === "table-row") {
+        if (tag.schliessend) { zeileAbschliessen(); return; }
+        if (inRow) throw kaputt("ODS enthält verschachtelte Tabellenzeilen");
+        rowRpt = parseRepeat(odsAttrWert(tag.attrs, "number-rows-repeated"), "number-rows-repeated");
+        rowHatInhalt = false;
+        rowZellen = [];
+        cIdx = 0;
+        inRow = true;
+        if (tag.selbstSchliessend) zeileAbschliessen();
+        return;
+      }
+      if (!inRow) return;
+      if (tag.lokal === "table-cell" || tag.lokal === "covered-table-cell") {
+        if (tag.schliessend) { zelleAbschliessen(); return; }
+        if (inCell) throw kaputt("ODS enthält verschachtelte Tabellenzellen");
+        colRpt = parseRepeat(odsAttrWert(tag.attrs, "number-columns-repeated"), "number-columns-repeated");
+        cellStartCol = cIdx;
+        cIdx += colRpt;
+        cellStyle = odsAttrWert(tag.attrs, "style-name");
+        const vt = odsAttrWert(tag.attrs, "value-type");
+        const sv = odsAttrWert(tag.attrs, "string-value");
+        const dv = odsAttrWert(tag.attrs, "date-value");
+        const nv = odsAttrWert(tag.attrs, "value");
+        const bv = odsAttrWert(tag.attrs, "boolean-value");
+        const fml = odsAttrWert(tag.attrs, "formula");
+        cellHatInhalt = Boolean(vt || sv || dv || nv || bv || fml);
+        inCell = true;
+        if (tag.selbstSchliessend) zelleAbschliessen();
+      }
+    },
+    (text) => {
+      if (inCell && text.trim().length > 0) {
+        cellHatInhalt = true;
+        rowHatInhalt = true;
+      }
+    },
+  );
+  if (inRow) zeileAbschliessen();
+  if (tableCount === 0) throw kaputt("ODS enthält keine Tabellen");
+  return { date1904, hiddenSheets, zellFarben };
+}
+
+/** Löst XLSX-Blattnamen über `xl/workbook.xml` und `xl/_rels/workbook.xml.rels` auf ihre XML-Pfade auf. */
+function leseXlsxBlattPfade(workbookXml, relsXml) {
+  const pfadJeName = new Map();
+  if (!workbookXml || typeof workbookXml !== "string" || !relsXml || typeof relsXml !== "string") {
+    return pfadJeName;
+  }
+  const zielJeRel = new Map();
+  for (const tag of relsXml.match(TAG_RE) || []) {
+    if (tag.startsWith("</") || tag.startsWith("<?")) continue;
+    const z = xmlTag(tag);
+    const lokal = String(z[0] || "").slice(1).split(":").pop().toLowerCase();
+    if (lokal !== "relationship") continue;
+    if (String(z.targetmode || "").toLowerCase() === "external") continue;
+    const id = z.Id || z.id;
+    const targetRoh = z.Target || z.target;
+    if (!id || !targetRoh) continue;
+    const t = odsXmlUnescape(String(targetRoh)).trim().replace(/\\/g, "/");
+    if (!t || t.includes("://") || t.includes("..") || t.startsWith("//")) continue;
+    const norm = (t.startsWith("/") ? t.slice(1) : (t.toLowerCase().startsWith("xl/") ? t : `xl/${t}`)).toLowerCase();
+    if (/^xl\/worksheets\/[^/]+\.xml$/.test(norm)) zielJeRel.set(String(id), norm);
+  }
+  for (const tag of workbookXml.match(TAG_RE) || []) {
+    if (tag.startsWith("</") || tag.startsWith("<?")) continue;
+    const z = xmlTag(tag);
+    const lokal = String(z[0] || "").slice(1).split(":").pop().toLowerCase();
+    if (lokal !== "sheet") continue;
+    const bName = z.name !== undefined ? odsXmlUnescape(String(z.name)) : "";
+    const relId = z.id || z.Id;
+    if (bName && relId && zielJeRel.has(String(relId))) {
+      pfadJeName.set(bName, zielJeRel.get(String(relId)));
+    }
+  }
+  return pfadJeName;
+}
+
+/* Standard-BIFF8-/ECMA-376-§-18.8.27-Farbpalette (Index 0..63; 64 = System-Vordergrund / unbefüllt). */
+const XLSX_INDEXED_RGB = Object.freeze([
+  "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
+  "000000", "FFFFFF", "FF0000", "00FF00", "0000FF", "FFFF00", "FF00FF", "00FFFF",
+  "800000", "008000", "000080", "808000", "800080", "008080", "C0C0C0", "808080",
+  "9999FF", "993366", "FFFFCC", "CCFFFF", "660066", "FF8080", "0066CC", "CCCCFF",
+  "000080", "FF00FF", "FFFF00", "00FFFF", "800080", "800000", "008080", "0000FF",
+  "00CCFF", "CCFFFF", "CCFFCC", "FFFF99", "99CCFF", "FF99CC", "CC99FF", "FFCC99",
+  "3366FF", "33CCCC", "99CC00", "FFCC00", "FF9900", "FF6600", "666699", "969696",
+  "003366", "339966", "003300", "333300", "993300", "993366", "333399", "333333",
+]);
+
+/** Liest optionale Fill-RGB-/Theme-/Indexed-Hinweise aus `xl/styles.xml` (nur lesend, keine Auswertung). */
+function leseXlsxStyleFarben(stylesXml) {
+  if (!stylesXml || typeof stylesXml !== "string") return [];
+  const fills = [];
+  const fillsBlock = /<(?:[A-Za-z0-9_]+:)?fills\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?fills>/i.exec(stylesXml);
+  if (fillsBlock) {
+    for (const fm of fillsBlock[1].matchAll(/<(?:[A-Za-z0-9_]+:)?fill\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?fill>/gi)) {
+      const pf = /<(?:[A-Za-z0-9_]+:)?patternFill\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?patternFill>)/i.exec(fm[1]);
+      if (!pf) { fills.push(null); continue; }
+      const ptM = /\bpatternType\s*=\s*["']([^"']+)["']/i.exec(pf[1]);
+      const patternType = ptM ? ptM[1] : "none";
+      if (patternType === "none") { fills.push(null); continue; }
+      const fgM = /<(?:[A-Za-z0-9_]+:)?fgColor\b([^>]*?)\/?\s*>/i.exec(pf[2] || "");
+      const bgM = !fgM ? /<(?:[A-Za-z0-9_]+:)?bgColor\b([^>]*?)\/?\s*>/i.exec(pf[2] || "") : null;
+      const farbM = fgM || bgM;
+      if (!farbM) { fills.push({ patternType }); continue; }
+      const rgbM = /\brgb\s*=\s*["']([0-9A-Fa-f]{6,8})["']/i.exec(farbM[1]);
+      const themeM = /\btheme\s*=\s*["'](\d+)["']/i.exec(farbM[1]);
+      const indexedM = /\bindexed\s*=\s*["'](\d+)["']/i.exec(farbM[1]);
+      const tintM = /\btint\s*=\s*["'](-?\d+(?:\.\d+)?)["']/i.exec(farbM[1]);
+      const eintrag = { patternType };
+      if (rgbM) {
+        const rgb = rgbM[1].toUpperCase().slice(-6);
+        if (rgb === "FFFFFF" && !themeM && !indexedM) { fills.push(null); continue; }
+        eintrag.rgb = rgb;
+      }
+      if (themeM) eintrag.theme = Number(themeM[1]);
+      if (indexedM) {
+        const idx = Number(indexedM[1]);
+        /* 64 = System-Vordergrund (unbefüllt / automatisch). Standard-Index (0..63) auf RGB abbilden. */
+        if (idx === 64 && !rgbM && !themeM) { fills.push(null); continue; }
+        if (!rgbM && !themeM && idx >= 0 && idx < XLSX_INDEXED_RGB.length) {
+          const mapped = XLSX_INDEXED_RGB[idx];
+          if (mapped === "FFFFFF") { fills.push(null); continue; }
+          eintrag.rgb = mapped;
+        }
+      }
+      if (tintM && Number.isFinite(Number(tintM[1]))) eintrag.tint = Number(tintM[1]);
+      fills.push(eintrag);
+    }
+  }
+  const xfFarben = [];
+  const xfsBlock = /<(?:[A-Za-z0-9_]+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_]+:)?cellXfs>/i.exec(stylesXml);
+  if (xfsBlock) {
+    for (const xm of xfsBlock[1].matchAll(/<(?:[A-Za-z0-9_]+:)?xf\b([^>]*?)(?:\/>|>[\s\S]*?<\/(?:[A-Za-z0-9_]+:)?xf>)/gi)) {
+      const fillIdM = /\bfillId\s*=\s*["'](\d+)["']/i.exec(xm[1]);
+      const fillId = fillIdM ? Number(fillIdM[1]) : -1;
+      xfFarben.push(fillId >= 0 && fillId < fills.length ? fills[fillId] : null);
+    }
+  }
+  return xfFarben;
+}
+
+/** Ordnet Zellbezüge (`B2`) aus Blatt-XML ihren optionalen Fill-Stilen zu. */
+function leseXlsxZellFarben(sheetXml, xfFarben) {
+  const map = new Map();
+  if (!sheetXml || !xfFarben || xfFarben.length === 0) return map;
+  for (const m of sheetXml.matchAll(/<(?:\w+:)?c\b([^>]*?)(?:\/>|>)/g)) {
+    const attrs = m[1];
+    const rM = /\br\s*=\s*["']([A-Z]+[0-9]+)["']/.exec(attrs);
+    const sM = /\bs\s*=\s*["'](\d+)["']/.exec(attrs);
+    if (!rM || !sM) continue;
+    const sIdx = Number(sM[1]);
+    if (sIdx < 0 || sIdx >= xfFarben.length) continue;
+    const f = xfFarben[sIdx];
+    if (f && map.size < ALTPLAN_STIL_MAX) map.set(rM[1], f);
+  }
+  return map;
+}
+
+function erkenneAltplanPaket(p, g, ext, lesegrenze) {
+  const hat = (n) => p.klein.has(n.toLowerCase());
+  const mime = p.inhalte.get("mimetype");
+  if (mime !== undefined || (hat("META-INF/manifest.xml") && !p.inhalte.has("[Content_Types].xml"))) {
+    const odsInfo = pruefeOdsPaket(p, g, lesegrenze);
+    return { format: "ods", odsInfo, makroFreiesXlsm: false };
+  }
+  if (hat("objectdata.xml")) {
+    throw abbruch("NICHT_UNTERSTUETZT", "Dateien mit eingebettetem objectdata.xml werden nicht unterstützt. Bitte als .xlsx speichern.");
+  }
+  if (hat("Index/Document.iwa")) {
+    throw abbruch("NICHT_UNTERSTUETZT", "Apple-Numbers-Dateien werden nicht unterstützt. " + UNTERSTUETZT);
+  }
+  if (hatMakroBestandteile(p)) {
+    throw abbruch("NICHT_UNTERSTUETZT", ALTPLAN_MAKRO_ABGEWIESEN);
+  }
+  const ct = p.inhalte.get("[Content_Types].xml");
+  if (ct === undefined) {
+    throw abbruch("NICHT_UNTERSTUETZT", "Der Inhalt der Datei ist keine unterstützte Tabelle. " + UNTERSTUETZT);
+  }
+  if (p.ctFehler) throw p.ctFehler;
+  const { xmlns, mappen } = liesInhaltstypen(ct);
+  if (mappen.length === 0) {
+    throw abbruch("NICHT_UNTERSTUETZT", "Der Inhalt der Datei ist keine unterstützte Tabelle. " + UNTERSTUETZT);
+  }
+  if (mappen.length > 1) throw kaputt("mehrere Arbeitsmappen im Paket");
+  const { pfad, art } = mappen[0];
+  if (art === "xlsb") throw abbruch("NICHT_UNTERSTUETZT", ALTPLAN_XLSB_GESPERRT);
+  if (art === "xlsm") throw abbruch("NICHT_UNTERSTUETZT", ALTPLAN_MAKRO_ABGEWIESEN);
+  if (art === "xlam" || art === "xltx") {
+    throw abbruch("NICHT_UNTERSTUETZT", "Excel-Vorlagen und Add-ins werden nicht unterstützt. Bitte als normale Arbeitsmappe (.xlsx) speichern. " + UNTERSTUETZT);
+  }
+  if (xmlns !== XMLNS_CT) throw kaputt("Inhaltsverzeichnis des Pakets");
+  const datei = pfad.replace(/^\//, "");
+  if (datei.slice(-3).toLowerCase() === "bin") throw abbruch("NICHT_UNTERSTUETZT", ALTPLAN_XLSB_GESPERRT);
+  if (!hat(datei)) throw kaputt("Arbeitsmappe fehlt");
+  if (p.ausgelassen && p.ausgelassen.some((n) => /^xl\/worksheets\/.*\.bin$/i.test(n))) {
+    throw abbruch("NICHT_UNTERSTUETZT", ALTPLAN_XLSB_GESPERRT);
+  }
+  return { format: "xlsx", odsInfo: null, makroFreiesXlsm: ext === "xlsm" };
+}
+
+function erkenneAltplan(buf, g, ext, lesegrenze) {
+  if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) {
+    const p = pruefeZip(buf, g, { sammleAltplanTeile: true });
+    const info = erkenneAltplanPaket(p, g, ext, lesegrenze);
+    if (info.format === "xlsx" && p.inhaltsFehler) throw p.inhaltsFehler;
+    return {
+      ...info,
+      namen: p.namen,
+      inhalte: p.inhalte,
+      sauber: p.sauber,
+      zeilenMax: p.zeilenMax,
+      ausgelassen: p.ausgelassen,
+    };
+  }
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(OLE)) {
+    if (buf.includes(U16("EncryptedPackage")) || buf.includes(U16("EncryptionInfo"))) {
+      throw abbruch("PASSWORTGESCHUETZT", "Die Datei ist passwortgeschützt (verschlüsselt). Bitte ohne Passwort speichern und erneut hochladen.");
+    }
+    pruefeCfb(buf, g);
+    waehleTabellenstrom(buf);
+    return { format: "xls", namen: [], inhalte: new Map(), odsInfo: null, makroFreiesXlsm: false };
+  }
+  const kopf = buf.subarray(0, 16);
+  const ascii = kopf.toString("latin1");
+  if (ascii.startsWith("%PDF") || ascii.startsWith("\x89PNG") || ascii.startsWith("GIF8") || ascii.startsWith("MZ") ||
+      ascii.startsWith("Rar!") || ascii.startsWith("7z\xbc\xaf") || ascii.startsWith("{\\rtf") ||
+      (kopf[0] === 0xff && kopf[1] === 0xd8) || (kopf[0] === 0x1f && kopf[1] === 0x8b) ||
+      (kopf[0] === 0x50 && kopf[1] === 0x4b)) {
+    throw abbruch("UNBEKANNTES_FORMAT", "Dieses Dateiformat wird nicht unterstützt. " + UNTERSTUETZT);
+  }
+  const u16 = utf16Kennung(buf);
+  if (u16) return { format: "text", kodierung: u16, text: dekodiereUtf16(buf, u16), namen: [], inhalte: new Map() };
+  if (!istText(buf)) {
+    throw abbruch("UNBEKANNTES_FORMAT", "Das Dateiformat ist nicht erkennbar oder wird nicht unterstützt (bei Textdateien bitte als UTF-8 speichern). " + UNTERSTUETZT);
+  }
+  const anfang = buf.subarray(0, 512).toString("latin1").replace(/^\xef\xbb\xbf/, "").trimStart().toLowerCase();
+  if (anfang.startsWith("<")) {
+    throw abbruch("NICHT_UNTERSTUETZT", "XML- und HTML-Dateien werden nicht unterstützt. " + UNTERSTUETZT);
+  }
+  return { format: "text", namen: [], inhalte: new Map() };
+}
+
+function dekodiereAltplan(buf, hinweise) {
+  let b = buf;
+  let hatUtf8Bom = false;
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
+    b = b.subarray(3);
+    hatUtf8Bom = true;
+  }
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(b), kodierung: hatUtf8Bom ? "utf-8-bom" : "utf-8" };
+  } catch {
+    let hatCp1252Byte = false;
+    for (let i = 0; i < b.length; i++) {
+      const byte = b[i];
+      if (byte === 0x81 || byte === 0x8d || byte === 0x8f || byte === 0x90 || byte === 0x9d) {
+        throw abbruch("UNBEKANNTES_FORMAT", "Die Datei enthält ungültige Zeichenbytes außerhalb von UTF-8/Windows-1252. Bitte als UTF-8 speichern.");
+      }
+      if (byte >= 0x80 && byte <= 0x9f) hatCp1252Byte = true;
+    }
+    const kodierung = hatCp1252Byte ? "windows-1252" : "iso-8859-1";
+    hinweise.push(hinweis("ZEICHENSATZ_ERSATZ", `Die Datei ist nicht UTF-8-kodiert; sie wurde als ${kodierung === "windows-1252" ? "Windows-1252" : "Latin-1 (ISO-8859-1)"} gelesen. Bitte Umlaute und Sonderzeichen prüfen.`, { kodierung }));
+    return { text: new TextDecoder("windows-1252").decode(b), kodierung };
+  }
+}
+
+function waehleAltplanTrenner(text, ext) {
+  const probe = text.slice(0, 20000);
+  const kandidaten = [";", ",", "\t", "|"];
+  const zaehl = { ";": 0, ",": 0, "\t": 0, "|": 0 };
+  let inQ = false;
+  let zeilen = 0;
+  for (let i = 0; i < probe.length && zeilen < 12; i++) {
+    const c = probe[i];
+    if (c === '"') inQ = !inQ;
+    else if (!inQ) {
+      if (c === "\n") zeilen++;
+      else if (c in zaehl) zaehl[c]++;
+    }
+  }
+  if (ext === "tsv" && zaehl["\t"] > 0) return "\t";
+  const kopf = probe.replace(/^(?:[ \t]*[\r\n])+/, "").replace(/"[^"]*"/g, "").split(/[\r\n]/, 1)[0];
+  const imKopf = kandidaten.filter((t) => kopf.includes(t));
+  if (imKopf.length === 1 && kopf.split(imKopf[0]).length > 2) return imKopf[0];
+  let best = ";";
+  let max = 0;
+  for (const t of ["\t", ";", "|", ","]) {
+    if (zaehl[t] > max) { best = t; max = zaehl[t]; }
+  }
+  return max === 0 ? (ext === "tsv" ? "\t" : ";") : best;
+}
+
+function zellTextAusWert(v) {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "object" && typeof v.text === "string") return v.text;
+  return "";
+}
+
+const WOCHENTAG_KOPF_TOKENS = new Set([
+  "mo", "mon", "montag", "di", "die", "dienstag", "mi", "mit", "mittwoch",
+  "do", "don", "donnerstag", "fr", "fre", "freitag", "sa", "sam", "samstag",
+  "so", "son", "sonntag",
+]);
+
+function zeilenRollenErkennen(zeilen) {
+  const rollen = [];
+  let kopfTokens = null;
+  let kopfErkannt = false;
+  let kopfErsteSpalte = -1;
+  let ersteNichtLeereIdx = -1;
+  let letzteRolle = null;
+  const merkeRolle = (rolle) => { rollen.push(rolle); letzteRolle = rolle; };
+  for (let r = 0; r < zeilen.length; r++) {
+    const z = zeilen[r];
+    const texte = z.map(zellTextAusWert).map((s) => s.trim()).filter(Boolean);
+    if (texte.length === 0) { rollen.push("leer"); continue; }
+    const erstes = texte[0];
+    const ersteSpalte = z.findIndex((c) => zellTextAusWert(c).trim() !== "");
+    if (ZEILE_LEGENDE_RE.test(erstes) || (texte.length >= 2 && texte.filter((t) => LEGENDE_PAAR_RE.test(t)).length >= Math.min(2, texte.length))) {
+      merkeRolle("legende");
+      continue;
+    }
+    if (ZEILE_KONTROLLE_RE.test(erstes)) { merkeRolle("kontrollzeile"); continue; }
+    if (ZEILE_SUMME_RE.test(erstes)) { merkeRolle("summenzeile"); continue; }
+    if (ZEILE_FUSSNOTE_RE.test(erstes) && texte.length <= 2) { merkeRolle("fussnote"); continue; }
+    const normTokens = texte.map((t) => t.toLowerCase().replace(/\s+/g, " "));
+    if (!kopfTokens && normTokens.length >= 2) {
+      kopfTokens = new Set(normTokens);
+      kopfErkannt = true;
+      kopfErsteSpalte = ersteSpalte;
+      ersteNichtLeereIdx = r;
+      merkeRolle("kopfzeile");
+      continue;
+    }
+    /* Titel-Banner (<= 2 Zellen) direkt vor einer breiteren echten Kopfzeile (>= 4 Zellen):
+       echte Kopfzeile übernimmt kopfTokens, damit wiederholte Kopfzeilen erkannt werden. */
+    if (kopfErkannt && r === ersteNichtLeereIdx + 1 && kopfTokens.size <= 2 && normTokens.length >= 4) {
+      kopfTokens = new Set(normTokens);
+      kopfErsteSpalte = ersteSpalte;
+      merkeRolle("kopfzeile");
+      continue;
+    }
+    if (!kopfErkannt) {
+      merkeRolle("kopfzeile");
+      continue;
+    }
+    if (
+      kopfErkannt
+      && (letzteRolle === "kopfzeile" || letzteRolle === "wiederholte_kopfzeile")
+      && ersteSpalte > kopfErsteSpalte
+      && normTokens.length >= 2
+      && normTokens.every((t) => WOCHENTAG_KOPF_TOKENS.has(t.replace(/\.$/, "")))
+    ) {
+      merkeRolle("kopfzeile");
+      continue;
+    }
+    if (kopfTokens && normTokens.length >= 2) {
+      const treffer = normTokens.filter((t) => kopfTokens.has(t)).length;
+      if (treffer / normTokens.length >= 0.75) {
+        merkeRolle("wiederholte_kopfzeile");
+        continue;
+      }
+    }
+    merkeRolle("daten");
+  }
+  return rollen;
+}
+
+export function baueAbgedeckteZellenMap(merges) {
+  const abgedeckt = new Map();
+  const verbundene = [];
+  if (!Array.isArray(merges)) return { abgedeckt, verbundene };
+  let gezaehlt = 0;
+  for (const m of merges) {
+    if (!m || !m.s || !m.e) continue;
+    const { r: sr, c: sc } = m.s;
+    const { r: er, c: ec } = m.e;
+    if (![sr, sc, er, ec].every((v) => Number.isInteger(v) && v >= 0)) continue;
+    if (er < sr || ec < sc) continue;
+    if (er === sr && ec === sc) continue;
+    const startRef = XLSX.utils.encode_cell({ r: sr, c: sc });
+    const endRef = XLSX.utils.encode_cell({ r: er, c: ec });
+    verbundene.push({ s: { r: sr, c: sc }, e: { r: er, c: ec }, bereich: `${startRef}:${endRef}`, ursprung: startRef });
+    /* Abgedeckte Zellen markieren (gesamt auf ALTPLAN_STIL_MAX begrenzt gegen riesige Merge-Blöcke). */
+    for (let r = sr; r <= er && gezaehlt < ALTPLAN_STIL_MAX; r++) {
+      for (let c = sc; c <= ec && gezaehlt < ALTPLAN_STIL_MAX; c++) {
+        if (r === sr && c === sc) continue;
+        abgedeckt.set(`${r}:${c}`, startRef);
+        gezaehlt += 1;
+      }
+    }
+  }
+  return { abgedeckt, verbundene };
+}
+
+function stilAusSheetJsZelle(c) {
+  if (!c || !c.s || typeof c.s !== "object") return null;
+  const fg = c.s.fgColor && typeof c.s.fgColor === "object" ? c.s.fgColor : null;
+  const patternType = typeof c.s.patternType === "string" && c.s.patternType !== "none" ? c.s.patternType : undefined;
+  const rgb = fg && typeof fg.rgb === "string" ? fg.rgb.toUpperCase().slice(-6) : undefined;
+  const theme = fg && typeof fg.theme === "number" && Number.isInteger(fg.theme) ? fg.theme : undefined;
+  const tint = fg && typeof fg.tint === "number" && Number.isFinite(fg.tint) ? fg.tint : undefined;
+  if (!patternType && !rgb && theme === undefined) return null;
+  return {
+    ...(patternType ? { patternType } : {}),
+    ...(rgb ? { rgb } : {}),
+    ...(theme !== undefined ? { theme } : {}),
+    ...(tint !== undefined ? { tint } : {}),
+  };
+}
+
+function blattKlassifizieren(name, hatDaten, ausgeblendet, duplikatVon) {
+  if (!hatDaten) return "leer";
+  if (ausgeblendet) return "ausgeblendet";
+  if (duplikatVon) return "duplikat";
+  if (BLATT_HISTORISCH_RE.test(name)) return "historisch";
+  if (BLATT_ALTERNATIV_RE.test(name)) return "alternative_version";
+  return "aktiv";
+}
+
+export function altplanErgebnisBauen({
+  format,
+  rohBlaetter,
+  hinweise,
+  g,
+  datumssystem,
+  datumssystemQuelle,
+  kodierung,
+  trenner,
+}) {
+  const blaetter = [];
+  const eintraege = [];
+  const ausgelasseneBereiche = [];
+  const gesehenBlattHashes = new Map();
+  let gesamtZellen = 0;
+  let gesamtKandidaten = 0;
+  let verarbeitet = 0;
+  let abgeschnitten = false;
+
+  for (let bIdx = 0; bIdx < rohBlaetter.length; bIdx++) {
+    const rb = rohBlaetter[bIdx];
+    const ausgeblendet = rb.ausgeblendet === true;
+    /* ALT-08 Fix #2: Farb-only-Zellen (z. B. ohne Text, nur Hintergrundfarbe) niemals still verwerfen. */
+    const farbPositionenNachZeile = new Map();
+    const farbSpalten = new Set();
+    if (rb.zellFarben && rb.zellFarben.size > 0) {
+      for (const [ref] of rb.zellFarben) {
+        try {
+          const pos = XLSX.utils.decode_cell(ref);
+          if (pos.r < 0 || pos.c < 0) continue;
+          if (pos.r + 1 > g.zeilen + 10001) {
+            throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${rb.name}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+          }
+          let cols = farbPositionenNachZeile.get(pos.r);
+          if (!cols) { cols = new Set(); farbPositionenNachZeile.set(pos.r, cols); }
+          cols.add(pos.c);
+          farbSpalten.add(pos.c);
+        } catch (x) {
+          if (x instanceof Abbruch) throw x;
+        }
+      }
+    }
+    const maxRohZeile = Math.max(
+      rb.roh.length,
+      farbPositionenNachZeile.size ? Math.max(...farbPositionenNachZeile.keys()) + 1 : 0,
+    );
+    const nichtLeereZeilen = [];
+    const origZeilenNummern = [];
+    for (let r = 0; r < maxRohZeile; r++) {
+      const z = rb.roh[r] || [];
+      if (z.some((c) => !leer(c)) || farbPositionenNachZeile.has(r)) {
+        nichtLeereZeilen.push(z);
+        origZeilenNummern.push(r + 1);
+      }
+    }
+    if (nichtLeereZeilen.length - 1 > g.zeilen) {
+      throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${rb.name}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+    }
+    const leereZeilen = Math.max(0, rb.roh.length - nichtLeereZeilen.length);
+    if (leereZeilen > 0) {
+      hinweise.push(hinweis("LEERE_ZEILEN_ENTFERNT", `Blatt „${rb.name}“: ${leereZeilen} leere Zeile(n) entfernt.`, { blatt: rb.name, anzahl: leereZeilen }));
+    }
+
+    let breite = 0;
+    for (const z of nichtLeereZeilen) if (z.length > breite) breite = z.length;
+    for (const c of farbSpalten) if (c + 1 > breite) breite = c + 1;
+    const benutzt = new Array(breite).fill(false);
+    for (const z of nichtLeereZeilen) {
+      for (let c = 0; c < z.length; c++) if (!leer(z[c])) benutzt[c] = true;
+    }
+    for (const c of farbSpalten) benutzt[c] = true;
+    const spaltenIndices = [];
+    for (let c = 0; c < breite; c++) if (benutzt[c]) spaltenIndices.push(c);
+    if (spaltenIndices.length > g.spalten) {
+      throw abbruch("ZU_VIELE_SPALTEN", `Blatt „${rb.name}“ hat zu viele Spalten (erlaubt sind höchstens ${g.spalten} Spalten).`);
+    }
+
+    /* Werte bereinigen; Abwesenheitszellen werden Datenschutz-neutralisiert (Art. 9 DSGVO). */
+    const zeilen = nichtLeereZeilen.map((z) => spaltenIndices.map((c) => {
+      const v = z[c];
+      if (leer(v) && typeof v !== "string") return null;
+      if (v === undefined) return null;
+      if (typeof v === "string" && istAbwesenheitsHinweis(v)) return ABWESENHEIT_TEXT;
+      return v;
+    }));
+    const zeilenRollen = zeilenRollenErkennen(zeilen);
+    const { abgedeckt, verbundene } = baueAbgedeckteZellenMap(rb.merges);
+    const hatDaten = zeilen.length > 0;
+    const hashInput = hatDaten ? { zeilen } : null;
+    if (hashInput && verbundene.length > 0) {
+      hashInput.merges = verbundene.map((v) => v.bereich).sort();
+    }
+    if (hashInput && rb.zellFarben && rb.zellFarben.size > 0) {
+      hashInput.farben = [...rb.zellFarben.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    }
+    const hash = hashInput
+      ? createHash("sha256").update(JSON.stringify(hashInput)).digest("hex")
+      : null;
+    const duplikatVon = hash && gesehenBlattHashes.has(hash) ? gesehenBlattHashes.get(hash) : null;
+    if (hash && !gesehenBlattHashes.has(hash)) gesehenBlattHashes.set(hash, rb.name);
+    const klassifikation = blattKlassifizieren(rb.name, hatDaten, ausgeblendet, duplikatVon);
+
+    if (!hatDaten) {
+      hinweise.push(hinweis("LEERES_BLATT", `Blatt „${rb.name}“ enthält keine Daten.`, { blatt: rb.name }));
+    } else if (klassifikation === "ausgeblendet") {
+      hinweise.push(hinweis("AUSGEBLENDETES_BLATT", `Blatt „${rb.name}“ ist in der Datei ausgeblendet.`, { blatt: rb.name }));
+      ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+        grund: "ausgeblendetes_blatt",
+        beschreibung: "Blatt ist ausgeblendet und getrennt erfasst.",
+        zeilenAnzahl: zeilen.length,
+        quelle: { format, blatt: rb.name, erkannteRolle: "ausgeblendet", zuordnungsgrund: "ausgeblendetes_blatt", status: "ausgelassen" },
+      }));
+    } else if (klassifikation === "duplikat") {
+      hinweise.push(hinweis("DUPLIKAT_BLATT", `Blatt „${rb.name}“ ist inhaltsgleich mit „${duplikatVon}“.`, { blatt: rb.name }));
+      ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+        grund: "duplikat_blatt",
+        beschreibung: `Inhaltsgleich mit Blatt „${duplikatVon}“.`,
+        zeilenAnzahl: zeilen.length,
+        quelle: { format, blatt: rb.name, erkannteRolle: "duplikat", zuordnungsgrund: "duplikat_blatt", status: "ausgelassen" },
+      }));
+    } else if (klassifikation === "historisch" || klassifikation === "alternative_version") {
+      hinweise.push(hinweis(
+        klassifikation === "historisch" ? "HISTORISCHES_BLATT" : "ALTERNATIVE_VERSION_BLATT",
+        `Blatt „${rb.name}“ wurde als ${klassifikation === "historisch" ? "historischer Stand" : "alternative Version"} erkannt.`,
+        { blatt: rb.name },
+      ));
+      ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+        grund: klassifikation === "historisch" ? "historisches_blatt" : "alternative_version",
+        beschreibung: klassifikation === "historisch" ? "Historisches Blatt separat ausgewiesen." : "Alternative Version separat ausgewiesen.",
+        zeilenAnzahl: zeilen.length,
+        quelle: { format, blatt: rb.name, erkannteRolle: klassifikation, zuordnungsgrund: klassifikation, status: "ausgelassen" },
+      }));
+    }
+
+    if (verbundene.length > 0) {
+      hinweise.push(hinweis(
+        "VERBUNDENE_ZELLEN",
+        `Blatt „${rb.name}“ enthält ${verbundene.length} verbundene Zelle(n); überdeckte Teilzellen wurden nicht automatisch dupliziert. Bitte betroffene Zeilen/Tage in der Vorschau prüfen.`,
+        { blatt: rb.name, anzahl: verbundene.length, bereiche: verbundene.slice(0, 20).map((v) => v.bereich) },
+      ));
+    }
+    gesamtZellen += zeilen.length * (zeilen[0] ? zeilen[0].length : 0);
+    if (gesamtZellen > g.zellen) {
+      throw abbruch("ZU_VIELE_ZELLEN", `Die Datei enthält zu viele Zellen (erlaubt sind höchstens ${g.zellen.toLocaleString("de-DE")} Zellen insgesamt).`);
+    }
+    let nurFarbeZellenAnzahl = 0;
+    let formelOhneErgebnisAnzahl = 0;
+    const blattZellFarben = {};
+    let blattZellFarbenAnzahl = 0;
+    let farbHinweiseAusgelassen = 0;
+    const planbloecke = [];
+    let aktiverBlock = null;
+    let letzteDatenZeile = -1;
+
+    /* Zellen in gemeinsames Altplan-Datenmodell überführen. */
+    for (let rz = 0; rz < zeilen.length; rz++) {
+      const rolle = zeilenRollen[rz];
+      const origR1 = origZeilenNummern[rz];
+      if (rolle === "wiederholte_kopfzeile" || rolle === "summenzeile" || rolle === "kontrollzeile" || rolle === "fussnote" || rolle === "legende") {
+        aktiverBlock = null;
+        ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+          grund: rolle,
+          beschreibung: `Zeile ${origR1} als ${rolle} von Schichtdaten getrennt.`,
+          zeilenAnzahl: 1,
+          quelle: { format, blatt: rb.name, zeile: origR1, erkannteRolle: rolle, zuordnungsgrund: rolle, status: "ausgelassen" },
+        }));
+        continue;
+      }
+      if (rolle !== "daten") {
+        if (rolle === "kopfzeile" || rolle === "leer") aktiverBlock = null;
+        continue;
+      }
+      if (!aktiverBlock || (letzteDatenZeile > 0 && origR1 - letzteDatenZeile > 1)) {
+        aktiverBlock = { index: planbloecke.length + 1, startZeile: origR1, endZeile: origR1, datenZeilen: 1 };
+        planbloecke.push(aktiverBlock);
+      } else {
+        aktiverBlock.endZeile = origR1;
+        aktiverBlock.datenZeilen += 1;
+      }
+      letzteDatenZeile = origR1;
+      for (let cz = 0; cz < spaltenIndices.length; cz++) {
+        const origC0 = spaltenIndices[cz];
+        const origC1 = origC0 + 1;
+        const zellRef = format === "csv" || format === "tsv" || format === "txt" || format === "copy_paste"
+          ? undefined
+          : XLSX.utils.encode_cell({ r: origR1 - 1, c: origC0 });
+        if (abgedeckt.has(`${origR1 - 1}:${origC0}`)) {
+          ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+            grund: "verbundene_abgedeckte_zelle",
+            beschreibung: `Zelle ist Teil des Verbunds ab ${abgedeckt.get(`${origR1 - 1}:${origC0}`)} (nicht doppelt gezählt).`,
+            zellenAnzahl: 1,
+            quelle: { format, blatt: rb.name, zeile: origR1, spalte: origC1, zelle: zellRef, erkannteRolle: "verbund_abgedeckt", zuordnungsgrund: "verbundene_abgedeckte_zelle", status: "ausgelassen" },
+          }));
+          continue;
+        }
+        const rohWert = rb.roh[origR1 - 1]?.[origC0];
+        const meta = rb.meta?.get(`${origR1 - 1}:${origC0}`) || null;
+        const istFormelOhneWert = Boolean(meta && meta.formelOhneWert);
+        const zellFarbe = (zellRef ? rb.zellFarben?.get(zellRef) : undefined) || meta?.stilHinweis || undefined;
+        const istNurFarbe = (leer(rohWert) && typeof rohWert !== "string") && !istFormelOhneWert && Boolean(zellFarbe);
+        if (leer(rohWert) && typeof rohWert !== "string" && !istNurFarbe && !istFormelOhneWert) continue;
+        gesamtKandidaten += 1;
+        if (eintraege.length >= ALTPLAN_EINTRAEGE_MAX) {
+          abgeschnitten = true;
+          if (zellFarbe && format !== "csv" && format !== "tsv" && format !== "txt" && format !== "copy_paste") {
+            farbHinweiseAusgelassen += 1;
+          }
+          continue;
+        }
+
+        const rohText = (istNurFarbe || istFormelOhneWert) ? "" : (typeof rohWert === "string" ? rohWert : zellTextAusWert(rohWert));
+        const unsicherheitsgruende = [];
+        let zustand = "dienst";
+        let qStatus = "eindeutig";
+        let zuordnungsgrund = klassifikation === "aktiv" ? "tabellenzelle" : klassifikation;
+
+        /* Art.-9-DSGVO-Schutz zwingend vor dem ausgeblendet-Zweig, damit weder anzeigeText noch originalText/stilHinweis leaken. */
+        if (!istFormelOhneWert && !istNurFarbe && typeof rohWert === "string" && istAbwesenheitsHinweis(rohWert)) {
+          zustand = "abwesenheit";
+          qStatus = klassifikation === "ausgeblendet" ? "ausgelassen" : "eindeutig";
+          zuordnungsgrund = "abwesenheit_neutralisiert";
+          if (klassifikation === "ausgeblendet") unsicherheitsgruende.push("ausgeblendetes_blatt");
+        } else if (klassifikation === "ausgeblendet") {
+          zustand = "nicht_sichtbar";
+          qStatus = "ausgelassen";
+          if (istFormelOhneWert) {
+            formelOhneErgebnisAnzahl += 1;
+            unsicherheitsgruende.push("formel_ergebnis_fehlt");
+          } else if (istNurFarbe) {
+            unsicherheitsgruende.push("nur_farbe_ohne_text");
+            nurFarbeZellenAnzahl += 1;
+          }
+        } else if (istFormelOhneWert) {
+          zustand = "nicht_lesbar";
+          qStatus = "unsicher";
+          zuordnungsgrund = "formel_ergebnis_fehlt";
+          unsicherheitsgruende.push("formel_ergebnis_fehlt");
+          formelOhneErgebnisAnzahl += 1;
+        } else if (istNurFarbe) {
+          zustand = "nicht_lesbar";
+          qStatus = "unklar";
+          zuordnungsgrund = "nur_farbe_ohne_text";
+          unsicherheitsgruende.push("nur_farbe_ohne_text");
+          nurFarbeZellenAnzahl += 1;
+        } else if (rohWert && typeof rohWert === "object" && rohWert.typ === "fehler") {
+          zustand = "nicht_lesbar";
+          qStatus = "fehler";
+          zuordnungsgrund = "tabellenfehler";
+          unsicherheitsgruende.push("tabellenfehler");
+        } else if (typeof rohWert === "string" && istDienstfreiHinweis(rohWert)) {
+          zustand = "dienstfrei";
+          qStatus = "eindeutig";
+          zuordnungsgrund = "dienstfrei_marker";
+        } else if (leer(rohWert)) {
+          zustand = "leer";
+        }
+
+        if (zellFarbe && zustand !== "abwesenheit" && format !== "csv" && format !== "tsv" && format !== "txt" && format !== "copy_paste") {
+          if (blattZellFarbenAnzahl < ALTPLAN_STIL_MAX) {
+            blattZellFarben[XLSX.utils.encode_cell({ r: rz, c: cz })] = zellFarbe;
+            blattZellFarbenAnzahl += 1;
+          } else {
+            farbHinweiseAusgelassen += 1;
+          }
+        }
+
+        if (meta && meta.formelVorhanden) {
+          unsicherheitsgruende.push("formel_nicht_neu_berechnet");
+          if (qStatus === "eindeutig") qStatus = "unsicher";
+        }
+
+        eintraege.push(erstelleZellEintrag({
+          zustand,
+          kuerzel: !(istNurFarbe || istFormelOhneWert) && (zustand === "dienst" || zustand === "dienstfrei") ? rohText.trim().slice(0, 64) : undefined,
+          anzeigeText: zustand === "abwesenheit" ? ABWESENHEIT_TEXT : ((istNurFarbe || istFormelOhneWert) ? undefined : rohText),
+          formelVorhanden: Boolean(meta && meta.formelVorhanden),
+          zahlenformat: meta && meta.zahlenformat ? meta.zahlenformat : undefined,
+          stilHinweis: zustand === "abwesenheit" ? undefined : zellFarbe,
+          unsicherheitsgruende,
+          quelle: {
+            format,
+            blatt: rb.name,
+            zeile: origR1,
+            spalte: origC1,
+            ...(zellRef ? { zelle: zellRef } : {}),
+            erkannteRolle: rolle,
+            zuordnungsgrund,
+            status: qStatus,
+            ...(zustand === "abwesenheit" || istNurFarbe || istFormelOhneWert ? {} : { originalText: rohText }),
+          },
+        }));
+        verarbeitet += 1;
+      }
+    }
+
+    if (nurFarbeZellenAnzahl > 0) {
+      hinweise.push(hinweis("NUR_FARBE_ZELLEN", `Blatt „${rb.name}“ enthält ${nurFarbeZellenAnzahl} farblich markierte Zelle(n) ohne Text; sie wurden als unklar übernommen.`, { blatt: rb.name, anzahl: nurFarbeZellenAnzahl }));
+    }
+    if ((rb.formelZellenAnzahl || 0) > 0) {
+      hinweise.push(hinweis(
+        "FORMELN_NICHT_NEU_BERECHNET",
+        formelOhneErgebnisAnzahl > 0
+          ? `Blatt „${rb.name}“ enthält ${rb.formelZellenAnzahl} Formelzelle(n), davon ${formelOhneErgebnisAnzahl} ohne gespeichertes Ergebnis. Formeln wurden nicht ausgeführt.`
+          : `Blatt „${rb.name}“ enthält ${rb.formelZellenAnzahl} Formelzelle(n). Es wurden nur gespeicherte Ergebnisse gelesen; Formeln wurden nicht ausgeführt.`,
+        { blatt: rb.name, anzahl: rb.formelZellenAnzahl, ohneErgebnis: formelOhneErgebnisAnzahl },
+      ));
+    }
+    if (farbHinweiseAusgelassen > 0) {
+      hinweise.push(hinweis(
+        "FARBHINWEISE_LIMIT",
+        `Blatt „${rb.name}“ überschreitet das Limit von ${ALTPLAN_STIL_MAX.toLocaleString("de-DE")} Zellfarbhinweisen (${farbHinweiseAusgelassen} weitere nicht übernommen).`,
+        { blatt: rb.name, anzahl: farbHinweiseAusgelassen, limit: ALTPLAN_STIL_MAX },
+      ));
+      ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+        grund: "farbhinweise_limit",
+        beschreibung: `Zellfarbhinweise bei ${ALTPLAN_STIL_MAX} Einträgen begrenzt (${farbHinweiseAusgelassen} weitere nicht übernommen).`,
+        zellenAnzahl: farbHinweiseAusgelassen,
+        quelle: { format, blatt: rb.name, erkannteRolle: "limit", zuordnungsgrund: "farbhinweise_limit", status: "ausgelassen" },
+      }));
+    }
+
+    blaetter.push({
+      name: rb.name,
+      index: bIdx,
+      klassifikation,
+      ausgeblendet,
+      ...(duplikatVon ? { duplikatVon } : {}),
+      zeilen,
+      zeilenRollen,
+      planbloecke,
+      verbundeneZellen: verbundene,
+      formelZellenAnzahl: rb.formelZellenAnzahl || 0,
+      ...(formelOhneErgebnisAnzahl > 0 ? { formelOhneErgebnisAnzahl } : {}),
+      ...(rb.farbHinweiseAnzahl ? { farbHinweiseAnzahl: rb.farbHinweiseAnzahl } : {}),
+      ...(nurFarbeZellenAnzahl ? { nurFarbeZellenAnzahl } : {}),
+      ...(blattZellFarbenAnzahl ? { zellFarben: blattZellFarben } : {}),
+      ...(farbHinweiseAusgelassen > 0 ? { farbHinweiseGekuerzt: true } : {}),
+    });
+  }
+
+  if (abgeschnitten) {
+    ausgelasseneBereiche.push(markiereAusgelassenenBereich({
+      grund: "limit_ueberschritten",
+      beschreibung: `Eintragsliste bei ${ALTPLAN_EINTRAEGE_MAX} Einträgen begrenzt (${gesamtKandidaten - verarbeitet} weitere Einträge).`,
+      zellenAnzahl: gesamtKandidaten - verarbeitet,
+      quelle: { format, erkannteRolle: "limit", zuordnungsgrund: "limit_ueberschritten", status: "ausgelassen" },
+    }));
+  }
+
+  if (blaetter.every((b) => b.zeilen.length === 0)) return fehler("LEER", "Die Datei enthält keine Daten.");
+  pruefeTextmenge(blaetter.map((b) => ({ name: b.name, zeilen: b.zeilen })), hinweise, g);
+
+  return erstelleAltplanErgebnis({
+    ok: true,
+    format,
+    datumssystem,
+    datumssystemQuelle,
+    kodierung,
+    trenner,
+    blaetter,
+    eintraege,
+    ausgelasseneBereiche,
+    hinweise,
+    vollstaendigkeit: erstelleVollstaendigkeit({
+      verarbeitet,
+      gesamt: gesamtKandidaten,
+      abgeschnitten,
+      kiZeitfensterAbgeschnitten: false,
+    }),
+  });
+}
+
+/**
+ * Altplan-Parser für Dateien (`xlsx`, `xls`, makrofreies `xlsm`, `ods` nach strenger
+ * Vorprüfung, `csv`, `tsv`, `txt`). `xlsb` und makro-behaftete Dateien werden
+ * fail-closed mit `NICHT_UNTERSTUETZT` abgewiesen.
+ */
+export function parseAltplanKern({ buffer, name, grenzen } = {}) {
+  const g = altplanGrenzenZusammen(grenzen);
+  if (!buffer || !(buffer instanceof Uint8Array)) return fehler("EINGABE_UNGUELTIG", "Es wurde keine Datei übergeben.");
+  const buf = Buffer.from(buffer.buffer, buffer.byteOffset, buffer.length);
+  const hinweise = [];
+  try {
+    if (buf.length === 0) return fehler("LEER", "Die Datei ist leer.");
+    if (buf.length > g.dateiBytes) {
+      return fehler("DATEI_ZU_GROSS", `Die Datei ist zu groß (erlaubt sind höchstens ${Math.round(g.dateiBytes / MB)} MB).`);
+    }
+    const ext = endung(name);
+    const lesegrenze = g.zeilen + 1 + 10000;
+    const erk = erkenneAltplan(buf, g, ext, lesegrenze);
+    let format = erk.format;
+    const rohBlaetter = [];
+    let datumssystem;
+    let datumssystemQuelle;
+    let kodierung;
+    let trenner;
+
+    if (format === "text") {
+      if (typeof erk.text === "string") {
+        kodierung = erk.kodierung;
+        trenner = waehleAltplanTrenner(erk.text, ext);
+        format = trenner === "\t" ? "tsv" : "csv";
+        const roh = leseCsv(erk.text, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));
+        rohBlaetter.push({ name: "Tabelle1", roh, ausgeblendet: false, merges: [], meta: new Map() });
+      } else {
+        const dek = dekodiereAltplan(buf, hinweise);
+        kodierung = dek.kodierung;
+        trenner = waehleAltplanTrenner(dek.text, ext);
+        format = trenner === "\t" ? "tsv" : "csv";
+        const roh = leseCsv(dek.text, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));
+        rohBlaetter.push({ name: "Tabelle1", roh, ausgeblendet: false, merges: [], meta: new Map() });
+      }
+    } else {
+      if (format === "xlsx" && erk.zeilenMax > lesegrenze) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Ein Tabellenblatt hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+      }
+      if (erk.makroFreiesXlsm) {
+        hinweise.push(hinweis("XLSM_OHNE_MAKROS", "Die .xlsm-Datei enthält laut Paketprüfung keine Makros und wurde wie .xlsx gelesen."));
+      }
+      if (erk.namen.length) {
+        if (erk.namen.some((n) => /^xl\/externalLinks\//.test(n))) {
+          hinweise.push(hinweis("EXTERNE_VERWEISE_IGNORIERT", "Die Datei verweist auf andere Dateien. Diese Verweise wurden nicht aufgelöst; es gelten nur die in der Datei gespeicherten Werte."));
+        }
+        if (erk.namen.some((n) => /^xl\/(embeddings|activeX)\//.test(n))) {
+          hinweise.push(hinweis("EINGEBETTETE_OBJEKTE_IGNORIERT", "Die Datei enthält eingebettete Objekte. Sie wurden nicht geöffnet."));
+        }
+        if (format === "xlsx") {
+          const n = erk.namen.filter((x) => /^xl\/worksheets\/[^/]+\.xml$/.test(x)).length;
+          if (n > g.blaetter) throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
+        }
+      }
+
+      let wb;
+      try {
+        wb = XLSX.read(erk.sauber || buf, {
+          type: "buffer",
+          dense: true,
+          cellFormula: true, /* NUR zur Erkennung unsicherer Formelergebnisse; niemals auswerten oder ausgeben */
+          cellHTML: false,
+          cellNF: true,
+          cellText: true,
+          cellDates: false,
+          cellStyles: true,
+          bookVBA: false,
+          bookProps: false,
+          bookFiles: false,
+          bookDeps: false,
+          bookSheets: false,
+          sheetStubs: false,
+          sheetRows: 0,
+          WTF: false,
+        });
+        erk.sauber = null;
+      } catch (x) {
+        if (/password|encrypt/i.test(String(x && x.message))) {
+          throw abbruch("PASSWORTGESCHUETZT", "Die Datei ist passwortgeschützt. Bitte ohne Passwort speichern und erneut hochladen.");
+        }
+        throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt oder entspricht nicht dem erwarteten Format und kann nicht gelesen werden.");
+      }
+
+      const passt = format === "ods" ? wb && wb.bookType === "ods" : wb && buchtypPasst(format, wb.bookType);
+      if (!passt) {
+        throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt oder entspricht nicht dem erwarteten Format und kann nicht gelesen werden.");
+      }
+      const namen = wb.SheetNames;
+      if (!Array.isArray(namen) || namen.length === 0) throw abbruch("BESCHAEDIGT", "Die Datei enthält keine lesbaren Tabellenblätter.");
+      if (namen.length > g.blaetter) throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
+      const maxBlattName = format === "ods" ? ALTPLAN_BLATTNAME_MAX : BLATTNAME_MAX;
+      if (namen.some((bn) => typeof bn !== "string" || bn.length > maxBlattName)) {
+        throw abbruch("BESCHAEDIGT", `Die Datei ist beschädigt: ein Tabellenblatt hat einen ungültigen Namen (mehr als ${maxBlattName} Zeichen).`);
+      }
+      if ((format === "xlsx" || format === "ods") && namen.some((bn) => !wb.Sheets[bn])) {
+        throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt: ein Tabellenblatt kann nicht gelesen werden.");
+      }
+
+      const sheetInfos = (wb.Workbook && wb.Workbook.Sheets) || [];
+      const d1904 = wb.Workbook && wb.Workbook.WBProps ? wb.Workbook.WBProps.date1904 : false;
+      const ist1904 = (erk.odsInfo && erk.odsInfo.date1904)
+        || d1904 === true || d1904 === 1 || /^(1|true)$/i.test(String(d1904 ?? "").trim());
+      datumssystem = "1900";
+      if (ist1904) {
+        datumssystemQuelle = "1904";
+        hinweise.push(hinweis("DATUMSSYSTEM_1904", "Die Datei verwendet das Datumssystem 1904. Datumswerte wurden auf das übliche Datumssystem 1900 umgerechnet (normalisiert).", { datumssystemQuelle: "1904" }));
+      }
+      const versatz = ist1904 ? VERSATZ_1904 : 0;
+      const xlsxXfFarben = format === "xlsx" ? leseXlsxStyleFarben(erk.inhalte.get("xl/styles.xml")) : [];
+      const xlsxBlattPfade = format === "xlsx"
+        ? leseXlsxBlattPfade(erk.inhalte.get("xl/workbook.xml"), erk.inhalte.get("xl/_rels/workbook.xml.rels"))
+        : new Map();
+
+      namen.forEach((bn, idx) => {
+        const ws = wb.Sheets[bn];
+        const ausgeblendet = Boolean(sheetInfos[idx] && sheetInfos[idx].Hidden)
+          || Boolean(erk.odsInfo && erk.odsInfo.hiddenSheets.has(bn));
+        if (ws && ws["!fullref"]) {
+          const voll = XLSX.utils.decode_range(ws["!fullref"]);
+          if (voll.e.r + 1 > lesegrenze) {
+            throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${bn}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+          }
+        }
+        const daten = (ws && ws["!data"]) || [];
+        if (daten.length > lesegrenze) {
+          throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${bn}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+        }
+
+        const zellFarben = new Map();
+        if (format === "xlsx") {
+          const blattPfad = xlsxBlattPfade.get(bn) || `xl/worksheets/sheet${idx + 1}.xml`;
+          const sheetXml = erk.inhalte.get(blattPfad);
+          for (const [k, v] of leseXlsxZellFarben(sheetXml, xlsxXfFarben)) zellFarben.set(k, v);
+        } else if (format === "ods" && erk.odsInfo) {
+          for (const [k, v] of erk.odsInfo.zellFarben) {
+            if (k.startsWith(`${bn}\0`)) zellFarben.set(k.slice(bn.length + 1), v);
+          }
+        }
+
+        const roh = [];
+        const meta = new Map();
+        let formelZellenAnzahl = 0;
+        let farbHinweiseAnzahl = zellFarben.size;
+        for (let r = 0; r < daten.length; r++) {
+          const zr = daten[r];
+          const zeile = [];
+          if (zr) {
+            for (let c = 0; c < zr.length; c++) {
+              const rawCell = zr[c];
+              zeile.push(zelle(rawCell, versatz));
+              const formelVorhanden = Boolean(rawCell && typeof rawCell.f === "string" && rawCell.f.length > 0);
+              if (rawCell && (rawCell.t !== "z" || formelVorhanden)) {
+                const formelOhneWert = formelVorhanden && (
+                  rawCell.t === "z" || rawCell.v === undefined || rawCell.v === null || (rawCell.t === "s" && rawCell.v === "")
+                );
+                const zahlenformat = typeof rawCell.z === "string" && rawCell.z ? rawCell.z : undefined;
+                const stilHinweis = stilAusSheetJsZelle(rawCell);
+                if (formelVorhanden) formelZellenAnzahl += 1;
+                if (stilHinweis && !zellFarben.has(XLSX.utils.encode_cell({ r, c }))) farbHinweiseAnzahl += 1;
+                if (formelVorhanden || formelOhneWert || zahlenformat || stilHinweis) {
+                  meta.set(`${r}:${c}`, { formelVorhanden, formelOhneWert, zahlenformat, stilHinweis });
+                }
+              }
+            }
+          }
+          roh.push(zeile);
+        }
+        rohBlaetter.push({
+          name: bn,
+          roh,
+          ausgeblendet,
+          merges: (ws && ws["!merges"]) || [],
+          meta,
+          zellFarben,
+          formelZellenAnzahl,
+          farbHinweiseAnzahl,
+        });
+      });
+    }
+
+    if (ext && !(ENDUNGEN[format] || [format]).includes(ext)) {
+      hinweise.unshift(hinweis("ENDUNG_ABWEICHEND", `Die Dateiendung passt nicht zum Inhalt; die Datei wurde als ${format.toUpperCase()} gelesen.`));
+    }
+
+    return altplanErgebnisBauen({
+      format,
+      rohBlaetter,
+      hinweise,
+      g,
+      datumssystem,
+      datumssystemQuelle,
+      kodierung,
+      trenner,
+    });
+  } catch (x) {
+    if (x instanceof Abbruch) return fehler(x.code, x.message);
+    return fehler("BESCHAEDIGT", "Die Datei konnte nicht gelesen werden.");
+  }
+}
+
+/**
+ * Altplan-Parser für Copy-Paste-Text (z. B. Zwischenablage aus Excel/Calc/Web).
+ * Erkennt Trennzeichen `,`, `;`, `\t`, `|` ohne feste Kopfzeilen.
+ */
+export function parseAltplanText({ text, name = "", grenzen } = {}) {
+  const g = altplanGrenzenZusammen(grenzen);
+  if (typeof text !== "string") return fehler("EINGABE_UNGUELTIG", "Es wurde kein Text übergeben.");
+  const bereinigt = text.replace(/^\uFEFF/, "");
+  if (bereinigt.trim().length === 0) return fehler("LEER", "Der eingefügte Text ist leer.");
+  if (Buffer.byteLength(bereinigt, "utf8") > g.dateiBytes) {
+    return fehler("DATEI_ZU_GROSS", `Der eingefügte Text ist zu groß (erlaubt sind höchstens ${Math.round(g.dateiBytes / MB)} MB).`);
+  }
+  const hinweise = [];
+  try {
+    const trenner = waehleAltplanTrenner(bereinigt, endung(name));
+    const roh = leseCsv(bereinigt, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));
+    return altplanErgebnisBauen({
+      format: "copy_paste",
+      rohBlaetter: [{ name: "Eingefügt", roh, ausgeblendet: false, merges: [], meta: new Map() }],
+      hinweise,
+      g,
+      kodierung: "utf-8",
+      trenner,
+    });
+  } catch (x) {
+    if (x instanceof Abbruch) return fehler(x.code, x.message);
+    return fehler("BESCHAEDIGT", "Der eingefügte Text konnte nicht gelesen werden.");
+  }
+}
+
+/**
+ * W32-S3 — Verlustfreies Chunking im ALT-01 Altplan-Parser (CSV/TSV/TXT/XLSX/XLS/ODS).
+ *
+ * Umgeht die Einzelpaket-Grenze (`ALTPLAN_EINTRAEGE_MAX = 50.000`) nicht durch blindes
+ * Anheben, sondern zerlegt jedes Blatt in größenbegrenzte Pakete (`<= maxBytes`,
+ * Vorgabe 32.768 UTF-8-Bytes) mit exakten 1-basierten Quellzeilen, Art.-9-Neutralisierung
+ * und optionalem Streaming-Callback (`onChunk`).
+ */
+export function parseAltplanChunks({
+  buffer,
+  name = "",
+  maxBytes = CHUNK_MAX_BYTES,
+  maxZeilen = CHUNK_MAX_ZEILEN_STANDARD,
+  maxGesamtZeilen = 100_000,
+  grenzen,
+  onChunk = null,
+} = {}) {
+  const gBasis = altplanGrenzenZusammen(grenzen);
+  const g = {
+    ...gBasis,
+    zeilen: Number.isInteger(maxGesamtZeilen) && maxGesamtZeilen > gBasis.zeilen ? maxGesamtZeilen : gBasis.zeilen,
+  };
+  if (!buffer || !(buffer instanceof Uint8Array)) return fehler("EINGABE_UNGUELTIG", "Es wurde keine Datei übergeben.");
+  const buf = Buffer.from(buffer.buffer, buffer.byteOffset, buffer.length);
+  const hinweise = [];
+  const chunkFehler = [];
+  const chunks = onChunk ? null : [];
+  let maxPayloadBytes = 0;
+  let gesamtEintraege = 0;
+  let gesamtKandidaten = 0;
+  let chunksGesamt = 0;
+  let chunksVerarbeitet = 0;
+  let chunksFehlerhaft = 0;
+  let abgeschnitten = false;
+  try {
+    if (buf.length === 0) return fehler("LEER", "Die Datei ist leer.");
+    if (buf.length > g.dateiBytes) {
+      return fehler("DATEI_ZU_GROSS", `Die Datei ist zu groß (erlaubt sind höchstens ${Math.round(g.dateiBytes / MB)} MB).`);
+    }
+    const ext = endung(name);
+    const lesegrenze = g.zeilen + 1 + 10000;
+    const erk = erkenneAltplan(buf, g, ext, lesegrenze);
+    let format = erk.format;
+    const rohBlaetter = [];
+    let datumssystem;
+    let datumssystemQuelle;
+    let kodierung;
+    let trenner;
+
+    if (format === "text") {
+      let text;
+      if (typeof erk.text === "string") {
+        text = erk.text;
+        kodierung = erk.kodierung;
+      } else {
+        const dek = dekodiereAltplan(buf, hinweise);
+        text = dek.text;
+        kodierung = dek.kodierung;
+      }
+      trenner = waehleAltplanTrenner(text, ext);
+      format = trenner === "\t" ? "tsv" : "csv";
+      const roh = leseCsv(text, trenner, g).map((z) => z.map((s) => (s === "" ? null : s)));
+      rohBlaetter.push({ name: "Tabelle1", roh, ausgeblendet: false, merges: [], meta: new Map() });
+    } else {
+      if (format === "xlsx" && erk.zeilenMax > lesegrenze) {
+        throw abbruch("ZU_VIELE_ZEILEN", `Ein Tabellenblatt hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+      }
+      let wb;
+      try {
+        wb = XLSX.read(erk.sauber || buf, {
+          type: "buffer",
+          dense: true,
+          cellFormula: true,
+          cellHTML: false,
+          cellNF: true,
+          cellText: true,
+          cellDates: false,
+          cellStyles: true,
+          bookVBA: false,
+          bookProps: false,
+          bookFiles: false,
+          bookDeps: false,
+          bookSheets: false,
+          sheetStubs: false,
+          sheetRows: 0,
+          WTF: false,
+        });
+        erk.sauber = null;
+      } catch (x) {
+        if (/password|encrypt/i.test(String(x && x.message))) {
+          throw abbruch("PASSWORTGESCHUETZT", "Die Datei ist passwortgeschützt. Bitte ohne Passwort speichern und erneut hochladen.");
+        }
+        throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt oder entspricht nicht dem erwarteten Format und kann nicht gelesen werden.");
+      }
+      const passt = format === "ods" ? wb && wb.bookType === "ods" : wb && buchtypPasst(format, wb.bookType);
+      if (!passt) throw abbruch("BESCHAEDIGT", "Die Datei ist beschädigt oder entspricht nicht dem erwarteten Format und kann nicht gelesen werden.");
+      const namen = wb.SheetNames;
+      if (!Array.isArray(namen) || namen.length === 0) throw abbruch("BESCHAEDIGT", "Die Datei enthält keine lesbaren Tabellenblätter.");
+      if (namen.length > g.blaetter) throw abbruch("ZU_VIELE_BLAETTER", `Die Datei hat zu viele Tabellenblätter (erlaubt sind höchstens ${g.blaetter} Blätter).`);
+      const maxBlattName = format === "ods" ? ALTPLAN_BLATTNAME_MAX : BLATTNAME_MAX;
+      if (namen.some((bn) => typeof bn !== "string" || bn.length > maxBlattName)) {
+        throw abbruch("BESCHAEDIGT", `Die Datei ist beschädigt: ein Tabellenblatt hat einen ungültigen Namen (mehr als ${maxBlattName} Zeichen).`);
+      }
+      const sheetInfos = (wb.Workbook && wb.Workbook.Sheets) || [];
+      const d1904 = wb.Workbook && wb.Workbook.WBProps ? wb.Workbook.WBProps.date1904 : false;
+      const ist1904 = (erk.odsInfo && erk.odsInfo.date1904)
+        || d1904 === true || d1904 === 1 || /^(1|true)$/i.test(String(d1904 ?? "").trim());
+      datumssystem = "1900";
+      if (ist1904) {
+        datumssystemQuelle = "1904";
+        hinweise.push(hinweis("DATUMSSYSTEM_1904", "Die Datei verwendet das Datumssystem 1904. Datumswerte wurden auf das übliche Datumssystem 1900 umgerechnet (normalisiert).", { datumssystemQuelle: "1904" }));
+      }
+      const versatz = ist1904 ? VERSATZ_1904 : 0;
+      const xlsxXfFarben = format === "xlsx" ? leseXlsxStyleFarben(erk.inhalte.get("xl/styles.xml")) : [];
+      const xlsxBlattPfade = format === "xlsx"
+        ? leseXlsxBlattPfade(erk.inhalte.get("xl/workbook.xml"), erk.inhalte.get("xl/_rels/workbook.xml.rels"))
+        : new Map();
+      namen.forEach((bn, idx) => {
+        const ws = wb.Sheets[bn];
+        const ausgeblendet = Boolean(sheetInfos[idx] && sheetInfos[idx].Hidden)
+          || Boolean(erk.odsInfo && erk.odsInfo.hiddenSheets.has(bn));
+        const daten = (ws && ws["!data"]) || [];
+        if (daten.length > lesegrenze) {
+          throw abbruch("ZU_VIELE_ZEILEN", `Blatt „${bn}“ hat zu viele Zeilen (erlaubt sind höchstens ${g.zeilen} Zeilen je Tabelle, zusätzlich zur Kopfzeile).`);
+        }
+        const zellFarben = new Map();
+        if (format === "xlsx") {
+          const blattPfad = xlsxBlattPfade.get(bn) || `xl/worksheets/sheet${idx + 1}.xml`;
+          for (const [k, v] of leseXlsxZellFarben(erk.inhalte.get(blattPfad), xlsxXfFarben)) zellFarben.set(k, v);
+        } else if (format === "ods" && erk.odsInfo) {
+          for (const [k, v] of erk.odsInfo.zellFarben) {
+            if (k.startsWith(`${bn}\0`)) zellFarben.set(k.slice(bn.length + 1), v);
+          }
+        }
+        const roh = [];
+        const meta = new Map();
+        let formelZellenAnzahl = 0;
+        for (let r = 0; r < daten.length; r++) {
+          const zr = daten[r];
+          const zeile = [];
+          if (zr) {
+            for (let c = 0; c < zr.length; c++) {
+              const rawCell = zr[c];
+              zeile.push(zelle(rawCell, versatz));
+              const formelVorhanden = Boolean(rawCell && typeof rawCell.f === "string" && rawCell.f.length > 0);
+              if (rawCell && (rawCell.t !== "z" || formelVorhanden)) {
+                const formelOhneWert = formelVorhanden && (
+                  rawCell.t === "z" || rawCell.v === undefined || rawCell.v === null || (rawCell.t === "s" && rawCell.v === "")
+                );
+                const zahlenformat = typeof rawCell.z === "string" && rawCell.z ? rawCell.z : undefined;
+                const stilHinweis = stilAusSheetJsZelle(rawCell);
+                if (formelVorhanden) formelZellenAnzahl += 1;
+                if (formelVorhanden || formelOhneWert || zahlenformat || stilHinweis) {
+                  meta.set(`${r}:${c}`, { formelVorhanden, formelOhneWert, zahlenformat, stilHinweis });
+                }
+              }
+            }
+          }
+          roh.push(zeile);
+        }
+        rohBlaetter.push({
+          name: bn,
+          roh,
+          ausgeblendet,
+          merges: (ws && ws["!merges"]) || [],
+          meta,
+          zellFarben,
+          formelZellenAnzahl,
+          farbHinweiseAnzahl: zellFarben.size,
+        });
+      });
+    }
+
+    const istTextFormat = format === "csv" || format === "tsv" || format === "txt" || format === "copy_paste";
+    const hashFort = createHash("sha256");
+
+    for (const rb of rohBlaetter) {
+      if (!Array.isArray(rb.roh) || rb.roh.length === 0) continue;
+      const vorRollen = zeilenRollenErkennen(rb.roh.slice(0, Math.min(rb.roh.length, 45)));
+      let kopfIdx = 0;
+      for (let i = 0; i < vorRollen.length; i += 1) {
+        if (vorRollen[i] === "kopfzeile") kopfIdx = i;
+        else if (vorRollen[i] === "daten") break;
+      }
+      const neutralisiereZeile = (z) => (Array.isArray(z)
+        ? z.map((v) => (typeof v === "string" && istAbwesenheitsHinweis(v) ? ABWESENHEIT_TEXT : v))
+        : z);
+      const kopfzeile = neutralisiereZeile(rb.roh[kopfIdx] || []);
+      const daten = [];
+      const datenNummern = [];
+      for (let r = kopfIdx + 1; r < rb.roh.length; r += 1) {
+        const z = rb.roh[r];
+        if (!Array.isArray(z) || z.every((c) => leer(c))) continue;
+        daten.push(neutralisiereZeile(z));
+        datenNummern.push(r + 1);
+      }
+      if (daten.length === 0) continue;
+
+      let datenCursor = 0;
+      for (const schritt of erzeugeTabellenChunks({
+        kopfzeile,
+        zeilen: daten,
+        zeilenNummern: datenNummern,
+        maxBytes,
+        maxZeilen,
+        maxZellenProChunk: ALTPLAN_EINTRAEGE_MAX,
+        format,
+        quelle: rb.name,
+        startZeile: kopfIdx + 2,
+      })) {
+        chunksGesamt += 1;
+        if (!schritt.ok) {
+          chunksFehlerhaft += 1;
+          chunkFehler.push({
+            chunkIndex: schritt.chunkIndex,
+            blatt: rb.name,
+            zeileVon: schritt.zeileVon,
+            zeileBis: schritt.zeileBis,
+            code: schritt.code,
+            meldung: schritt.meldung,
+          });
+          if (Number.isInteger(schritt.zeileBis)) {
+            while (datenCursor < datenNummern.length && datenNummern[datenCursor] <= schritt.zeileBis) datenCursor += 1;
+          }
+          continue;
+        }
+        const chunk = schritt.chunk;
+        if (chunk.payloadBytes > maxPayloadBytes) maxPayloadBytes = chunk.payloadBytes;
+
+        const subRoh = [kopfzeile, ...chunk.zeilen];
+        const subMeta = new Map();
+        const subFarben = new Map();
+        const origNrVonLokal = new Map();
+        for (let lr = 0; lr < chunk.zeilen.length; lr += 1) {
+          const origR1 = datenNummern[datenCursor + lr] ?? (chunk.zeileVon + lr);
+          const origR0 = origR1 - 1;
+          const lokalR0 = lr + 1;
+          origNrVonLokal.set(lokalR0 + 1, origR1);
+          const breite = chunk.zeilen[lr].length;
+          for (let c = 0; c < breite; c += 1) {
+            const m = rb.meta?.get(`${origR0}:${c}`);
+            if (m) subMeta.set(`${lokalR0}:${c}`, m);
+            if (!istTextFormat && rb.zellFarben?.size) {
+              const origRef = XLSX.utils.encode_cell({ r: origR0, c });
+              const farbe = rb.zellFarben.get(origRef);
+              if (farbe) subFarben.set(XLSX.utils.encode_cell({ r: lokalR0, c }), farbe);
+            }
+          }
+        }
+        datenCursor += chunk.zeilen.length;
+        const teilErg = altplanErgebnisBauen({
+          format,
+          rohBlaetter: [{
+            name: rb.name,
+            roh: subRoh,
+            ausgeblendet: rb.ausgeblendet,
+            merges: [],
+            meta: subMeta,
+            zellFarben: subFarben,
+            formelZellenAnzahl: 0,
+            farbHinweiseAnzahl: subFarben.size,
+          }],
+          hinweise: [],
+          g,
+          datumssystem,
+          datumssystemQuelle,
+          kodierung,
+          trenner,
+        });
+        if (!teilErg.ok) {
+          chunksFehlerhaft += 1;
+          chunkFehler.push({
+            chunkIndex: chunk.chunkIndex,
+            blatt: rb.name,
+            zeileVon: chunk.zeileVon,
+            zeileBis: chunk.zeileBis,
+            code: teilErg.code || "BESCHAEDIGT",
+            meldung: teilErg.nachricht || `Teilblock ${chunk.chunkIndex} fehlgeschlagen.`,
+          });
+          continue;
+        }
+        const eintraegeRebased = teilErg.eintraege.map((e) => {
+          const origR1 = origNrVonLokal.get(e.quelle.zeile) ?? e.quelle.zeile;
+          if (origR1 === e.quelle.zeile) return e;
+          const neuQuelle = {
+            ...e.quelle,
+            zeile: origR1,
+            ...(!istTextFormat && e.quelle.spalte ? { zelle: XLSX.utils.encode_cell({ r: origR1 - 1, c: e.quelle.spalte - 1 }) } : {}),
+          };
+          return { ...e, quelle: neuQuelle };
+        });
+
+        gesamtEintraege += teilErg.vollstaendigkeit.verarbeitet;
+        gesamtKandidaten += teilErg.vollstaendigkeit.gesamt;
+        abgeschnitten = abgeschnitten || teilErg.vollstaendigkeit.abgeschnitten;
+        chunksVerarbeitet += 1;
+        hashFort.update(`${chunk.chunkId}:${eintraegeRebased.length}\n`);
+
+        const paket = {
+          chunkIndex: chunk.chunkIndex,
+          chunkId: chunk.chunkId,
+          blatt: rb.name,
+          zeileVon: chunk.zeileVon,
+          zeileBis: chunk.zeileBis,
+          zeilenAnzahl: chunk.zeilenAnzahl,
+          zellenAnzahl: chunk.zellenAnzahl,
+          payloadBytes: chunk.payloadBytes,
+          sha256: chunk.sha256,
+          kopfzeile: chunk.kopfzeile,
+          zeilen: chunk.zeilen,
+          eintraege: eintraegeRebased,
+          vollstaendigkeit: teilErg.vollstaendigkeit,
+        };
+        if (typeof onChunk === "function") onChunk(paket);
+        else chunks.push(paket);
+      }
+    }
+
+    const ok = chunksFehlerhaft === 0 && chunksVerarbeitet === chunksGesamt && chunksGesamt > 0;
+    return {
+      ok,
+      komplett: ok && !abgeschnitten && gesamtEintraege === gesamtKandidaten,
+      format,
+      ...(datumssystem ? { datumssystem } : {}),
+      ...(datumssystemQuelle ? { datumssystemQuelle } : {}),
+      ...(kodierung ? { kodierung } : {}),
+      ...(trenner ? { trenner } : {}),
+      chunksGesamt,
+      chunksVerarbeitet,
+      chunksFehlerhaft,
+      maxPayloadBytes,
+      gesamtEintraege,
+      vollstaendigkeit: erstelleVollstaendigkeit({
+        verarbeitet: gesamtEintraege,
+        gesamt: gesamtKandidaten,
+        abgeschnitten,
+        kiZeitfensterAbgeschnitten: false,
+      }),
+      chunkFehler,
+      hinweise,
+      ...(chunks ? { chunks } : {}),
+      ergebnisHash: hashFort.digest("hex"),
+    };
   } catch (x) {
     if (x instanceof Abbruch) return fehler(x.code, x.message);
     return fehler("BESCHAEDIGT", "Die Datei konnte nicht gelesen werden.");

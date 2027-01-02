@@ -18,6 +18,8 @@ import { readFileSync } from "node:fs";
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 import { objektberichtDaten } from "../server/lib/modul-objektbericht.mjs";
+import { objektberichtErzeugen } from "../server/lib/modul-objektberichtweg.mjs";
+import { dienstzeitImBetrieb, dienstzeitQuelle, kontext } from "../server/lib/modul-objektbericht-dienstzeit.mjs";
 import { BRANCHENMODULE, modulVon, pruefeModulRegistry } from "../server/lib/branchenmodule.mjs";
 import { oberflaechenFuer } from "../src/module/index.js";
 import { modulKontext } from "../src/module/zugriff.js";
@@ -214,15 +216,118 @@ describe("Rollen (Rollenschutz der Ist-Zeiten, H8+)", () => {
   });
 });
 
-describe("Modul bleibt „geplant“, keine Wirkung, Schreiben zu", () => {
-  it("Registry unverändert: objektbericht geplant, ohne Datenfelder; Registry stimmig", () => {
-    expect(modulVon("objektbericht")).toMatchObject({ status: "geplant", abhaengigVon: ["posten"], datenfelder: [] });
+describe("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02): Wirkung nur je Betrieb, Schreiben zu", () => {
+  const MB = { grundlage: "Betriebsvereinbarung vom 2026-11-01", bestaetigtAm: "2026-12-02T08:00:00.000Z", bestaetigtVon: "l1" };
+  const oberflaechen = (module, liste, pakete = ["sicherheit"]) => oberflaechenFuer(betrieb(TAG, { pakete, einstellungen: { branchenmodule: module } }), "betrieb", { darf: () => true, ...(liste ? { liste } : {}) }).map((x) => x.eintrag.modul);
+  it("Registry: objektbericht „vorlaeufig“, ohne Datenfelder; Registry stimmig", () => {
+    expect(modulVon("objektbericht")).toMatchObject({ status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [], mitbestimmung: true });
     expect(pruefeModulRegistry()).toEqual([]);
-    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.length).toBe(16);
   });
-  it("auch eingeschaltet erscheint keine Oberfläche des Objektberichts (geplant wirkt nicht)", () => {
-    const m = betrieb(TAG, { einstellungen: { branchenmodule: { posten: { an: true }, objektbericht: { an: true } } } });
-    const ids = oberflaechenFuer(m, "betrieb", { darf: () => true }).map((x) => x.eintrag.modul);
-    expect(ids).not.toContain("objektbericht");
+  it("eingeschaltet, aber ohne Mitbestimmungsbestätigung (G6) oder ohne Posten erscheint keine Oberfläche des Objektberichts", () => {
+    expect(oberflaechen({ posten: { an: true }, objektbericht: { an: true } })).not.toContain("objektbericht");
+    expect(oberflaechen({ objektbericht: { an: true, mitbestimmung: MB } })).not.toContain("objektbericht");
+  });
+  it("mit Paket, Posten, Schalter und Mitbestimmungsbestätigung erscheint die Oberfläche; ohne Paket oder bei Status „geplant“ (Fixture) nicht", () => {
+    const an = { posten: { an: true }, objektbericht: { an: true, mitbestimmung: MB } };
+    expect(oberflaechen(an)).toContain("objektbericht");
+    expect(oberflaechen(an, undefined, [])).not.toContain("objektbericht");
+    expect(oberflaechen(an, BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" })))).not.toContain("objektbericht");
+  });
+});
+
+describe("FB3-10: Objektgrenze (postenPlan/objektId) und geteilter Dienst (zweiterAbschnitt)", () => {
+  const MB = { grundlage: "BV (synthetisch)", bestaetigtAm: "2026-11-01T08:00:00.000Z", bestaetigtVon: "l1" };
+  const mehrObjekte = () => ({
+    id: "m1", name: "Betrieb", pakete: ["sicherheit"],
+    einstellungen: { branchenmodule: { posten: { an: true }, objektbericht: { an: true, mitbestimmung: MB } } },
+    einheiten: [{ id: "e1", name: "Bereich 1" }],
+    personen: [person("l1", "leitung"), person("a1", "mitarbeiter"), person("b1", "mitarbeiter"),
+      person("c1", "mitarbeiter"), person("u1", "mitarbeiter")],
+    dienstarten: [
+      { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 },
+      { id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "16:00", ende: "20:00" }, pause: 30 },
+      { id: "S", name: "Spät", start: "16:00", ende: "20:00", pause: 0 },
+      { id: "M", name: "Mittag", start: "11:00", ende: "15:00", pause: 0 },
+    ],
+    abweichungen: { [`a1|${TAG}`]: "F", [`b1|${TAG}`]: "F", [`c1|${TAG}`]: "F", [`u1|${TAG}`]: "F" },
+    abwesenheiten: [],
+    erfassung: {
+      [`a1|${TAG}`]: { start: "06:00", ende: "14:00", bestaetigt: true },
+      [`b1|${TAG}`]: { start: "06:00", ende: "14:00", bestaetigt: false },
+      [`c1|${TAG}`]: { start: "06:00", ende: "14:00", bestaetigt: true },
+      /* u1 hat weder postenPlan-Eintrag noch bestätigte Erfassung */
+    },
+    objekte: [
+      { id: "o1", name: "Nord", posten: [{ id: "po1", name: "P1", soll: { F: 1 }, qualifikationen: [] }] },
+      { id: "o2", name: "Süd", posten: [{ id: "po2", name: "P2", soll: { F: 1 }, qualifikationen: [] }] },
+      { id: "o3", name: "Ost", posten: [{ id: "po3", name: "P3", soll: { F: 1 }, qualifikationen: [] }] },
+      { id: "oLeer", name: "Leer", posten: [] },
+    ],
+    postenPlan: { [`a1|${TAG}`]: "po1", [`b1|${TAG}`]: "po2", [`c1|${TAG}`]: "po3" },
+    wachbuch: {},
+  });
+
+  it("offene Erfassung auf Objekt o2 oder ohne postenPlan kontaminiert Objekt o1 nicht", () => {
+    const m = mehrObjekte(), s = sitzFuer(m, "leitung");
+    const quelle = dienstzeitQuelle(m);
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "o1")).toEqual({ personen: ["a1"], grund: null });
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "o2")).toEqual({ personen: null, grund: G.NICHT_BESTAETIGT });
+    expect(quelle(TAG, "F", "o1")).toEqual(["a1"]);
+    expect(quelle(TAG, "F", "o2")).toBeNull();
+    expect(quelle(TAG, "F", "o3")).toEqual(["c1"]);
+    expect(dienstzeitStand(m, s, TAG, "F", kontext(), "o1")).toEqual({ personen: ["a1"], grund: null });
+    const b1 = objektberichtDaten(m, { objektId: "o1", von: TAG, bis: TAG, zugriff: "voll", dienstzeit: objektberichtDienstzeit(m, s) });
+    expect(b1.tage[0].zeilen).toEqual([expect.objectContaining({ dienst: "F", posten: "po1", soll: 1, ist: 1, fehlt: 0, status: "ok" })]);
+    const b2 = objektberichtDaten(m, { objektId: "o2", von: TAG, bis: TAG, zugriff: "voll", dienstzeit: quelle });
+    expect(b2.tage[0].zeilen).toEqual([expect.objectContaining({ dienst: "F", posten: "po2", soll: 1, ist: null, fehlt: null, status: "ungeklärt" })]);
+    const srv = objektberichtErzeugen({ rolle: "leitung", roh: m, sicht: m, abfrage: { objekt: "o1", von: TAG, bis: TAG, format: "json" } });
+    expect(srv).toMatchObject({ status: 200 });
+    expect(srv.bericht.tage[0].zeilen).toEqual([expect.objectContaining({ posten: "po1", ist: 1, status: "ok" })]);
+  });
+
+  it("Postenwechsel über o1 und o2 mit offener Erfassung macht nur o1 und o2 ungeklärt, o3 bleibt ok", () => {
+    const m = mehrObjekte();
+    m.postenPlan[`b1|${TAG}`] = [{ posten: "po1" }, { ab: "10:00", posten: "po2" }];
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "o1")).toEqual({ personen: null, grund: G.NICHT_BESTAETIGT });
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "o2")).toEqual({ personen: null, grund: G.NICHT_BESTAETIGT });
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "o3")).toEqual({ personen: ["c1"], grund: null });
+  });
+
+  it("unbekanntes Objekt → objekt-unbekannt; Objekt ohne Posten → leer", () => {
+    const m = mehrObjekte();
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "gibtsnicht")).toEqual({ personen: null, grund: G.OBJEKT_UNBEKANNT });
+    expect(dienstzeitImBetrieb(m, TAG, "F", kontext(), "oLeer")).toEqual({ personen: [], grund: null });
+  });
+
+  it("zweiterAbschnitt an der Dienstart: Stempel im 2. Abschnitt zählt, Stempel in der Lücke ist außerhalb", () => {
+    const m = mehrObjekte();
+    m.abweichungen = { [`a1|${TAG}`]: "G" };
+    m.erfassung = { [`a1|${TAG}`]: { start: "16:00", ende: "20:00", bestaetigt: true } };
+    expect(dienstzeitImBetrieb(m, TAG, "G", kontext(), "o1")).toEqual({ personen: ["a1"], grund: null });
+    m.erfassung[`a1|${TAG}`] = { start: "11:00", ende: "15:00", bestaetigt: true };
+    expect(dienstzeitImBetrieb(m, TAG, "G", kontext(), "o1")).toEqual({ personen: null, grund: G.AUSSERHALB_DIENST });
+  });
+
+  it("zweiterAbschnitt an der Erfassung: Anwesenheit ohne Lücke, DST-fest, Überschneidung je Abschnitt, ungültiger zweiterAbschnitt ignoriert", () => {
+    const m = mehrObjekte();
+    m.abweichungen = { [`a1|${TAG}`]: "S" };
+    m.erfassung = { [`a1|${TAG}`]: { start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "16:00", ende: "20:00" }, bestaetigt: true, grund: "geheim" } };
+    expect(bestaetigteDienstzeit(m, "a1", TAG)).toEqual({
+      grund: null,
+      dienstzeit: { beginn: `${TAG}T06:00`, ende: `${TAG}T20:00`, von: "06:00", bis: "20:00", endeTag: TAG,
+        anwesenheitStd: 8, zweiterAbschnitt: { start: "16:00", ende: "20:00" } },
+    });
+    expect(dienstzeitImBetrieb(m, TAG, "S", kontext(), "o1")).toEqual({ personen: ["a1"], grund: null });
+    m.abweichungen[`a1|${TAG}`] = "M";
+    expect(dienstzeitImBetrieb(m, TAG, "M", kontext(), "o1")).toEqual({ personen: null, grund: G.AUSSERHALB_DIENST });
+    /* Über Mitternacht mit Zeitumstellung (Frühjahr 2026-03-28 → 2026-03-29: 01:00–05:00 = 3 h) */
+    const d = "2026-03-28";
+    const mf = mehrObjekte();
+    mf.erfassung[`a1|${d}`] = { start: "22:00", ende: "00:00", zweiterAbschnitt: { start: "01:00", ende: "05:00" }, bestaetigt: true };
+    expect(bestaetigteDienstzeit(mf, "a1", d).dienstzeit).toMatchObject({ ende: "2026-03-29T05:00", endeTag: "2026-03-29", anwesenheitStd: 5 });
+    /* Ungültiger zweiterAbschnitt (keine Lücke) zählt nirgends */
+    m.erfassung[`a1|${TAG}`] = { start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "09:00", ende: "12:00" }, bestaetigt: true };
+    expect(Object.keys(bestaetigteDienstzeit(m, "a1", TAG).dienstzeit).sort()).toEqual(["anwesenheitStd", "beginn", "bis", "ende", "endeTag", "von"]);
   });
 });

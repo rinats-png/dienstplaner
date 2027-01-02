@@ -119,7 +119,9 @@ const PAARE = [
   /* -- Aufbewahrung, Grenzen, Fristen der Skripte -- */
   { id: "restic-forget", doku: BS, muster: /`--keep-daily (\d+) --keep-weekly (\d+) --keep-monthly (\d+) --prune`/,
     titel: "restic forget 7/4/12 = Skript",
-    bind: [quelle(SA, /--keep-daily (\d+) --keep-weekly (\d+) --keep-monthly (\d+) --prune/, "forget-Schalter", [[0, 1], [1, 2], [2, 3]])] },
+    /* S-2: die Regel steht seit RESTIC_AUFBEWAHRUNG in gemeinsam.sh (Vorgabe „ist“). */
+    bind: [quelle(G, /ist\) AUFBEWAHRUNG_OPTS=\(--keep-daily (\d+) --keep-weekly (\d+) --keep-monthly (\d+)\)/, "forget-Schalter", [[0, 1], [1, 2], [2, 3]]),
+      quelle(G, /\$\{RESTIC_AUFBEWAHRUNG:=(ist)\}/, "RESTIC_AUFBEWAHRUNG (Vorgabe ist)", [])] },
   { id: "schwund", doku: BS, muster: /um mehr als `SCHWUND_GRENZE_PROZENT` \((\d+) %\)/,
     titel: "Schwundgrenze 20 % = Vorgabe im Skript und in der Vorlage",
     bind: [quelle(G, /\$\{SCHWUND_GRENZE_PROZENT:=(\d+)\}/, "SCHWUND_GRENZE_PROZENT", [[0, 1]]),
@@ -235,8 +237,8 @@ const PAARE = [
     titel: "Name der Datei des letzten Erfolgs = Skript", bind: [quelle(SA, /LETZTE_DATEI="\$STATUS_VERZEICHNIS\/(letzte-erfolgreiche\.json)"/, "LETZTE_DATEI", [[0, 1]])] },
   { id: "datei-widerrufbuch-status", doku: BS, muster: /eigene Statusdatei\s+`(widerrufbuch-status\.json)`/,
     titel: "Name der Widerrufbuch-Statusdatei = Skript", bind: [quelle(WS, /STATUS_DATEI="\$STATUS_VERZEICHNIS\/(widerrufbuch-status\.json)"/, "STATUS_DATEI", [[0, 1]])] },
-  { id: "datei-widerrufbuecher", doku: BS, muster: /`zustand\/(zugang-widerrufe\.json)` \(E-M6\) und `zustand\/(konto-widerrufe\.json)`/,
-    titel: "Namen der Widerrufbücher = Skript", bind: [quelle(WS, /readonly BUECHER=\((\S+) (\S+)\)/, "BUECHER", [[0, 1], [1, 2]])] },
+  { id: "datei-widerrufbuecher", doku: BS, muster: /`zustand\/(zugang-widerrufe\.json)` \(E-M6\), `zustand\/(konto-widerrufe\.json)` \(BE-1\/BE-2\) und `zustand\/(loeschungen\.json)`/,
+    titel: "Namen der Widerrufbücher = Skript", bind: [quelle(WS, /readonly BUECHER=\((\S+) (\S+) (\S+)\)/, "BUECHER", [[0, 1], [1, 2], [2, 3]])] },
   { id: "marker-fertig", doku: BS, muster: /find ~\/notfall -name (FERTIG) -path/,
     titel: "Fertigmarke FERTIG = Werkzeug", bind: [quelle(AS, /path\.join\(werkstatt, "(FERTIG)"\)/, "FERTIG", [[0, 1]])] },
 
@@ -249,15 +251,15 @@ const PAARE = [
   /* -- Löschfristen (Datenschutz- und Betriebsdoku) gegen die Konstanten -- */
   { id: "frist-test-bereitstellung", doku: "BEREITSTELLUNG.md", muster: /Testbetrieb läuft (\d+) Tage; danach weist die Anmeldung ab, die Daten bleiben\s+(\d+) Tage liegen/,
     titel: "Testbetrieb 30 Tage, danach 90 Tage Aufbewahrung = aufraeumen.mjs",
-    bind: [quelle("server/lib/aufraeumen.mjs", /export const TESTTAGE = (\d+);/, "TESTTAGE", [[0, 1]]),
+    bind: [quelle("server/lib/testbetrieb.mjs", /export const TESTTAGE = (\d+);/, "TESTTAGE", [[0, 1]]),
       quelle("server/lib/aufraeumen.mjs", /export const AUFBEWAHRUNG_TAGE = (\d+);/, "AUFBEWAHRUNG_TAGE", [[1, 1]])] },
   { id: "frist-test-entwicklung", doku: "ENTWICKLUNG.md", muster: /täglicher Löschlauf für abgelaufene Testbetriebe \((\d+) \+ (\d+) Tage\)/,
     titel: "Löschlauf Testbetriebe (30 + 90 Tage) = aufraeumen.mjs",
-    bind: [quelle("server/lib/aufraeumen.mjs", /export const TESTTAGE = (\d+);/, "TESTTAGE", [[0, 1]]),
+    bind: [quelle("server/lib/testbetrieb.mjs", /export const TESTTAGE = (\d+);/, "TESTTAGE", [[0, 1]]),
       quelle("server/lib/aufraeumen.mjs", /export const AUFBEWAHRUNG_TAGE = (\d+);/, "AUFBEWAHRUNG_TAGE", [[1, 1]])] },
   { id: "frist-test-loeschkonzept", doku: "rechtliches/loeschkonzept.md", muster: /nach (\d+) Tagen Test plus (\d+) Tage Aufbewahrung/,
     titel: "Löschkonzept: 30 Tage Test plus 90 Tage Aufbewahrung = aufraeumen.mjs",
-    bind: [quelle("server/lib/aufraeumen.mjs", /export const TESTTAGE = (\d+);/, "TESTTAGE", [[0, 1]]),
+    bind: [quelle("server/lib/testbetrieb.mjs", /export const TESTTAGE = (\d+);/, "TESTTAGE", [[0, 1]]),
       quelle("server/lib/aufraeumen.mjs", /export const AUFBEWAHRUNG_TAGE = (\d+);/, "AUFBEWAHRUNG_TAGE", [[1, 1]])] },
   { id: "frist-spur-datenfluss", doku: "docs/legal/DATENFLUSSBERICHT.md", muster: /Ablage `centric-spur` \| Löschung nach (\d+) Tagen/,
     titel: "Datenflussbericht: Spur wird nach 30 Tagen gelöscht = SPUR_TAGE",
@@ -376,7 +378,7 @@ describe("Wiederherstellungsdoku: Dateinamen, Skriptnamen, Verweise", () => {
   });
 
   /** Die Schrittnamen (`schritt` in status.json) im Skript, in Reihenfolge der Zuweisung. */
-  const schritte = (datei) => [...lies(datei).matchAll(/^SCHRITT="([a-z-]+)"/gm)].map((m) => m[1]);
+  const schritte = (datei) => [...lies(datei).matchAll(/^\s*SCHRITT="([a-z-]+)"/gm)].map((m) => m[1]);
 
   it("Tabelle „Schritt“ (§1) nennt genau die Schritte, die sicherung-ausser-haus.sh setzt", () => {
     const text = lies(BS);

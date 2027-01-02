@@ -39,6 +39,22 @@ export function entgeltStatus(art) {
   return "ungeklaert";
 }
 
+/**
+ * Gutschriftregel je Abwesenheitsart (Betreiberentscheidung 15.12.2026) — WAS ein Abwesenheitstag dem Ist gutschreibt.
+ * Die Höhe rechnet allein gutschriftTag (../monatssoll.mjs): das Tagessoll des Tags nach dem Modell der Person.
+ *   "tagessoll"  bezahlte Abwesenheit: Gutschrift in Höhe des Tagessolls — das Konto bleibt unverändert.
+ *                Urlaub, Krank, Schulung, Sonstiges (dort auch bezahlter Sonderurlaub; eine eigene Art gibt es nicht).
+ *   "keine"      unbezahlt: keine Gutschrift, das Soll bleibt — das Konto sinkt um das Tagessoll.
+ *                Freizeitausgleich (genau sein Zweck: Abbau des Kontos) und Freistellung (unbezahlt).
+ *   "ungeklaert" rechtlich nicht geprüfte Art: keine Gutschrift, der Tag wird als ungeklärt gezählt (nie wie unbezahlt).
+ * Offen gelegt je Art in pruefungen/intelligence-soll-gutschrift.test.js.
+ * @param {any} art @returns {"tagessoll" | "keine" | "ungeklaert"}
+ */
+export function gutschriftRegel(art) {
+  const es = entgeltStatus(art);
+  return es === "bezahlt" ? "tagessoll" : es === "unbezahlt" ? "keine" : "ungeklaert";
+}
+
 /** Zusatz zur Bezeichnung in Auswahllisten; leer, wenn der Status geklärt ist. */
 export const entgeltZusatz = (art) => (entgeltStatus(art) === "ungeklaert" ? " · Entgelt ungeklärt" : "");
 

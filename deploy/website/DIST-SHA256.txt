@@ -1,2 +1,4 @@
 # sha256 des Website-Archivs (centric-website-dist.tgz), eine Zeile. Siehe dist-bauen.md.
-69f51e7031e0ea22bae9d542bbbd29904306cdb8b88409163fcfdb3cac6684c8
+# 13.12.2026 (Betreiberfreigabe): Live-Stand 063fb919 plus Formular-, Menue- und Skriptfreie-Hinweise (f42c56d8, 6263a59e, nur website/).
+# Auslieferung ueber das hochgeladene Archiv (Ablauf B); DIST-QUELLE.txt zeigt noch auf das aeltere Archiv.
+71f3989bdfc82c88d4672af3f8ad4c2cbfc6ea3bb4f78dff6b96ba91fff41e4a

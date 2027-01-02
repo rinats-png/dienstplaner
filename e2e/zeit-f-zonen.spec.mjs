@@ -109,7 +109,7 @@ test.describe("ZEIT-F Zonenprojekte (T-E2E-TZ)", () => {
 
     await stellen(nachher);
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     const geraetNach = await geraetetag(page);
     await expect(page.getByText(tagText(folgetag), { exact: true }).first(),
       `00:02 Berlin: „Heute“ zeigt ${folgetag} (${zone}, Gerätetag ${geraetNach})`).toBeVisible({ timeout: 20000 });

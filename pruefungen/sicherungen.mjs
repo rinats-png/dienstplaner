@@ -11,6 +11,8 @@
    Schreibt in den Raum "sicherungen-probe".
    ========================================================================== */
 
+import { vollausgabeFreigabeUeberApi } from "./hilfen/vollausgabe-freigabe.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.4.4.1";
@@ -116,7 +118,11 @@ const listeA = await rufe(tA, "sicherungen");
 pruef("… und in der Liste von A steht die von B nicht", !(listeA.sicherungen || []).some((x) => x.marke === sB.marke));
 
 /* --- Vollausgabe --- */
-const vB = await rufe(tB, "vollausgabe");
+const vBOhne = await rufe(tB, "vollausgabe");
+pruef("Vollausgabe ohne Betreiberfreigabe abgewiesen (403 BETREIBER_FREIGABE_FEHLT)",
+  vBOhne.status === 403 && vBOhne.code === "BETREIBER_FREIGABE_FEHLT", `Status ${vBOhne.status} ${vBOhne.code || ""}`);
+const vaB = await vollausgabeFreigabeUeberApi({ basis: BASIS, token: tBetreiber, raum: RAUM, mandantId: "m-lindenhof" });
+const vB = await rufe(tB, `vollausgabe?${vaB.qs}`);
 pruef("Vollausgabe der Leitung: genau der eigene Betrieb",
   vB.status === 200 && vB.bestand.mandanten.length === 1 && vB.bestand.mandanten[0].id === "m-lindenhof"
     && vB.umfang === "betrieb", `${(vB.bestand?.mandanten || []).map((m) => m.id).join(",")}`);

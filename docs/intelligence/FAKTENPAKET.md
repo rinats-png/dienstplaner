@@ -135,7 +135,7 @@ Zustände: `abwesend, frei, hinweis, achtung, recht, neu, geaendert, entfernt, o
 | F5 | Nachrichten-Werkstatt | B | P | nein | ja | – |
 | F6 | Fragen an Daten | B | P | nein | ja | kennzahl.wert |
 | F7A | Altplan (Tabelle) | D | P | nein | ja | dienstart.*, qualifikation.vorhanden |
-| F8 | Schichtmodell-Analyse | C | P | nein | nein | dienstart.*, zyklus.tag, kennzahl.wert, einheit.vorhanden |
+| F8 | Schichtmodell-Analyse | C | **nur Leitung** | nein | nein | dienstart.*, zyklus.tag, kennzahl.wert, einheit.vorhanden |
 | F9 | Hilfe-Assistent | B | P + **Beschäftigte** | nein | ja | – (keine Betriebsdaten) |
 | F10 | Personalansatz | C | P | nein | nein | kennzahl.wert, besetzung.*, einheit.* |
 | F11 | Frühwarnungen | C | P | nein | nein | kennzahl.wert, besetzung.*, befund.*, einheit.vorhanden |

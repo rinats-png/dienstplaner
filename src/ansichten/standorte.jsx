@@ -1,5 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { positionsUebernahme, POSITION_OPTIONEN, koordinatenFelder } from "../stempelvorgang.js";
 import { preis, LAENDER } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -17,17 +17,21 @@ import { KoordinatenStatus } from "./einsatzorte.jsx";
 export function Standorte({ sitz, akt }) {
   const m = sitz.mandant;
   const [ortung, setOrtung] = useState(null);
+  const ortungRef = useRef(null);
   /* „Aktuelle Position übernehmen": Positionsabfrage nur nach diesem Klick. */
   const positionUebernehmen = (st) => {
+    if (ortungRef.current !== null) return;
     if (!navigator.geolocation) { akt.melde("Dieses Gerät gibt keine Position heraus."); return; }
+    ortungRef.current = st.id;
     setOrtung(st.id);
     navigator.geolocation.getCurrentPosition((pos) => {
+      ortungRef.current = null;
       setOrtung(null);
       const u = positionsUebernahme(pos);
       if (!u.ok) { akt.melde(u.meldung); return; }
       akt.setzeStandortFelder(st.id, u.felder);
       akt.melde(u.meldung);
-    }, () => { setOrtung(null); akt.melde("Keine Position erhalten — Standortfreigabe prüfen oder Werte eintragen."); },
+    }, () => { ortungRef.current = null; setOrtung(null); akt.melde("Keine Position erhalten — Standortfreigabe prüfen oder Werte eintragen."); },
     POSITION_OPTIONEN);
   };
   const p = preis(sitz.db, m);
@@ -62,9 +66,10 @@ export function Standorte({ sitz, akt }) {
         eigenes Bundesland und damit eigene Feiertage.
         {preiseSichtbar && (<>{" "}Anlegen kostet nichts —
         {" "}{zahl(p.stufe.standorteInklusive)} der größten Standorte sind in der
-        Stufe {p.stufe.name} enthalten, unabhängig von ihrer Größe. Ein
-        zusätzlicher, kleinerer Standort kostet erst ab {zahl(STANDORT_BAENDER[0].bis + 1)} Personen —
-        siehe die Aufstellung unten.</>)}
+        Stufe {p.stufe.name} enthalten, unabhängig von ihrer Größe.
+        {STANDORT_BAENDER.length > 0 && STANDORT_BAENDER[0] && Number.isFinite(STANDORT_BAENDER[0].bis)
+          ? ` Ein zusätzlicher, kleinerer Standort kostet erst ab ${zahl(STANDORT_BAENDER[0].bis + 1)} Personen — siehe die Aufstellung unten.`
+          : " Zusätzliche Standorte richten sich nach der aktuellen Preisstufe — siehe die Aufstellung unten."}</>)}
       </div>
 
       <div style={{ padding: 22, display: "grid", gap: 10 }}>
@@ -100,7 +105,7 @@ export function Standorte({ sitz, akt }) {
                   gueltig={radiusGueltig} onCommit={(x) => akt.setzeStandort(st.id, "radius", x)} />
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10, flexWrap: "wrap" }}>
-                <Btn size="sm" disabled={ortung === st.id} onClick={() => positionUebernehmen(st)}>
+                <Btn size="sm" disabled={ortung !== null} onClick={() => positionUebernehmen(st)}>
                   {ortung === st.id ? "Position wird ermittelt …" : "Aktuelle Position übernehmen"}</Btn>
                 {koordinateGueltig(st.lat, st.lon) && radiusGueltig(st.radius ?? RADIUS_VORGABE)
                   ? <Pill size="sm" tone="ok">Standortprüfung möglich</Pill>
@@ -122,22 +127,22 @@ export function Standorte({ sitz, akt }) {
             </div>);
         })}
 
-        <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 6 }}>
+        <form onSubmit={(e) => { e.preventDefault(); anlegen(); }} style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 6 }}>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <Field label="Neuer Standort" style={{ flex: "1 1 220px" }}>
+            <Field label="Neuer Standort" hint={name.trim().length === 1 ? "Mindestens 2 Zeichen." : undefined} style={{ flex: "1 1 220px" }}>
               <Inp value={name} placeholder="Niederlassung Hannover"
                 onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Bundesland" style={{ flex: "0 1 190px" }}>
               <Sel value={land} onChange={(e) => setLand(e.target.value)}>
                 {LAENDER.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</Sel></Field>
-            <Btn kind="primary" disabled={name.trim().length < 2} onClick={anlegen}>Anlegen</Btn>
+            <Btn type="submit" kind="primary" disabled={name.trim().length < 2}>Anlegen</Btn>
           </div>
           {preiseSichtbar && (<div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
             Ein neuer Standort ist leer und kostet nichts. Erst wenn Personal
             zugeordnet wird und er über die Schwelle wächst, entsteht ein
             Zuschlag — sichtbar oben an der jeweiligen Karte.
           </div>)}
-        </div>
+        </form>
       </div>
     </Card>);
 }

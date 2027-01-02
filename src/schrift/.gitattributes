@@ -1,0 +1,3 @@
+# Schrift und Lizenztext byte-genau (kein Zeilenenden-Umbau).
+*.woff2 -text
+*.txt -text

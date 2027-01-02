@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { vollausgabeBetrieb, betriebsSicherung } from "../server/lib/sicherungen.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const SESSION = () => ({ marker: "DARF-NICHT-ZUM-MITARBEITER", email: "secret@example.test", token: "abc",
   unbekannt: { foo: "MK-MSESSION-TIEF" }, personId: "am2" });
@@ -65,7 +66,7 @@ describe("Lesen", () => {
   }
   it("Vollausgabe (Leitung, Sicherungsschlüssel): kein session am Betrieb", () => {
     for (const s of [SITZ.leitung, { rolle: "leitung", nurSicherung: true, mandantId: "m-a" }]) {
-      const v = vollausgabeBetrieb(roh(), s);
+      const v = vollausgabeBetrieb(roh(), s, { freigabePflicht: false });
       expect(v.betrieb).toBeTruthy();
       expect("session" in v.betrieb).toBe(false);
       expect(funde(v)).toEqual([]);
@@ -259,7 +260,8 @@ describe("über den Handler", () => {
       expect(hatFeld(x.bestand), name).toBe(false);
       expect(funde(x.roh), name).toEqual([]);
     }
-    const v = await anfrage("/api/vollausgabe", { methode: "GET", token: T.al });
+    const { qs: vaQs } = await vollausgabeFreigabeEinrichten(laden(), { raum: RAUM, mandantId: "m-a" });
+    const v = await anfrage(`/api/vollausgabe?${vaQs}`, { methode: "GET", token: T.al });
     expect(v.status, v.roh).toBe(200);
     expect(funde(v.roh)).toEqual([]);
   });

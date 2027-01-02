@@ -78,7 +78,8 @@ describe("W1: langer Dienst zur Prüfung — nicht still", () => {
        Stempel und Betriebsprotokoll „Stempelkorrektur"), nicht mehr mUpd. */
     expect(app).toMatch(/langerDienstBestaetigen: \(pid, d\) => \{/);
     expect(app).toMatch(/return akt\.stempelKorrigieren\(pid, d, e\.start, e\.ende, bestaetigungsGrund\(e\)\);/);
-    expect(app).toMatch(/const erg = await SP\.stempelKorrektur\(pid, d, start, ende, grund, pause\);/);
+    /* W56 D-2: der zweite Abschnitt des geteilten Dienstes geht mit (Nachtrag; dieselbe genaue Zeile, ein Argument mehr). */
+    expect(app).toMatch(/const erg = await SP\.stempelKorrektur\(pid, d, start, ende, grund, pause, zweiterAbschnitt\);/);
     expect(MARKIERUNG_TEXT.LANGER_DIENST).toBeTruthy();
   });
 });
@@ -109,13 +110,14 @@ describe("W1-Rest: Ist-Zeiten zur Prüfung in Lohnausgabe, Konto und Export", ()
     expect(ist).toMatch(/zurPruefung: pruefFaelle, ungeplant: ungeplantTage \}/);
     const blatt = app.slice(app.indexOf("function lohnausgabeText("), app.indexOf("BELASTBARKEIT UND ENTSCHEIDUNG"));
     expect(blatt).toMatch(/\.\.\.lohnPruefZeilen\(m, ym\)/);
-    expect(app).toMatch(/h\.faelle\.map\(\(f\) => `  \$\{f\.datum\}  \$\{nameVon\(f\.personId\)\}: \$\{pruefFallText\(f\.art\)\}`\)/);
-    const csv = app.slice(app.indexOf("exportDATEV: (ym) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
-    expect(csv.indexOf("exportWarnung(sitz.mandant, ym)")).toBeGreaterThan(-1);
+    expect(app).toMatch(/h\.faelle\.map\(\(f\) => `  \$\{f\.datum\}  \$\{nameVon\(f\.personId\)\}: \$\{pruefFallText\(f\.art, f\.ohnePlan\)\}`\)/);
+    const csv = app.slice(app.indexOf("exportDATEV: (ym, wahl) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
+    expect(csv.indexOf("exportWarnung(m, ym)")).toBeGreaterThan(-1);   // K3-30: m = Sichtumfang (betriebMitKonten)
+    expect(csv.indexOf("m = betriebMitKonten(sitz, sitz.mandant)")).toBeGreaterThan(-1);
     expect(csv.indexOf("window.confirm")).toBeGreaterThan(-1);
-    expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(sitz.mandant, ym)"));
+    expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(m, ym, { mitPlan })"));
     const abr = app.slice(app.indexOf("function Abrechnungsdaten("), app.indexOf("function Lohnausgabe("));
-    expect(abr).toMatch(/pruefHinweis\(m, ym\)/);
+    expect(abr).toMatch(/pruefHinweis\(mk, ym\)/);
     expect(abr).toMatch(/onClick=\{\(\) => setReiter\("stempel"\)\}>Zur Prüfliste/);
     expect(app).toMatch(/pruefHinweis\(m, ym, p\.id\)/);       // Personalakte, Stundenkonto
     expect(app).toMatch(/pruefHinweis\(m, ym, ich\.id\)/);     // Mein Stundenkonto

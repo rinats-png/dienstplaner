@@ -98,6 +98,24 @@ export function zustandsVerzeichnis() {
  * Ist der Zustand nutzbar? Für /gesund und das Startprotokoll; nennt keine Werte, nur den Befund.
  * @returns {Promise<{stufe: "ok"|"warnung", text?: string}>}
  */
+/**
+ * Ist das Zustandsverzeichnis für den Dienst nutzbar? Ohne es ist nicht nur kein Sicherungsschlüssel gültig: Auch die
+ * Widerrufbücher (widerrufbuch.mjs, kontowiderrufbuch.mjs) liegen hier und schließen fail-closed — kein Zugangscode,
+ * kein Konto-Zugang, kein einlösbarer Bestätigungslink. Deshalb „kritisch“ (gesund.mjs: HTTP 503), nicht „warnung“.
+ * Befund 2026-12-03: Probecontainer ohne /zustand-Mount lief still weiter und verschickte unbrauchbare Links.
+ * @returns {Promise<{stufe: "ok"|"kritisch", text?: string}>}
+ */
+export async function zustandsVerzeichnisPruefen() {
+  let verz;
+  try { verz = zustandsVerzeichnis(); } catch { return { stufe: "kritisch", text: "Zustandsverzeichnis liegt in der Ablage" }; }
+  try { await access(verz, constants.R_OK | constants.W_OK | constants.X_OK); return { stufe: "ok" }; }
+  catch (e) {
+    if (/** @type {any} */ (e).code !== "ENOENT") return { stufe: "kritisch", text: "Zustandsverzeichnis nicht schreibbar" };
+    try { await access(path.dirname(verz), constants.W_OK | constants.X_OK); return { stufe: "ok", text: "noch nicht angelegt" }; }
+    catch { return { stufe: "kritisch", text: "Zustandsverzeichnis fehlt und lässt sich nicht anlegen" }; }
+  }
+}
+
 export async function zustandPruefen() {
   let verz;
   try { verz = zustandsVerzeichnis(); } catch { return { stufe: "warnung", text: "Zustandsverzeichnis liegt in der Ablage" }; }
@@ -229,6 +247,27 @@ export async function schluesselEpoche({ ablage = null } = {}) {
      ohnehin nicht). Sonst: außerhalb der Reihe aufräumen (der Widerruf erneuert selbst die Bindung). */
   if (r.erneuert && r.erneuert !== "erstmals") await frueheSchluesselAufraeumen(a0, r.epoche);
   return r;
+}
+
+/**
+ * Die Epoche NUR LESEN, für Zustandsabfragen (sicherungsschluessel-ablauf.mjs). Anders als `schluesselEpoche` beginnt sie
+ * nie eine neue Epoche, schreibt nichts (auch nicht das Zustandsverzeichnis) und widerruft nichts; sie wirft nicht. Damit
+ * ist sie auch neben einem laufenden Dienst unbedenklich: Liest sie zwischen den beiden Schreibvorgängen des Dienstes,
+ * meldet sie höchstens kurz eine Unstimmigkeit, die die nächste Abfrage nicht mehr zeigt.
+ * @param {{ablage?: any}} [o]
+ * @returns {Promise<{ok: true, epoche: string}|{ok: false, grund: "keine-epoche"|"epoche-fehlt"|"bindung-fehlt"|"ablage-zurueckgespielt"|"nicht-lesbar"}>}
+ */
+export async function schluesselEpocheLesen({ ablage = null } = {}) {
+  try {
+    return /** @type {any} */ (await nacheinander(async () => {
+      const a = ablage || sitzungsSpeicher();
+      const e = await epocheDateiLesen(zustandsVerzeichnis());
+      const d = await bindungLesen(a);
+      if (e && d && d === e.bindung) return { ok: true, epoche: e.epoche };
+      if (!e && !d) return { ok: false, grund: "keine-epoche" };
+      return { ok: false, grund: !e ? "epoche-fehlt" : (d ? "ablage-zurueckgespielt" : "bindung-fehlt") };
+    }));
+  } catch { return { ok: false, grund: "nicht-lesbar" }; }
 }
 
 /**

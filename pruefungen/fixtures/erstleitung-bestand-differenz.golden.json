@@ -8912,7 +8912,7 @@
        "ausgang": "erfolg",
        "kennung": "a:<ZUFALL>",
        "zeit": "<ZEIT>",
-       "zusatz": "leitung · bd-k3 · durch Ursprungsschlüssel"
+       "zusatz": "leitung · bd-k3 · durch v:ursprung"
       },
       "etag": "\"<ZUFALL>\"",
       "fassung": 1,

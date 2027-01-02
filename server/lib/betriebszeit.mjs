@@ -52,14 +52,60 @@ function teileIn(zone) {
   return f;
 }
 
-function zeitpunkt(jetzt) {
-  const d = jetzt instanceof Date ? jetzt : new Date(jetzt);
-  if (!Number.isFinite(d.getTime())) throw new RangeError("Ungültiger Zeitpunkt.");
-  return d;
+const MINUTE = 60000;
+const TEILE_CACHE_MAX = 128;
+/** Untergrenze für den Minuten-Cache (1900-01-01 UTC): ab 1893-04-01 hat Europe/Berlin nur ganzminütige Versätze. */
+const CACHE_MIN_MS = -2208988800000;
+const MAX_ZEITPUNKT_MS = 8.64e15;
+const teileCache = new Map();
+let letzteZone = "";
+let letztesFormat = null;
+let letzteMinute = NaN;
+let letzteTeile = null;
+
+function zeitpunktMs(jetzt) {
+  let ms;
+  if (jetzt instanceof Date) ms = jetzt.getTime();
+  else if (typeof jetzt === "number") ms = Math.abs(jetzt) <= MAX_ZEITPUNKT_MS ? Math.trunc(jetzt) : NaN;
+  else ms = new Date(jetzt).getTime();
+  if (!Number.isFinite(ms)) throw new RangeError("Ungültiger Zeitpunkt.");
+  return ms;
+}
+
+function teileAusFormat(f, ms) {
+  let year = "", month = "", day = "", hour = "", minute = "";
+  for (const p of f.formatToParts(ms)) {
+    switch (p.type) {
+      case "year": year = p.value; break;
+      case "month": month = p.value; break;
+      case "day": day = p.value; break;
+      case "hour": hour = p.value; break;
+      case "minute": minute = p.value; break;
+      default: break;
+    }
+  }
+  return { year, month, day, hour, minute, tag: `${year}-${month}-${day}`, uhr: `${hour}:${minute}` };
 }
 
 function teile(jetzt, zone) {
-  return Object.fromEntries(teileIn(zone).formatToParts(zeitpunkt(jetzt)).map((x) => [x.type, x.value]));
+  /* Zone zuerst prüfen (gleiche Fehlerreihenfolge wie bisher); letzteZone wird nur nach gültigem teileIn gesetzt. */
+  const f = zone === letzteZone && letzteZone !== "" ? letztesFormat : teileIn(zone);
+  const ms = zeitpunktMs(jetzt);
+  if (ms < CACHE_MIN_MS) return teileAusFormat(f, ms);
+  const min = Math.floor(ms / MINUTE);
+  if (zone === letzteZone && min === letzteMinute) return letzteTeile;
+  const schluessel = `${zone}:${min}`;
+  let eintrag = teileCache.get(schluessel);
+  if (!eintrag) {
+    eintrag = teileAusFormat(f, ms);
+    if (teileCache.size >= TEILE_CACHE_MAX) teileCache.delete(teileCache.keys().next().value);
+    teileCache.set(schluessel, eintrag);
+  }
+  letzteZone = zone;
+  letztesFormat = f;
+  letzteMinute = min;
+  letzteTeile = eintrag;
+  return eintrag;
 }
 
 /**
@@ -68,8 +114,7 @@ function teile(jetzt, zone) {
  * @param {Date|number|string} [jetzt] @param {string} [zone] @returns {string}
  */
 export function betriebstag(jetzt = new Date(), zone = BETRIEBSZONE) {
-  const t = teile(jetzt, zone);
-  return `${t.year}-${t.month}-${t.day}`;
+  return teile(jetzt, zone).tag;
 }
 
 /**
@@ -78,8 +123,7 @@ export function betriebstag(jetzt = new Date(), zone = BETRIEBSZONE) {
  * @param {Date|number|string} [jetzt] @param {string} [zone] @returns {string}
  */
 export function wanduhr(jetzt = new Date(), zone = BETRIEBSZONE) {
-  const t = teile(jetzt, zone);
-  return `${t.hour}:${t.minute}`;
+  return teile(jetzt, zone).uhr;
 }
 
 /**
@@ -94,6 +138,20 @@ export function montagDerWoche(jetzt = new Date(), zone = BETRIEBSZONE) {
 }
 
 const KALENDERTAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_ZEITPUNKT_MIT_ZONE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * Betrieblicher Kalendertag („JJJJ-MM-TT“, Europe/Berlin) aus einer ISO-Datums- oder Zeitzeichenkette, sonst null.
+ * Ungültige Kalendertage (z. B. „2026-02-30“) werden nie still gerollt, sondern liefern null.
+ * @param {unknown} v @param {string} [zone] @returns {string | null}
+ */
+export function isoKalendertag(v, zone = BETRIEBSZONE) {
+  if (typeof v !== "string" || v.length < 10 || !Number.isFinite(Date.parse(v))) return null;
+  const tag = v.slice(0, 10);
+  if (!KALENDERTAG_FORM.test(tag) || new Date(`${tag}T00:00:00Z`).toISOString().slice(0, 10) !== tag) return null;
+  if (v.length === 10) return tag;
+  return ISO_ZEITPUNKT_MIT_ZONE.test(v) ? betriebstag(new Date(v), zone) : tag;
+}
 
 /** Fehlercode, wenn ein Kalendertag nicht existiert (P2-12, Variante B: nie still gerollt oder korrigiert). */
 export const UNGUELTIGER_KALENDERTAG = "UNGUELTIGER_KALENDERTAG";
@@ -123,8 +181,8 @@ function tageImMonat(j, m) {
 /* --------------------------------------------------------------------------
    Schnellweg Europe/Berlin (Laufzeit, WP-48.7 Rest)
 
-   Der Versatz zur UTC (Minuten) an einem Zeitpunkt kam je Aufruf aus Intl.formatToParts (~5 µs bis 30 µs je
-   Aufruf; der Monatsabschluss bei 400 Personen × 36 Monaten ruft das hunderttausendfach). Für Europe/Berlin und
+   Der Versatz zur UTC (Minuten) an einem Zeitpunkt kam je Aufruf aus Intl.formatToParts (je Aufruf
+   spürbar; der Monatsabschluss großer Betriebe ruft das sehr oft). Für Europe/Berlin und
    die Jahre 2000–2999 gilt die EU-Regel: Sommerzeit (+120) ab dem letzten Märzsonntag 01:00 UTC, Winterzeit (+60)
    ab dem letzten Oktobersonntag 01:00 UTC. Je Jahr wird diese Tabelle einmal, lazy, gebaut und GEGEN Intl
    GEPRÜFT (an den Umstellungskanten je eine Minute davor und danach, an jedem Monatsersten und am Jahresende);
@@ -132,7 +190,6 @@ function tageImMonat(j, m) {
    Minuten (dort ist der gerundete Intl-Versatz exakt der Zonenversatz); alles andere — Bruchteile, NaN,
    Jahre außerhalb 2000–2999, andere Zonen — geht den bisherigen Intl-Weg (auch mit denselben Fehlern).
    -------------------------------------------------------------------------- */
-const MINUTE = 60000;
 const TAG_MS = 86400000;
 /** Jahr → { m, o } (Umstellungszeitpunkte ms UTC) oder null (Tabelle widerspricht Intl: Intl-Weg). */
 const BERLIN_JAHRE = new Map();

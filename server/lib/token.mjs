@@ -334,7 +334,7 @@ export async function tokenEinloesen(store, token, { zweck, nummern = null,
          sich an einem liegengebliebenen Link ausprobieren, welcher Zweck
          er einmal hatte. Nicht nachweisbar weg: kein Ergebnis (M2). */
       if (!(await verbrauchen(store, schluessel, eintrag))) return { eintrag: null, grund: "nicht-entwertet" };
-      if (eintrag.bis < jetzt()) return { eintrag: null, grund: "abgelaufen" };
+      if (!(Number.isFinite(eintrag.bis) && eintrag.bis >= jetzt())) return { eintrag: null, grund: "abgelaufen" };
       if (zweck && eintrag.zweck !== zweck) return { eintrag: null, grund: "zweck" };
       if (nummern && laufnummer(nummern, eintrag.zweck) !== (Number(eintrag.nr) || 0))
         return { eintrag: null, grund: "entwertet" };
@@ -372,7 +372,7 @@ export async function tokenAnsehen(store, token, { zweck, nummern = null,
     const eintrag = await store.get(PRAEFIX + hash(token), { type: "json" });
     if (!eintrag) return { eintrag: null, grund: "unbekannt" };
     if (await istGesperrt(store, PRAEFIX + hash(token))) return { eintrag: null, grund: "gesperrt" };
-    if (eintrag.bis < jetzt()) return { eintrag: null, grund: "abgelaufen" };
+    if (!(Number.isFinite(eintrag.bis) && eintrag.bis >= jetzt())) return { eintrag: null, grund: "abgelaufen" };
     if (zweck && eintrag.zweck !== zweck) return { eintrag: null, grund: "zweck" };
     if (nummern && laufnummer(nummern, eintrag.zweck) !== (Number(eintrag.nr) || 0))
       return { eintrag: null, grund: "entwertet" };
@@ -422,7 +422,7 @@ export async function codeEinloesen(store, email, code, { zweck, nummern = null,
            tokenAufraeumen räumte ihn weg, während das Token selbst noch gilt. */
         if (!(await verbrauchen(store, zeiger.tokenSchluessel, eintrag)))
           return { eintrag: null, grund: "nicht-entwertet" };
-        if (eintrag.bis < jetzt()) return { eintrag: null, grund: "abgelaufen" };
+        if (!(Number.isFinite(eintrag.bis) && eintrag.bis >= jetzt())) return { eintrag: null, grund: "abgelaufen" };
         if (zweck && eintrag.zweck !== zweck) return { eintrag: null, grund: "zweck" };
         if (nummern && laufnummer(nummern, eintrag.zweck) !== (Number(eintrag.nr) || 0))
           return { eintrag: null, grund: "entwertet" };

@@ -1,0 +1,14 @@
+/* Positiv-Fixture: Kompakte Dienstplan-Dichte mit tabular-nums und Zielhöhe */
+.sw-root.dicht .plan-zeile {
+  display: grid;
+  gap: var(--v4-abstand-2);
+  padding: var(--v4-abstand-2) var(--v4-abstand-3);
+  min-height: 44px;
+  font-size: 12.5px;
+  color: var(--v4-text);
+}
+
+.sw-root.dicht .stunden {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

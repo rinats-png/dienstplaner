@@ -11,6 +11,12 @@
    Schreibt in den Raum "export-probe".
    ========================================================================== */
 
+import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
+import { vollausgabeFreigabeUeberApi } from "./hilfen/vollausgabe-freigabe.mjs";
+
+/* W60: Seit W14 I-4 prüft bestand-anlegen die Lohnarten wie der Editor (vollständiges Objekt mit Quelle); die alte
+   Listenform wies der Server mit 422 ab, und der Raum entstand nicht. */
+const LOHNARTEN_PRUEF = Object.fromEntries(Object.entries(LOHNARTEN_STD).map(([k, e]) => [k, { ...e, quelle: "Prüfdaten (synthetisch)" }]));
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const GEHEIM = process.env.CENTRIC_ADMIN || "testgeheim";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.0.9.";
@@ -21,7 +27,7 @@ async function zugang(rolle, person) {
   nr += 1;
   const a = await fetch(`${BASIS}/einrichten`, { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": `${HERKUNFT}${nr}` },
-    body: JSON.stringify({ verwaltung: GEHEIM, name: `Exportprobe ${rolle}`, bestand: RAUM, rolle, person, betrieb: 0 }) });
+    body: JSON.stringify({ verwaltung: GEHEIM, name: `Prüfzugang ${rolle}`, bestand: RAUM, rolle, person, betrieb: 0 }) });
   const d = await a.json();
   if (!d.zugangscode) throw new Error(`Zugang ${rolle} nicht angelegt: ${JSON.stringify(d)}`);
   return d.zugangscode;
@@ -58,7 +64,7 @@ const start = { version: 9, stand: 1, session: null, betreiber: { firma: "CENTRI
   mandanten: [{ id: "export-probe", name: "Haus Export", einheiten: [{ id: "e1" }], dienstarten: [{ id: "F", name: "Früh", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
     personen: [person("l1", "leitung"), person("a1", "mitarbeiter")],
     abweichungen: { "a1|2026-12-01": "F" }, abwesenheiten: [{ id: "ab", personId: "a1", art: "krank", von: "2026-12-01", bis: "2026-12-01", notiz: "Grippe" }],
-    anfragen: [], nachrichten: [], notrufe: [], lohnarten: [{ id: "lz" }],
+    anfragen: [], nachrichten: [], notrufe: [], lohnarten: LOHNARTEN_PRUEF,
     preisgestaltung: { sonder: 10 }, kontakt: "kontakt@kunde.de", anschrift: "Kundenweg 1", ustId: "DE123",
     notiz: "interne Betreibernotiz", raum: "raum-intern", neuesGeheimesFeld: "darf-nicht-raus" },
   { id: "m-zwei", name: "Haus Zwei", einheiten: [{ id: "e1" }], personen: [person("f1", "leitung")] }] };
@@ -78,8 +84,8 @@ const tA1 = await anmelden(codeTA1);
 
 const NIE = ["kal-geheim-", "https://kal/", "push-", "interne Betreibernotiz", "Kundenweg", "DE123", "BETREIBER-IBAN",
   "raum-intern", "darf-nicht-raus", "f1@x.de", "Haus Zwei", "rg-eigen"];
-async function ausgabe(name, token, inhalt, hr) {
-  const v = await rufe(token, "vollausgabe");
+async function ausgabe(name, token, inhalt, hr, qs = "") {
+  const v = await rufe(token, qs ? `vollausgabe?${qs}` : "vollausgabe");
   pruef(`${name}: Vollausgabe 200, Umfang ${inhalt}`, v.status === 200 && v.inhalt === inhalt, `Status ${v.status} ${v.fehler || ""}`);
   const text = JSON.stringify(v);
   const lecks = NIE.filter((s) => text.includes(s));
@@ -89,16 +95,32 @@ async function ausgabe(name, token, inhalt, hr) {
   const hrDa = ["IBAN-a1", "ST-a1", "SV-a1", "Mutter von a1", "alt-a1@"].filter((s) => text.includes(s));
   pruef(`${name}: Personaldaten ${hr ? "enthalten" : "nicht enthalten"}`, hr ? hrDa.length === 5 : hrDa.length === 0, hrDa.join(", "));
   pruef(`${name}: Planungsdaten, Sammlungen und lohnarten vollständig`, a && a.personalnummer === "PN-a1"
-    && v.bestand.mandanten[0].abwesenheiten[0].notiz === "Grippe" && v.bestand.mandanten[0].lohnarten.length === 1
+    && v.bestand.mandanten[0].abwesenheiten[0].notiz === "Grippe" && JSON.stringify(v.bestand.mandanten[0].lohnarten) === JSON.stringify(LOHNARTEN_PRUEF)
     && v.bestand.mandanten[0].abweichungen["a1|2026-12-01"] === "F");
 }
 
-await ausgabe("Leitung", tL, "leitung", false);
+const ohnePilotRichtlinie = (b) => (b && Array.isArray(b.mandanten)
+  ? { ...b, mandanten: b.mandanten.map((m) => { if (!m || typeof m !== "object") return m; const { pilotRichtlinie: _ign, ...rest } = m; return rest; }) }
+  : b);
+
+const vLOhne = await rufe(tL, "vollausgabe");
+pruef("Leitung: Vollausgabe ohne Betreiberfreigabe abgewiesen (403 BETREIBER_FREIGABE_FEHLT)",
+  vLOhne.status === 403 && vLOhne.code === "BETREIBER_FREIGABE_FEHLT", `Status ${vLOhne.status} ${vLOhne.code || ""}`);
+const vaL = await vollausgabeFreigabeUeberApi({ basis: BASIS, token: tB, raum: RAUM, mandantId: "export-probe" });
+const vorherLNachFreigabe = JSON.stringify((await rufe(tL, "bestand")).bestand);
+await ausgabe("Leitung", tL, "leitung", false, vaL.qs);
 const sk = await rufe(tL, "sicherungsschluessel", "POST", { tage: 30 });
 pruef("Leitung legt einen Sicherungsschlüssel an", sk.status === 200 && !!sk.schluessel, `Status ${sk.status}`);
-await ausgabe("Sicherungsschlüssel", sk.schluessel, "sicherung", true);
-pruef("Gespeicherter Bestand unverändert (Betreiber und Leitung lesen nach)", JSON.stringify((await rufe(tB, "bestand")).bestand) === vorher
-  && JSON.stringify((await rufe(tL, "bestand")).bestand) === vorherL);
+/* Ohne Angabe von Umfang und Zweck enthält der Schlüssel keine Personaldaten (Nr. 46). Der Umfang mit Personaldaten braucht
+   eine frische Zweitfaktor-Bestätigung und ist in sicherungsschluessel-umfang.test.js geprüft. */
+await ausgabe("Sicherungsschlüssel", sk.schluessel, "leitung", false);
+const nachB = JSON.stringify((await rufe(tB, "bestand")).bestand);
+const nachLObj = (await rufe(tL, "bestand")).bestand;
+const nachL = JSON.stringify(nachLObj);
+const nachLOhnePr = JSON.stringify(ohnePilotRichtlinie(nachLObj));
+pruef("Gespeicherter Bestand unverändert (Betreiber und Leitung lesen nach)",
+  nachB === vorher && nachL === vorherLNachFreigabe && nachLOhnePr === vorherL,
+  `betreiber=${nachB === vorher} leitung=${nachL === vorherLNachFreigabe} ohnePilotRichtlinie=${nachLOhnePr === vorherL}`);
 const b = (await rufe(tA1, "bestand")).bestand;
 pruef("… das Kalendergeheimnis liegt weiter gespeichert (die Person selbst liest nach)",
   b.mandanten[0].personen.find((p) => p.id === "a1").kalenderGeheim === "kal-geheim-a1");

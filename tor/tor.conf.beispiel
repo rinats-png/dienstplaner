@@ -1,0 +1,21 @@
+# tor.conf (E-DEPLOY-1) — gehört root:root, 600 oder 644. Genau diese Schlüssel, je genau einmal.
+# Werkzeuge müssen root gehören und dürfen für andere nicht schreibbar sein.
+DOCKER=/usr/bin/docker
+SSH_KEYGEN=/usr/bin/ssh-keygen
+SCHALTER=/opt/centric-tor/schalter/autonom/vps-deploy.sh
+EINGANG=/var/lib/centric-tor-eingang
+ZUSTAND=/var/lib/centric-tor
+VERZ=/opt/apps/centric-dienstplanung
+SICHERUNG_VERZ=/opt/centric-tor/sicherung
+SICHERUNG_KONFIG=/home/admin/.config/centric-sicherung/env
+FREIGABEN=/opt/apps/centric-dienstplanung/FREIGEGEBENE-IMAGES.md
+ANWENDUNG_URL=https://app.centric-dienstplanung.de
+KONTAKT_MAIL=info@centric-dienstplanung.de
+PRUEFER=ssh
+SCHLUESSELART=sk-ssh-ed25519@openssh.com
+# Scheibe 3: Konten (Start- und Installationsprüfung), Dienst-uid, Kontodatenbank
+AGENT_KONTO=centric-agent
+SICHERUNG_BENUTZER=admin
+DIENST_UID=1000
+KONTEN_PASSWD=/etc/passwd
+KONTEN_GROUP=/etc/group

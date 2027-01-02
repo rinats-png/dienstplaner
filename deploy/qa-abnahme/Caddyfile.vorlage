@@ -1,0 +1,73 @@
+# =====================================================================
+#  Caddy-Vorlage für die isolierte QA-Abnahme (20.12.2026)
+#  Stand: 7 Testbetriebe, 10 Rollen, Preisversion 2026-12-19.
+#
+#  DNS-HINWEIS:
+#  - Der DNS-A-Record für qa.centric-dienstplanung.de -> 31.70.142.71
+#    fehlt aktuell noch. Vor Aktivierung über Caddy anlegen oder alternativ
+#    staging.centric-dienstplanung.de verwenden (löst bereits auf).
+#  - Vor dem Laden zwingend prüfen:
+#      caddy validate --config /etc/caddy/Caddyfile
+#
+#  Zugriffsschutz:
+#  - X-Robots-Tag: noindex, nofollow (keine Indexierung)
+#  - IP-Allowlist über {$QA_ERLAUBT} (CIDR-Liste der Abnahme-IPs)
+#  - Optionaler Zusatzschutz via Basic-Auth (Hash nur lokal auf dem Server
+#    erzeugen mit `caddy hash-password`, nie ins Repository legen!)
+# =====================================================================
+
+{$QA_HOST:qa.centric-dienstplanung.de} {
+	encode zstd gzip
+
+	# Nur freigegebene Prüf-IPs zulassen; alle anderen erhalten 403 ohne Inhalt.
+	@fremd not remote_ip {$QA_ERLAUBT}
+	respond @fremd 403
+
+	# Suchmaschinen und Caching strikt ausschließen.
+	header {
+		defer
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Cache-Control "no-store"
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "SAMEORIGIN"
+		?Referrer-Policy "no-referrer"
+		?Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Cross-Origin-Resource-Policy "same-origin"
+		-Server
+		-Via
+		-X-Powered-By
+	}
+
+	# Aktive KI-Antwortrouten (POST; Gateway deadlineMs = 120s + 10s Puffer);
+	# globaler Default bleibt bei 60s.
+	@ki_routen {
+		method POST
+		path /api/erklaerer /api/ausfallvorschlag /api/leitstand-hinweise /api/nachrichtenwerkstatt /api/fragendaten /api/altplan-vorschau /api/schichtmodell-analyse /api/hilfe/frage /api/personalansatz /api/planvorschlag-erklaerung /api/planaenderungen /api/regel-uebersetzen /api/regel-konflikte /api/gutachten
+	}
+
+	handle @ki_routen {
+		reverse_proxy 127.0.0.1:3099 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 130s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3099 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
+		}
+	}
+}

@@ -42,6 +42,8 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+/* W247: Ältere Stände kennen CENTRIC_LAUSCHADRESSE nicht; der Vorlauf hält auch sie auf loopback. */
+const NUR_LOKAL = new URL("../werkzeug/nur-lokal.mjs", import.meta.url).href;
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LIMIT = 300000;
@@ -71,9 +73,9 @@ async function starten({ wurzel = WURZEL, umgebung = "production" } = {}) {
   const port = await freierPort();
   const basis = `http://127.0.0.1:${port}`;
   let log = "";
-  const p = spawn(process.execPath, ["server.mjs"], {
+  const p = spawn(process.execPath, ["--import", NUR_LOKAL, "server.mjs"], {
     cwd: wurzel,
-    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
+    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: ZUSTAND, CENTRIC_STATIK: STATIK,
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "be2a1-geheim-verwalter-nur-zum-pruefen", CENTRIC_PFEFFER: PFEFFER,
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: umgebung, NODE_OPTIONS: "",
       CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus" },
@@ -84,7 +86,7 @@ async function starten({ wurzel = WURZEL, umgebung = "production" } = {}) {
   for (let i = 0; i < 600; i++) {
     if (await fetch(`${basis}/gesund`).then(() => true, () => false)) break;
     if (p.exitCode !== null) break;
-    await warten(100);
+    await warten(25);
   }
   if (p.exitCode !== null) throw new Error(`Server beendet:\n${log}`);
   const stoppen = () => new Promise((ok) => {
@@ -97,11 +99,12 @@ async function starten({ wurzel = WURZEL, umgebung = "production" } = {}) {
 }
 
 /** Ein frischer Code aus der App: ein Zeitschritt nach dem zuletzt verwendeten, im Fenster des Servers. */
-async function appCode(name) {
+async function appCode(name, { verbrauchen = true } = {}) {
   const g = M.zf.base32Dekodieren(GEHEIM[name]);
   const s = Math.max(M.zf.schrittZu(Date.now()), (zuletzt[name] ?? -1) + 1);
-  while (s > M.zf.schrittZu(Date.now()) + 1) await warten(500);
-  zuletzt[name] = s;
+  const zielMs = (s - 1) * 30_000;
+  while (s > M.zf.schrittZu(Date.now()) + 1) await warten(Math.min(500, Math.max(15, zielMs - Date.now() + 20)));
+  if (verbrauchen) zuletzt[name] = s;
   return M.zf.hotp(g, s);
 }
 
@@ -471,7 +474,7 @@ describe("BE-2 A1: Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach R
       const s = await starten();
       try {
         expect(s.log()).toMatch(muster);
-        expect((await kontoAnmelden(s, "J", await appCode("J"))).status, "Konto mit Faktor fail-closed").toBe(503);
+        expect((await kontoAnmelden(s, "J", await appCode("J", { verbrauchen: false }))).status, "Konto mit Faktor fail-closed").toBe(503);
         expect((await kontoAnmelden(s, "N")).status, "Konto ohne Faktor fail-closed").toBe(503);
       } finally { await s.stoppen(); }
     };
@@ -503,7 +506,8 @@ describe("BE-2 A1: Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach R
     /* Dokumentierter Weg 2 (keine Kopie): `kontowiderrufbuch-neu` sammelt aus der Ablage — aktive Faktoren (auch
        Platzhalter) werden Pflicht, verbrauchte Codes bleiben verbraucht. */
     await rm(buchDatei());
-    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]);
+    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung",
+      "--alte-zugaenge-freigeben", "PRUEF-BE2"]);
     expect(neu.code, neu.aus).toBe(0);
     for (const name of ["J", "K", "R", "S"]) expect(await pflichtImBuch(name), `${name} Pflicht nach Neuanlage`).toBe(true);
     expect(await pflichtImBuch("N")).toBe(false);

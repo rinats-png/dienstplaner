@@ -1,0 +1,246 @@
+/* Crystal 1.5 — Gemini-Laufzeitstatus (Betreiber) & Kunden-Credits.
+   Ausschließlich --v4-* Tokens, 0 Farb-Literale, 0 Form-Literale. */
+
+.c15-gem-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  padding: 12px var(--pad-x, 20px);
+}
+
+.c15-gem-kachel {
+  background: var(--v4-flaeche);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-sm);
+  padding: 10px 12px;
+  display: grid;
+  gap: 4px;
+}
+
+.c15-gem-label {
+  font-size: 12px;
+  color: var(--v4-dim);
+}
+
+.c15-gem-wert {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--v4-text);
+  overflow-wrap: anywhere;
+}
+
+.c15-gem-hinweis {
+  padding: 10px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  font-size: 13px;
+  color: var(--v4-dim);
+  line-height: 1.5;
+}
+
+.c15-gem-warn {
+  padding: 10px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  border-left: 3px solid var(--v4-warn);
+  background: var(--v4-flaeche);
+  font-size: 13px;
+  color: var(--v4-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.c15-gem-gefahr {
+  padding: 10px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  border-left: 3px solid var(--v4-danger);
+  background: var(--v4-danger-light);
+  font-size: 13px;
+  color: var(--v4-danger);
+  line-height: 1.5;
+}
+
+.c15-gem-liste {
+  margin: 0;
+  padding: 10px var(--pad-x, 20px) 14px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--v4-text);
+}
+
+.c15-gem-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--v4-line-soft);
+}
+
+.c15-gem-fuellung {
+  display: block;
+  width: calc(100% - 2 * var(--pad-x, 20px));
+  height: 8px;
+  margin: 0 var(--pad-x, 20px) 12px;
+  border: 0;
+  border-radius: var(--v4-r-sm);
+  overflow: hidden;
+  background: var(--v4-line-soft);
+  accent-color: var(--v4-accent);
+}
+
+.c15-gem-fuellung--warn {
+  accent-color: var(--v4-warn);
+}
+
+.c15-gem-fuellung--gefahr {
+  accent-color: var(--v4-danger);
+}
+
+.c15-gem-details {
+  padding: 10px var(--pad-x, 20px) 14px;
+  border-top: 1px solid var(--v4-line);
+  font-size: 13px;
+  color: var(--v4-dim);
+}
+
+.c15-gem-summary {
+  cursor: pointer;
+  color: var(--v4-text);
+  font-weight: 600;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.c15-gem-summary:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
+  border-radius: var(--v4-r-sm);
+}
+
+.c15-gem-abschnitt {
+  padding: 10px var(--pad-x, 20px) 12px;
+  border-top: 1px solid var(--v4-line);
+  display: grid;
+  gap: 8px;
+}
+
+.c15-gem-untertitel {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v4-dim);
+}
+
+.c15-gem-verlauf {
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 48px;
+  border-bottom: 1px solid var(--v4-line-soft);
+}
+
+.c15-gem-verlauf-tag {
+  flex: 1 1 0;
+  min-width: 4px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.c15-gem-verlauf-balken {
+  display: block;
+  width: 100%;
+  border-radius: var(--v4-r-mikro) var(--v4-r-mikro) 0 0;
+  background: var(--v4-accent);
+}
+
+.c15-gem-verlauf-balken--warn {
+  background: var(--v4-warn);
+}
+
+.c15-gem-verlauf-balken--gefahr {
+  background: var(--v4-danger);
+}
+
+.c15-gem-h-0 { height: 0%; }
+.c15-gem-h-5 { height: 5%; min-height: 2px; }
+.c15-gem-h-10 { height: 10%; min-height: 2px; }
+.c15-gem-h-15 { height: 15%; }
+.c15-gem-h-20 { height: 20%; }
+.c15-gem-h-25 { height: 25%; }
+.c15-gem-h-30 { height: 30%; }
+.c15-gem-h-35 { height: 35%; }
+.c15-gem-h-40 { height: 40%; }
+.c15-gem-h-45 { height: 45%; }
+.c15-gem-h-50 { height: 50%; }
+.c15-gem-h-55 { height: 55%; }
+.c15-gem-h-60 { height: 60%; }
+.c15-gem-h-65 { height: 65%; }
+.c15-gem-h-70 { height: 70%; }
+.c15-gem-h-75 { height: 75%; }
+.c15-gem-h-80 { height: 80%; }
+.c15-gem-h-85 { height: 85%; }
+.c15-gem-h-90 { height: 90%; }
+.c15-gem-h-95 { height: 95%; }
+.c15-gem-h-100 { height: 100%; }
+
+.c15-gem-verlauf-achse {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--v4-dim);
+}
+
+.c15-gem-leer {
+  margin: 0;
+  font-size: 13px;
+  color: var(--v4-dim);
+}
+
+.c15-gem-tabelle-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+
+.c15-gem-tabelle {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--v4-text);
+}
+
+.c15-gem-tabelle th,
+.c15-gem-tabelle td {
+  text-align: left;
+  padding: 6px 8px;
+  border-top: 1px solid var(--v4-line-soft);
+}
+
+.c15-gem-tabelle thead th {
+  border-top: 0;
+  color: var(--v4-dim);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.c15-gem-tabelle .c15-gem-zahl {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .c15-gem-raster {
+    grid-template-columns: 1fr;
+  }
+  .c15-gem-verlauf {
+    gap: 2px;
+  }
+}

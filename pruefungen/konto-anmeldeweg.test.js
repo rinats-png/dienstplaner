@@ -349,6 +349,16 @@ describe("OPT-1-F: die ganze Kette unter Pflicht", () => {
     weiter();
   }, LIMIT);
 
+  it("4c. WR-5: rennende Anmeldungen mit demselben Wiederherstellungscode ergeben genau eine Sitzung", async () => {
+    const rumpf = { email: K.email, passwort: GUT, zweifaktor: F.wiederherstellung[1] };
+    const rennen = await Promise.all(Array.from({ length: 6 }, () => anfrage({ rumpf })));
+    expect(rennen.filter((r) => r.status === 200), rennen.map((r) => r.status).join(",")).toHaveLength(1);
+    expect(rennen.filter((r) => keksWert(r.antwort.headers.get("set-cookie")))).toHaveLength(1);
+    weiter(11 * 60);
+    expect((await anfrage({ rumpf })).status).toBe(401);
+    weiter();
+  }, LIMIT);
+
   it("7. Verbrauchte Einrichtungscodes wirken nie als Anmeldung", async () => {
     const s = laden();
     /* Bestätigungslink und Einrichtungsnachweis sind verbraucht … */

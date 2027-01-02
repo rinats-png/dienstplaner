@@ -21,4 +21,10 @@ describe("Tour und Dialoge", () => {
     const i = app.indexOf("function useModalOffen(");
     expect(app.slice(i, i + 700)).toContain('[aria-modal="true"]');
   });
+  it("TourLeiste kennzeichnet sich eingeklappt und ausgeklappt explizit als nicht-modal (aria-modal=false)", () => {
+    const quelle = readFileSync(join(process.cwd(), "src/ansichten/tourleiste.jsx"), "utf8");
+    expect(quelle).toContain('<div role="dialog" aria-modal="false" aria-label="Geführte Tour, eingeklappt"');
+    expect(quelle).toContain('<div role="dialog" aria-modal="false" aria-label="Geführte Tour"');
+    expect(quelle).not.toMatch(/role="dialog"\s+aria-modal="true"/);
+  });
 });

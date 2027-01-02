@@ -74,7 +74,7 @@ const st = (min) => Math.round((min / 60) * 10) / 10;
  * `Number("")` ergeben beide 0, und damit hätte ein leeres Feld als
  * „null Minuten gefahren" gegolten. Nichts erfasst ist keine Null.
  */
-const erfasstWert = (x) => x !== null && x !== undefined && x !== ""
+const erfasstWert = (x) => (typeof x === "number" || (typeof x === "string" && x.trim() !== ""))
   && Number.isFinite(Number(x));
 
 /**
@@ -101,6 +101,10 @@ export function pruefeTag(tag, verlaengerungenBisher = 0, verkuerzungenBisher = 
         + "beurteilen — der Tachograf ist die Quelle, nicht der Dienstplan." }] };
 
   const min = Number(lenk);
+  if (min < 0)
+    return { urteil: "grau", datum: tag && tag.datum, befunde: [{
+      schwere: "info", regel: "Erfassung",
+      text: "Die erfasste Lenkzeit ist negativ und lässt sich nicht bewerten." }] };
 
   /* --- Art. 6 Abs. 1: Tageslenkzeit --- */
   if (min > GRENZEN.tagLenkzeitVerlaengert)
@@ -121,7 +125,8 @@ export function pruefeTag(tag, verlaengerungenBisher = 0, verkuerzungenBisher = 
 
   /* --- Art. 7: Unterbrechung nach viereinhalb Stunden --- */
   if (min > GRENZEN.lenkblockOhnePause) {
-    const pausen = (tag.unterbrechungen || []).filter((p) => Number(p) > 0).map(Number);
+    const pausen = (Array.isArray(tag.unterbrechungen) ? tag.unterbrechungen : [])
+      .filter((p) => erfasstWert(p) && Number(p) > 0).map(Number);
     const gesamt = pausen.reduce((a, b) => a + b, 0);
     const einzeln45 = pausen.some((p) => p >= GRENZEN.unterbrechung);
     /* Die Teilung ist nur in dieser Reihenfolge zulässig: erst mindestens
@@ -220,6 +225,6 @@ export function wochentage(datum) {
 
 /** Wie viele Tage einer Liste tragen keine Erfassung? */
 export const luecken = (tage) => (tage || [])
-  .filter((t) => !erfasstWert(t && t.lenkzeit)).map((t) => t.datum);
+  .filter((t) => !erfasstWert(t && t.lenkzeit)).map((t) => t?.datum);
 
 export { between };

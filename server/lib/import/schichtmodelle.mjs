@@ -65,6 +65,12 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const DOPPELT_MAX = 20;
 const ZEIT = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const echtesIsoDatum = (s) => {
+  if (typeof s !== "string" || !ISO.test(s)) return false;
+  const j = Number(s.slice(0, 4)), mo = Number(s.slice(5, 7)), t = Number(s.slice(8, 10));
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  return d.getUTCFullYear() === j && d.getUTCMonth() === mo - 1 && d.getUTCDate() === t;
+};
 
 /** Vorschlag zur Spaltenzuordnung: erst genaue Treffer, dann Wortanfang (ab 3 Zeichen). */
 function spaltenVorschlag(kopf, felder, muster) {
@@ -100,7 +106,7 @@ function zuordnungPruefen(roh, felder, spalten) {
   return zu;
 }
 
-function tabelle(zeilen, zuordnung, felder, muster, pflicht) {
+export function tabelle(zeilen, zuordnung, felder, muster, pflicht) {
   const kopf = Array.isArray(zeilen) && zeilen.length && Array.isArray(zeilen[0]) ? zeilen[0] : [];
   const daten = Array.isArray(zeilen) ? zeilen.slice(1).filter(Array.isArray) : [];
   let zu = spaltenVorschlag(kopf, felder, muster);
@@ -129,7 +135,7 @@ export const dienstartZeitenGueltig = (da) => !!da && typeof da.start === "strin
   && ZEIT.test(da.start) && ZEIT.test(da.ende);
 
 /** Kürzel → Dienstart des Betriebs: genau gleich, sonst ohne Groß-/Kleinschreibung; mehrdeutig ist ein Konflikt. */
-function kuerzelIndex(dienstarten) {
+export function kuerzelIndex(dienstarten) {
   const liste = (Array.isArray(dienstarten) ? dienstarten : []).filter((d) => d && typeof d === "object" && d.id !== undefined && d.id !== null);
   return (kurz) => {
     const genau = liste.filter((d) => String(d.kurz ?? "").trim() === kurz);
@@ -311,7 +317,9 @@ export const zyklusIndex = (laenge, beginn, versatz, datum) => (((between(beginn
  */
 export function ausrollen({ modell, beginn, versatz, von, bis, ende = null, dienstarten }) {
   if (!modell || !modell.pruefbar || !modell.laenge) return [];
-  if (!ISO.test(von) || !ISO.test(bis) || !ISO.test(beginn)) return [];
+  if (!echtesIsoDatum(von) || !echtesIsoDatum(bis) || !echtesIsoDatum(beginn)) return [];
+  if (ende !== null && !echtesIsoDatum(ende)) return [];
+  if (!Number.isInteger(versatz)) return [];
   const nachId = new Map((Array.isArray(dienstarten) ? dienstarten : []).filter(Boolean).map((d) => [String(d.id), d]));
   const aus = [];
   const start = von > beginn ? von : beginn;

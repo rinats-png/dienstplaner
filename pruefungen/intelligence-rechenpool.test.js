@@ -10,8 +10,9 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
-import { rechenpoolErzeugen, rechenpoolGrenzen, umgebungFuerFaden, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN,
-  RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
+import { rechenpoolErzeugen, rechenpoolGrenzen, rechenpoolVorpruefung, umgebungFuerFaden, speicherHoechstMb, ergebnisGroesse,
+  RECHENPOOL_VORGABEN, RECHENPOOL_CODES as C, RECHENPOOL_FREIGABE, RECHENPOOL_FADEN_BUDGET_MAX_MB, RECHENPOOL_MODUL_VORGABEN_BUDGET_MB,
+  CLIENT_FRIST_OHNE_FORTSCHRITT_MS, maxWartezeitMs, UMGEBUNG_ERLAUBT } from "../server/lib/planer-rechenpool.mjs";
 import { RECHENWORKER_MARKE } from "../server/lib/planer-rechenworker.mjs";
 import { VERHALTEN as V, MARKE } from "./hilfen/rechenpool-testworker.mjs";
 
@@ -39,9 +40,9 @@ afterEach(async () => { for (const p of pools) await p.schliessen(); pools = [];
 const auftrag = (pool, b, wert, verhalten = V.echo, mehr = {}) =>
   pool.einreihen({ art: "test", besitz: b, bestand: { abweichungen: { [`x|${YM}-0${(wert % 9) + 1}`]: `w${wert}` } }, ym: YM, heute: HEUTE, optionen: { verhalten, wert, ...mehr } });
 
-describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabewerte", () => {
+describe("Grenzen: konfigurierbar, freigegeben (E2), sichere Vorgabewerte", () => {
   it("Vorgabewerte und Kennzeichen", () => {
-    expect(RECHENPOOL_FREIGABE).toBe("vorläufig, FREIGABE OFFEN");
+    expect(RECHENPOOL_FREIGABE).toBe("freigegeben (E2, 2026-12-31)");
     expect(rechenpoolGrenzen()).toEqual(RECHENPOOL_VORGABEN);
     expect(RECHENPOOL_VORGABEN.worker).toBe(1);
     expect(RECHENPOOL_VORGABEN.laufzeitMs).toBeGreaterThan(31500);   // gemessen 31,5 s bei 160 Personen (Laptop)
@@ -64,6 +65,45 @@ describe("Grenzen: konfigurierbar, vorläufig (FREIGABE OFFEN), sichere Vorgabew
     expect(UMGEBUNG_ERLAUBT.some((k) => /PFEFFER|PASS|SCHLUESSEL|TOKEN|KEY|SECRET|GEHEIM/i.test(k))).toBe(false);
   });
   it("Testfaden trägt dieselbe Marke wie der echte Faden", () => expect(MARKE).toBe(RECHENWORKER_MARKE));
+  it("R3: fadenBudgetMaxMb-Standard ist an den Container-Budgetrest (638 MiB) angeglichen", () => {
+    expect(RECHENPOOL_FADEN_BUDGET_MAX_MB).toBe(638);
+    // Beispiel R3: 3 × (384 + 72 + 8) = 1392 MiB > 638 MiB (sprengt 2048m, darf nicht mehr als bereit gelten)
+    const ueber = rechenpoolVorpruefung({ worker: 3, speicherMb: 384, jungMb: 48 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(ueber.bereit).toBe(false);
+    expect(ueber.gesamtFadenHeapMb).toBe(1392);
+    expect(ueber.fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    // 3 × 236 = 708 MiB > 638 MiB
+    const dreiStandard = rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(dreiStandard.bereit).toBe(false);
+    expect(dreiStandard.fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    // Produktionsstandard 2 × 236 = 472 MiB ≤ 638 MiB
+    const prod = rechenpoolVorpruefung({ worker: 2, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(prod.bereit).toBe(true);
+    expect(prod.gesamtFadenHeapMb).toBe(472);
+    // Ungültige Budget-Angabe fällt fail-safe auf 638 MiB zurück; expliziter höherer Wert bleibt nutzbar
+    expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: 0 }).fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 192, jungMb: 24 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: NaN }).fehlend).toContain("SPEICHER_LIMIT_RISIKO");
+    expect(rechenpoolVorpruefung({ worker: 3, speicherMb: 384, jungMb: 48 }, { messungVorhanden: true, betreiberFreigabe: true, fadenBudgetMaxMb: 1536 }).bereit).toBe(true);
+  });
+  it("R4/R5/R7: Modul-Default-Rechnung (2322 MiB), Wartezeit-Hinweis (285 s > 240 s) und jeRaum-Kappung an warteschlange", () => {
+    expect(RECHENPOOL_MODUL_VORGABEN_BUDGET_MB).toBe(2322);
+    expect(rechenpoolGrenzen({ warteschlange: 8, jeRaum: 10 }).jeRaum).toBe(8);
+    expect(rechenpoolGrenzen({ warteschlange: 8 }).jeRaum).toBe(8);
+    const vor = rechenpoolVorpruefung({ worker: 2, warteschlange: 8, laufzeitMs: 90_000, terminateMs: 5_000 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(vor.gekappt).toContain("jeRaum");
+    expect(maxWartezeitMs(vor.grenzen)).toBe(285_000);
+    expect(vor.maxWarteMs).toBe(285_000);
+    expect(vor.maxWarteMs).toBeGreaterThan(CLIENT_FRIST_OHNE_FORTSCHRITT_MS);
+    expect(vor.hinweise).toEqual(["WARTEZEIT_UEBER_CLIENT_FRIST"]);
+    const kurz = rechenpoolVorpruefung({ worker: 2, warteschlange: 4, laufzeitMs: 90_000, terminateMs: 5_000 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(kurz.maxWarteMs).toBe(95_000);
+    expect(kurz.hinweise).toEqual([]);
+    const ungQ = rechenpoolVorpruefung({ warteschlange: 0, jeRaum: 10 }, { messungVorhanden: true, betreiberFreigabe: true });
+    expect(ungQ.abgelehnt).toEqual(["warteschlange"]);
+    expect(ungQ.grenzen.warteschlange).toBe(20);
+    expect(ungQ.grenzen.jeRaum).toBe(10);
+    expect(ungQ.gekappt).not.toContain("jeRaum");
+  });
 });
 
 describe("Einreihen: Eingaben geprüft", () => {

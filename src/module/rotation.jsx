@@ -4,8 +4,8 @@
    Zeigt je Person, in welcher Einheit sie am Tag eingesetzt ist (Einsatz vor
    Zugehörigkeit), Überschneidungen als Hinweis und die Zielliste (Pflicht-
    stationen). Erfüllt heißt: abgeschlossener Einsatz in der Einheit; das
-   ersetzt keine Weiterbildungsbescheinigung. Eingetragen wird über den
-   Schreibweg (in Vorbereitung). Keine feste Breite (360 px).
+   ersetzt keine Weiterbildungsbescheinigung. Eingetragen wird über
+   src/module/rotation-pflege.js (RotationErgaenzung); diese Ansicht rechnet nur. Keine feste Breite (360 px).
    ========================================================================== */
 import { einheitAm, rotationUeberschneidungen, rotationZiele, rotationListe } from "../../server/lib/modul-rotation.mjs";
 

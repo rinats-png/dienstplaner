@@ -29,6 +29,7 @@ import { Schichtmodelle, darfSchichtmodelle, ZuordnungsZeile } from "../src/ansi
 import { wirksamePerson } from "../src/lib/schichtmodelle-pflege.js";
 import { darf as serverDarf } from "../server/lib/rechte.mjs";
 import { schichtmodellPflegeSetzen, schichtmodellPflegeAn } from "../src/lib/schichtmodell-schalter.js";
+import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen } from "../server/lib/fachpruefung.mjs";
 
 const HEUTE = "2026-11-20";
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -254,12 +255,12 @@ describe("C Nicht gespeichert: Absagen zu Schichtmodellen", () => {
     const { fehler } = await absage({ status: 403, daten: { fehler: "Keine Schreibberechtigung.", text: g.text } });
     expect(ohneZeit(fehler[0])).toEqual({ art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403, grund: g.text });
   });
-  it("C4 Differenz: andere 403 und andere 422 bleiben wie bisher", async () => {
+  it("C4 Differenz: andere 403 bleiben wie bisher, andere 422 zeigen den Grund (N14-REST)", async () => {
     const faelle = [
       [{ status: 403, daten: { fehler: "Keine Schreibberechtigung.", text: "Einteilung am 2026-11-21 nicht möglich: Ruhezeit." } },
         { art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403, grund: "Einteilung am 2026-11-21 nicht möglich: Ruhezeit." }],
       [{ status: 403, daten: { fehler: "Keine Schreibberechtigung." } }, { art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403 }],
-      [{ status: 422, daten: { fehler: "Die Dienstart ist unvollständig.", code: "ANDERS", text: "x" } }, { art: "unbekannt", text: "Die Dienstart ist unvollständig.", status: 422 }],
+      [{ status: 422, daten: { fehler: "Die Dienstart ist unvollständig.", code: "ANDERS", text: "x" } }, { art: "abgewiesen", text: "x", status: 422 }],
     ];
     for (const [antwort, lage] of faelle) {
       const { fehler } = await absage(antwort);
@@ -417,6 +418,20 @@ describe("D Ansicht", () => {
     expect(h).toMatch(/aria-label="Folge: F, F, S, S, N, N, frei, frei, frei"/);
     expect(h).toContain("Neues Schichtmodell");
   });
+  it("D2b Planwirkung für den Betrieb gemeldet: der Hinweis nennt den Beginn statt „Noch ohne Wirkung“ (vor und ab dem Beginn)", () => {
+    try {
+      schichtmodellWirkungSetzen(() => true); schichtmodellStichtagSetzen("2026-12-01");
+      const vor = html(sitzung("leitung"));
+      expect(vor).toContain("Wirkt auf den Dienstplan ab 01.12.2026");
+      expect(vor).not.toContain("Noch ohne Wirkung");
+      expect(vor).toContain("frühestens ab morgen");
+      const ab = renderToStaticMarkup(React.createElement(Schichtmodelle, { sitz: sitzung("leitung"), akt: {}, heuteTag: "2026-12-02" }));
+      expect(ab).toContain("Wirkt auf den Dienstplan seit 01.12.2026");
+      /* Der Server meldet für einen nicht freigegebenen Betrieb keinen Beginn: Wirkung aus, der alte Hinweis bleibt. */
+      schichtmodellWirkungSetzen(() => false); schichtmodellStichtagSetzen(null);
+      expect(html(sitzung("leitung"))).toContain("Noch ohne Wirkung auf den Dienstplan");
+    } finally { schichtmodellWirkungSetzen(false); schichtmodellStichtagSetzen(null); }
+  });
   it("D3 Zuordnungen: erste Person (alphabetisch), heutige Lage, laufende Zuordnung gesperrt außer „Gültig bis“", () => {
     const h = html(sitzung("leitung"));
     expect(h).toContain("Heute: <b>Neun-Tage-Folge — Zyklustag 4 von 9</b>");
@@ -507,7 +522,10 @@ describe("E Verdrahtung", () => {
       e.isDirectory() ? alle(`${rel}/${e.name}`) : /\.(js|jsx|mjs)$/.test(e.name) ? [`${rel}/${e.name}`] : []);
     const inhalt = new Map(alle("src").map((r) => [r, quelle(`../${r}`)]));   // einmal lesen
     const nutzer = [...inhalt.keys()].filter((r) => r !== "src/lib/schichtmodelle-pflege.js" && inhalt.get(r).includes("schichtmodelle-pflege"));
-    expect(nutzer.sort()).toEqual(["src/ansichten/schichtmodelle.jsx", "src/app/aktionen/plan.js"]);
+    /* WP-19.12: Der Kontischicht-Assistent legt über die Pflegehilfe ein NEUES Modell an (entwurfPruefen, neueKennung) — Oberfläche,
+       kein Rechen- oder Planmodul; die Prüfungen unten (anzuwendendesModell, lageAm) gelten für ihn unverändert mit. */
+    expect(nutzer.sort()).toEqual(["src/ansichten/schichtmodelle.jsx", "src/app/aktionen/plan.js", "src/module/kontimodelle-uebernehmen.js"]);
+    expect(inhalt.get("src/module/kontimodelle-uebernehmen.js")).not.toMatch(/dienstAm|modellDienstAm|fachlogik|lageAm|anzuwendendesModell/);
     /* Delta-Review H-b: anzuwendendesModell/modellDienstAm nur als reine Anzeige — einzige Stelle der Oberfläche ist lageAm
        in der Pflegehilfe, und lageAm wird nur von der Ansicht als Text gezeigt (kein Rechen- oder Planmodul). */
     const pflege = quelle("../src/lib/schichtmodelle-pflege.js");

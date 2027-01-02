@@ -16,7 +16,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pruefePflegeNiveaus, pflegeVerteilung, pflegeZusammen, istBetreuungsQualifikation } from "../server/lib/modul-pflegequal.mjs";
-import { modulVon } from "../server/lib/branchenmodule.mjs";
+import { modulVon, BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { qualifikationenFuer } from "../server/lib/branchen.mjs";
 import * as Befunde from "../server/lib/engine/befunde.mjs";
 import { besetzung, qualGueltig } from "../server/lib/engine/plan.mjs";
@@ -124,6 +124,7 @@ describe("Verteilung (Lesepfad): Betreuung nie als Pflegekraft, Altbestand mit H
 
 /* ------------------------------------------------------------------ echter Schreibweg im Prüfmodus */
 const LISTE = vorlaeufigListe("pflegequal");
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));   // Fixture: fail-closed-Pfad (WIRKSAME_STATUS) bleibt ein echter Codepfad
 function betrieb(niveaus) {
   const g = branchenbestand({ pakete: ["pflege"], branche: "pflege", branchenmodule: schalterAn("pflegequal") });
   g.mandanten[0].qualifikationen = kopie(QUALS);
@@ -132,10 +133,10 @@ function betrieb(niveaus) {
 }
 const abgewiesen = (r) => !!r && typeof r.verweigert === "string";
 
-describe("Schreibweg je Rolle (Prüfmodus „vorlaeufig“ nur im Test; Registry bleibt „geplant“)", () => {
-  it("Registry unverändert: pflegequal „geplant“, ohne Abnahme", () => {
-    expect(modulVon("pflegequal").status).toBe("geplant");
-    expect(modulVon("pflegequal").abnahme).toBeUndefined();
+describe("Schreibweg je Rolle (Prüfmodus „vorlaeufig“ als Registry-Kopie; echte Registry seit 2026-12-02 ebenfalls „vorlaeufig“)", () => {
+  it("Registry: pflegequal „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit Abnahme", () => {
+    expect(modulVon("pflegequal").status).toBe("vorlaeufig");
+    expect(modulVon("pflegequal").abnahme).toMatchObject({ datum: "2026-12-02" });
   });
   it("Leitung und Kundenrolle: Betreuungskraft als Assistenz abgewiesen, Zustand danach byte-gleich", () => {
     for (const r of ["LT", "KD"]) {
@@ -171,9 +172,17 @@ describe("Schreibweg je Rolle (Prüfmodus „vorlaeufig“ nur im Test; Registry
       expect(JSON.stringify(g), r).toBe(vorher);
     }
   });
-  it("Registry „geplant“ (echt): auch die richtige Zuordnung bleibt geschlossen", () => {
-    const res = schreibeAls(betrieb([N_FK]), "LT", (m) => { m.pflegeNiveaus = [N_FK, N_BK]; });
+  it("Status „geplant“ (Fixture): auch die richtige Zuordnung bleibt geschlossen", () => {
+    const res = schreibeAls(betrieb([N_FK]), "LT", (m) => { m.pflegeNiveaus = [N_FK, N_BK]; }, { liste: GEPLANT });
     expect(res.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+  });
+  it("Registry echt („vorlaeufig“): richtige Zuordnung wird gespeichert, falsche abgewiesen — aber nur, wenn der Betrieb das Modul eingeschaltet hat", () => {
+    const ok = schreibeAls(betrieb([N_FK]), "LT", (m) => { m.pflegeNiveaus = [N_FK, N_BK]; });
+    expect(abgewiesen(ok), ok && ok.verweigert).toBe(false);
+    expect(abgewiesen(schreibeAls(betrieb([N_FK]), "LT", (m) => { m.pflegeNiveaus = [N_FK, ALT]; }))).toBe(true);
+    const aus = betrieb([N_FK]);
+    aus.mandanten[0].einstellungen.branchenmodule = {};
+    expect(schreibeAls(aus, "LT", (m) => { m.pflegeNiveaus = [N_FK, N_BK]; }).verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
 });
 

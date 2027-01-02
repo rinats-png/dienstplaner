@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { heute, fLang } from "./datum.js";
 import { kann } from "./fachlogik.js";
+import { CRYSTAL_DRUCK_CSP, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "../../server/lib/crystal-druckmarke.mjs";
 
 
 /* ==========================================================================
@@ -30,9 +31,11 @@ export function handbuchLaden() {
   return _handbuchLaeuft;
 }
 
-/** Welche Kapitel gelten für diesen Betrieb? */
-export const handbuchKapitel = (alle, m) => (alle || []).filter((k) =>
-  !k.merkmale || !m || k.merkmale.some((x) => kann(m, x)));
+/** Welche Kapitel gelten für diesen Betrieb? `merkmale`: eines davon nutzbar; `pakete` (Nr. 13): eines davon gebucht —
+ *  für Branchenkapitel ohne eigenes Paketmerkmal (Sicherheitsdienst), ohne Abfrage eines Moduls (G10). */
+const gebuchtePakete = (m) => (m && Array.isArray(m.pakete) ? m.pakete : []);
+export const handbuchKapitel = (alle, m) => (alle || []).filter((k) => !m
+  || ((!k.merkmale || k.merkmale.some((x) => kann(m, x))) && (!k.pakete || k.pakete.some((p) => gebuchtePakete(m).includes(p)))));
 
 
 /** Alle Abschnitte flach, für die Suche. */
@@ -43,14 +46,15 @@ export const handbuchAbschnitte = (alle, m) => handbuchKapitel(alle, m)
 /** Handbuch als druckbare Seite — zum Mitgeben nach der Einrichtung. */
 export function handbuchDruck(m, alle) {
   const kapitel = handbuchKapitel(alle, m);
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const teile = [];
   teile.push(`<div class="deckel">
+    <div class="marke">${crystalLogoImg(38)}</div>
     <div class="rub">Handbuch</div>
     <h1>CENTRIC</h1>
     <div class="unter">Dienstplanung im Schichtbetrieb</div>
     <div class="betrieb">${esc(m.name)}</div>
-    <div class="stand">Stand ${fLang(heute())}</div>
+    <div class="stand">Stand ${esc(fLang(heute()))}</div>
   </div>`);
 
   teile.push(`<div class="inhalt"><h2>Inhalt</h2><ol>`);
@@ -75,34 +79,37 @@ export function handbuchDruck(m, alle) {
   }
 
   return `<!doctype html><html lang="de"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="${CRYSTAL_DRUCK_CSP}">
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
+:root{color-scheme:light;background:#ffffff;color:#302721}
 *{box-sizing:border-box}
-body{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C1917;font-size:10.5pt;
+body{font-family:${CRYSTAL_DRUCK_FONT};background:#ffffff;color:#302721;font-size:10.5pt;
   line-height:1.6;margin:0}
-.deckel{page-break-after:always;padding-top:70mm}
+.deckel{break-after:page;padding-top:66mm}
+.deckel .marke{margin-bottom:20mm}
 .deckel h1{font-size:44pt;font-weight:300;letter-spacing:-2px;margin:6px 0 4px}
-.deckel .unter{font-size:13pt;color:#57534E}
+.deckel .unter{font-size:13pt;color:#625950}
 .deckel .betrieb{font-size:15pt;font-weight:600;margin-top:34mm}
-.deckel .stand{font-size:9.5pt;color:#57534E;margin-top:4px}
-.rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#0F766E}
-.inhalt{page-break-after:always}
-.inhalt ol{padding-left:18px}
+.deckel .stand{font-size:9.5pt;color:#625950;margin-top:4px}
+.rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#8f412b}
+.inhalt{break-after:page}
+.inhalt ol{padding-left:32px}
 .inhalt li{padding:5px 0;font-size:11pt}
-.inhalt .d{color:#57534E;font-size:9pt}
+.inhalt .d{color:#625950;font-size:9pt}
 h2{font-size:19pt;font-weight:600;letter-spacing:-.5px;margin:6px 0 8px}
-section{page-break-before:always}
-.ein{color:#57534E;margin:0 0 16px;font-size:11pt}
-.ab{break-inside:avoid;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #E5E7EB}
+section + section{break-before:page}
+.ein{color:#625950;margin:0 0 16px;font-size:11pt}
+.ab{break-inside:avoid;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #d7cdc0}
 .ab:last-child{border-bottom:none}
-h3{font-size:12.5pt;font-weight:650;margin:0 0 6px}
+h3{font-size:12.5pt;font-weight:600;margin:0 0 6px}
 p{margin:0 0 10px}
 ol.s{padding-left:20px;margin:0 0 12px}
 ol.s li{padding:3px 0}
-.ok{background:#F0FDF4;border:1px solid #BBF7D0;border-radius:6px;padding:9px 12px;
+.ok{background:#e6f2e8;border:1px solid #2a644a;border-radius:6px;padding:9px 12px;
   margin:0 0 10px;font-size:9.5pt}
-.ok b{color:#15803D;font-size:8pt;letter-spacing:.1em;text-transform:uppercase}
-.merke{border-left:3px solid #0F766E;padding:6px 0 6px 12px;color:#57534E;font-size:10pt}
+.ok b{color:#2a644a;font-size:8pt;letter-spacing:.1em;text-transform:uppercase}
+.merke{border-left:3px solid #8f412b;padding:6px 0 6px 12px;color:#625950;font-size:10pt}
+@media print{:root,body{color-scheme:light;background:#ffffff;color:#302721}}
 </style></head><body>${teile.join("")}</body></html>`;
 }

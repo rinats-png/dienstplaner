@@ -7,6 +7,7 @@
 
    Aufruf: npx vitest run pruefungen/warnen.test.js
    ========================================================================== */
+import { monateAbschliessend } from "./hilfen/w211-br-zaehler.mjs";
 import { describe, it, expect } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
@@ -15,7 +16,8 @@ import { WARNSTUFEN, stufeRang, hoechsteStufe, ruhezeitStufe, RUHEZEIT_GESETZ,
   ABWEICHUNG_GRUENDE, abwesenheitTagAufheben, bestaetigungsEintraege } from "../src/warnstufen.js";
 /* Seit WP-10 prüft der Server die Schichtverantwortung Feld für Feld in
    einheitZusammen (Kette B); einheitDarf gibt es nicht mehr. */
-import { eigenesZusammen, bestandFuerRolle, einheitZusammen } from "../server/lib/rechte.mjs";
+import { eigenesZusammen, bestandFuerRolle, einheitZusammen, bestaetigungenZusammen } from "../server/lib/rechte.mjs";
+import { handelndePerson } from "../src/lib/fachlogik.js";
 
 let zaehler = 0;
 const neueId = () => `id${++zaehler}`;
@@ -147,6 +149,19 @@ describe("Server: Rechte rund um Abweichungen und Selbstplanung", () => {
     expect(r.mandant.bestaetigungen[0]).toMatchObject({ personId: "p1", durch: "s1 S1", durchId: "s1", rolle: "subplaner" });
   });
 
+  it("die vom Client geschickte Rolle „kunde\" überschreibt der Server auch im vollen Schreibumfang", () => {
+    const alt = mandant();
+    const r = bestaetigungenZusammen(alt, [{ ...eintrag("p2"), rolle: "kunde" }], { person: "l1", rolle: "leitung" }, null);
+    expect(r.liste[0]).toMatchObject({ durch: "l1 L1", durchId: "l1", rolle: "leitung" });
+  });
+
+  it("an der Quelle steht die Rolle der Person, nicht die der App-Sitzung", () => {
+    const l = person("l1", "e1", "leitung");
+    expect(handelndePerson({ rolle: "kunde", person: l })).toEqual({ personId: "l1", name: "l1 L1", rolle: "leitung" });
+    expect(handelndePerson({ rolle: "betreiber" })).toEqual({ personId: null, name: "unbekannt", rolle: "betreiber" });
+    expect(appQuelle()).toContain("const wer = () => handelndePerson(sitz);");
+  });
+
   it("… aber nicht für eine Person aus einem fremden Bereich", () => {
     const alt = mandant();
     const neu = { ...alt, bestaetigungen: [eintrag("p2")] };
@@ -165,7 +180,11 @@ describe("Server: Rechte rund um Abweichungen und Selbstplanung", () => {
   it("der Betriebsrat sieht es ohne Namen", () => {
     const alt = mandant();
     alt.bestaetigungen = [eintrag("p1")];
-    const aus = bestandFuerRolle({ mandanten: [alt] }, { rolle: "betriebsrat", person: null, betrieb: 0 });
+    /* W211 (N-09): Zähler nur für abschließende Monate (pruefungen/hilfen/w211-br-zaehler.mjs). */
+    const gesamt = { mandanten: [alt] };
+    expect(bestandFuerRolle(gesamt, { rolle: "betriebsrat", person: null, betrieb: 0 }).mandanten[0].bestaetigungen).toEqual([]);
+    const z = monateAbschliessend(gesamt, ["2026-11"]);
+    let aus; try { aus = bestandFuerRolle(gesamt, { rolle: "betriebsrat", person: null, betrieb: 0 }); } finally { z.ende(); }
     /* Nachprüfung WP-10 (M1-Rest): nur Zählwerte je Monat, Regel und Stufe —
        keine Person, kein Name, keine Rolle, kein Tag; unter 5 als „<5“ (k = 5 seit 2026-11-29, Betreiberentscheidung P1; vorher 3). */
     expect(aus.mandanten[0].bestaetigungen).toEqual([{ monat: "2026-11", regel: "ruhezeitBetrieb", stufe: "achtung", anzahl: "<5" }]);
@@ -206,14 +225,14 @@ describe("Warnen statt sperren — außer bei harten Schutzbefunden (Kette B)", 
   });
   it("Einsprung, Vergabe, Selbstplanung und Tausch prüfen schutzSperre selbst", () => {
     expect(app).toContain("const schutzSperre = (m, p, d, da) => (p && da && hindernisBefunde(m, p, d, da).find((b) => b.sperrt)) || null;");
-    for (const aktion of ["setzeEinsprung: (pid, d, dienstId, best) => mUpd((m0) => {", "vergibSchicht: (asId, personId, best) => mUpd((m0) => {",
-      "tauschZuteilen: (id, interessentId, best) => mUpd((m0) => {"]) {
+    for (const aktion of ["setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, \"einsprung\", { pid, d, dienstId, best }, () => mUpd((m0) => {", "vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, \"vergabe\", { asId, personId, best }, () => mUpd((m0) => {",
+      "tauschZuteilen: (id, interessentId, best) => sofortOderKlassisch(k, \"tausch\", { id, interessentId, best }, () => mUpd((m0) => {"]) {
       const a = app.indexOf(aktion);
       expect(a, aktion).toBeGreaterThan(0);
       const rumpf = app.slice(a, app.indexOf("bestaetigungVermerken(", a));
       expect(rumpf, aktion).toMatch(/schutzSperre\(/);
     }
-    const runde = app.slice(app.indexOf("rundeUebernehmen: (id, best) => mUpd((m0) => {"));
+    const runde = app.slice(app.indexOf("rundeUebernehmen: (id, best) => rundeUmleiten(k, id, (umleiten) => mUpd((m0) => {"));
     expect(runde.slice(0, runde.indexOf("bestaetigungVermerken("))).toContain("const sperre = bef.find((b) => b.sperrt);");
   });
   it("die Mitteilung an die Leitung baut die Oberfläche nicht mehr (d.4: der Server)", () => {

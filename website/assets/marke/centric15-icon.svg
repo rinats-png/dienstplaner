@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><defs>
+<linearGradient id="copper" x1="0.13" y1="0" x2=".8" y2="1">
+ <stop stop-color="#ffac78"/><stop offset=".23" stop-color="#ce5421"/><stop offset=".55" stop-color="#812c12"/><stop offset=".83" stop-color="#48190e"/><stop offset="1" stop-color="#a14010"/>
+</linearGradient>
+<radialGradient id="core" cx=".62" cy=".51" r=".55"><stop stop-color="#381207" stop-opacity=".85"/><stop offset=".82" stop-color="#571a0b" stop-opacity=".14"/><stop offset="1" stop-color="#ffb360" stop-opacity=".26"/></radialGradient>
+<linearGradient id="edge" x2=".4" y2="1"><stop stop-color="#fff"/><stop offset=".17" stop-color="#ffdfb4"/><stop offset=".53" stop-color="#ffb589" stop-opacity=".42"/><stop offset=".87" stop-color="#ffc589"/><stop offset="1" stop-color="#ffebbc"/></linearGradient>
+<linearGradient id="glint" x2=".3" y2="1"><stop stop-color="#fff" stop-opacity=".55"/><stop offset=".6" stop-color="#fff2de" stop-opacity=".09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="ivory" x2=".35" y2="1"><stop stop-color="#fff"/><stop offset=".68" stop-color="#fff4e2"/><stop offset="1" stop-color="#ffdfb7"/></linearGradient>
+<radialGradient id="sun" cx=".3" cy=".23" r=".8"><stop stop-color="#fff4c9"/><stop offset=".4" stop-color="#ffce74"/><stop offset="1" stop-color="#ff842c"/></radialGradient>
+<path id="tile" d="M50 1.5C9 1.5 1.5 9 1.5 50S9 98.5 50 98.5 98.5 91 98.5 50 91 1.5 50 1.5Z"/>
+</defs>
+<use href="#tile" fill="url(#copper)" fill-opacity=".96"/>
+<use href="#tile" fill="url(#core)" stroke="url(#edge)" stroke-width="2.4"/>
+<path d="M5 45C5 11 11 5 50 5Q83 5 91 20C58 12 32 41 5 45" fill="url(#glint)"/>
+<path d="M11 81C24 102 87 101 93 73C85 94 32 101 11 81" fill="#ffb563" opacity=".65"/>
+<path d="M10 23Q14 5 46 5Q16 3 10 23" fill="white"/><path d="M66.7 36.6 A20.5 20.5 0 1 0 66.7 63.4" stroke="url(#ivory)" fill="none" stroke-width="10.4" stroke-linecap="round"/><circle cx="69" cy="50" r="5.1" fill="url(#sun)"/></svg>

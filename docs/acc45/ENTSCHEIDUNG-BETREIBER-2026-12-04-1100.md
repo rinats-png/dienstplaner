@@ -1,0 +1,12 @@
+# Betreiberentscheidungen zum Bericht 04.12.2026, 11:00 (verbindlich)
+
+Quelle: Betreibernachricht vom 04.12.2026 nach dem 11:00-Bericht, im Gespräch übermittelt. Hier steht eine Kurzfassung; maßgeblich ist der Wortlaut des Betreibers.
+Bezug: `docs/berichte/2026-12-04/1100-FORTSCHRITT.md`, Abschnitt 9.
+
+| Nr. | Thema | Entscheidung | Bedingungen und Grenzen | Umsetzung |
+|---|---|---|---|---|
+| 1 | Lohnfreigaberecht, Betrieb mit einer Leitung | Die Vergabe (und sicherheitsrelevante Änderung) des Einzelrechts „Lohnfreigabe“ braucht eine **Betreiberfreigabe** mit frischem zweitem Faktor und unabhängig geprüfter Personenidentität. | Gilt nicht für jeden späteren gewöhnlichen Lohnexport. Keine Scheinpersonen, keine Selbstfreigabe, keine Umgehung über mehrere Codes derselben Person. Personenbindung, Mindestalter von Bindung und Faktor, Rechteumfang, Protokoll und Widerruf bleiben. Ohne unabhängigen Nachweis keine Freigabe. Keine Aktivierung vor vollständiger Prüfung. | Worker-Auftrag (dunkel) |
+| 2 | Preisversion 24.11.2026 | Bleibt unverändert historisch. Neue Buchungen technisch nur unter der jeweils aktuell freigegebenen Preisversion. | Keine rückwirkende Preisänderung, keine Änderung historischer Abrechnungsnachweise. Klinik enthält Pflege ohne Doppelberechnung (P-4). | Worker-Auftrag |
+| 3 | Branchenpakete | Technische Freischaltung aller vier Pakete für **autorisierte synthetische Prüfbetriebe** genehmigt. | Keine kostenpflichtige Buchung, keine Rechnung, keine Änderung realer Verträge, keine kommerzielle Freigabe. Nach E-8 alle zwölf Module vollständig prüfen (Rollen, Rechte, Datenisolation, Bedienabläufe, Modulschalter, Paketzuordnung); getrennte Prüfbetriebe synthetisch und kontrolliert einrichten. Geteilter Dienst: Ein Stempelpaar über die Unterbrechung wird **Prüffall**; Originaldaten unverändert, keine automatische Kürzung, keine erfundene Pause. | nach E-8 (Koordinator); Prüffall: Worker-Auftrag |
+| 4 | B3-2 | Leseansicht und Assistent nach den bestehenden Mustern der Betriebslage. | Keine neuen Gestaltungssysteme oder unnötigen Komponenten, keine Abweichung von der CENTRIC-Identität. Keine automatische Sperrung oder Veränderung von Zugängen außerhalb beschlossener Regeln. | Worker-Auftrag |
+| 9 | Aktuelle Fertigstellung | Vollläufe und Reviews abschließen; Testzahlen eindeutig als bestanden, fehlgeschlagen, übersprungen auflösen; keine ungeklärten Fehlschläge als grün werten. Branchenmodule und B3/A5 integrieren, gesammelt ausliefern und prüfen. E-8 mit hoher Priorität. | – | laufend |

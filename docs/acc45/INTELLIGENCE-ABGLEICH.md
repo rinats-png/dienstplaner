@@ -85,7 +85,7 @@ Belege: Datei:Zeile in `src/App.jsx` sind Fundstellen im Stand `5ed86b5`. „Tes
 | Positivliste Lesen, Rollenmodell, Rechtematrix | `server/lib/sicht.mjs`, `rechte.mjs`, `RECHTEMATRIX.md`, WP-43 | Faktenpaket nur aus Positivliste | muss für Faktenpaket neu festgelegt werden |
 | Belastbarkeit, Szenarien, Verteilung | App.jsx:4722, 4804, 2860 | F10/F11/F14/F18-Kennzahlen | in `App.jsx` |
 | Bremse, Überwachung, Journal | `pruefungen/bremse.mjs`, WP-05/46/47, WP-45 | Vorbild für Security-Limits | kein Kostenzähler |
-| Tarif-/Preisstufen | `src/stufen.js`, `preisgestaltung.js` | E-21 Stufengrenzen, Kontingent | Preise 89/159/279 € |
+| Tarif-/Preisstufen | `src/stufen.js`, `preisgestaltung.js` | E-21 Stufengrenzen, Kontingent | Preise 89/159/279 € (Stand 11.10.2026, überholt; aktuell `server/lib/preise.mjs`) |
 
 ## 5. Was dieser Abgleich nicht belegt
 

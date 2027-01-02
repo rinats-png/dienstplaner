@@ -97,6 +97,16 @@ export function tourKapitel(tour, rolleId, gesehen = []) {
  * nächsten Ansichtswechsel wieder vorgesetzt. Ein Wegklicken, das nicht
  * hält, erzieht dazu, gar nicht mehr hinzusehen.
  */
+/**
+ * W197 (B4): Zugang ohne Personenbezug — der Betriebsratscode ohne Person (Antwortfeld `sichtGeltung`, sicht.mjs). Die
+ * Sitzungsperson ist dann eine fremde Person der Rolle ohne eigenen Tourzustand; was die Tour an ihr schreibt, hält nicht.
+ */
+export const ohnePersonenbezug = (sitz) => !!(sitz && sitz.mandant && sitz.mandant.sichtGeltung && typeof sitz.mandant.sichtGeltung === "object");
+
+/** W197 (B4): Selbststart beim Anmelden — ohne Personenbezug nie (ausdrücklich gestartet läuft sie in der Sitzung). */
+export const tourSelbststart = (sitz) => !!(sitz && sitz.person) && !ohnePersonenbezug(sitz)
+  && tourStartet(sitz.person, sitz.person.rolle || "mitarbeiter");
+
 export const tourStartet = (person, rolleId) => {
   const t = person.tour || {};
   if (t.nichtMehr || t.fertig || t.zurueckgestellt) return false;

@@ -91,8 +91,8 @@ describe("Schalter, Freigabe, Sitzung", () => {
 });
 
 describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
-  it("der Katalog ist geschlossen: fünf Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
-    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+  it("der Katalog ist geschlossen: sechs Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
+    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(Object.isFrozen(FRAGEN_KATALOG)).toBe(true);
     for (const a of FRAGEN_KATALOG) { expect(a.rollen.every((r) => ["leitung", "planer", "subplaner", "mitarbeiter"].includes(r))).toBe(true); expect(a.beispiel.length).toBeGreaterThan(5); }
   });
@@ -127,10 +127,12 @@ describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
   it("stundenkonto: Plus/Minus je Person (Engine), absteigend; wer keinen Stand hat: „nicht verfügbar“, nie ein Wert aus der Planzeit", async () => {
     const r = await frage(FRAGEN.stundenkonto);
     expect(r.parameter).toEqual({ monat: "2026-11" });
+    /* ANW-T01-1: der Stand am Fragetag (02.11., Eintritt 01.11.) — ein Werktag, nicht der ganze November. Vorher standen hier
+       die Werte zum Monatsende mit 28 künftigen Tagen Plan und Soll (+50 … −161,7). */
     expect(r.antwort.personen).toEqual([
-      { personId: "sv1", name: "Svetlana Iwanowa", verfuegbar: true, stunden: 50 }, { personId: "a1", name: "Anna Weberknecht", verfuegbar: true, stunden: 46 },
-      { personId: "l1", name: "Lena Brandt", verfuegbar: true, stunden: 8 }, { personId: "a2", name: "Jörg Müller-Lüdenscheidt", verfuegbar: true, stunden: -56.6 },
-      { personId: "a3", name: "Zoë Nguyen", verfuegbar: true, stunden: -76 }, { personId: "pl1", name: "Piotr Kowalski", verfuegbar: true, stunden: -161.7 },
+      { personId: "a1", name: "Anna Weberknecht", verfuegbar: true, stunden: 2 }, { personId: "sv1", name: "Svetlana Iwanowa", verfuegbar: true, stunden: 2 },
+      { personId: "a2", name: "Jörg Müller-Lüdenscheidt", verfuegbar: true, stunden: 0.2 }, { personId: "l1", name: "Lena Brandt", verfuegbar: true, stunden: 0 },
+      { personId: "a3", name: "Zoë Nguyen", verfuegbar: true, stunden: -4 }, { personId: "pl1", name: "Piotr Kowalski", verfuegbar: true, stunden: -7.7 },
       { personId: "alt1", name: "Kurt Ausgeschieden", verfuegbar: false, stunden: null }]);
     expect((await frage("Wie ist das Stundenkonto im Dezember 2026?")).parameter).toEqual({ monat: "2026-12" });
   });
@@ -218,7 +220,7 @@ describe("Zuordnung der Frage (Stichwörter, kein Modell)", () => {
   it("eine Frage ohne passende Abfrage: Liste der erlaubten Abfragen der Rolle, keine Daten", async () => {
     const r = await frage("Wie wird das Wetter?", "planer");
     expect(r.status).toBe("keine_passende_abfrage");
-    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(r.antwort).toBeUndefined();
   });
   it("ungültiges Datum: parameter_ungueltig, nichts berechnet", async () => {
@@ -287,7 +289,7 @@ describe("Keine Gesundheits-, Abwesenheits- oder Betriebsratsangaben", () => {
 
 describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis", () => {
   const spion = (antwort) => ({ ausfuehren: vi.fn(async () => antwort) });
-  const FERTIG = { status: "fertig", ergebnis: { text: "Die Besetzung ist knapp." }, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } };
+  const FERTIG = { status: "fertig", ergebnis: { text: "Die Besetzung ist knapp." }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } };
   it("ohne Gateway (Stand heute): „nicht verfügbar“, die berechnete Antwort ist da", async () => {
     const r = await frage(FRAGEN.besetzung_tag);
     expect(r.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
@@ -311,8 +313,22 @@ describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis
       expect(a).toEqual({ funktion: "F6", eingabe: { fremdtext: ["Frage: Wie ist die Besetzung am 04.11.2026? Rückruf [entfernt] oder [entfernt] ZEBRA-4711"] } });
       const roh = JSON.stringify(a);
       for (const v of ["@", "0151", "lena", "brandt", "weberknecht", "Früh", "Spät", "soll", "\"ist\""]) expect(roh, v).not.toContain(v);
-      expect(r.modell).toEqual({ status: "fertig", text: "Die Besetzung ist knapp.", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
+      expect(r.modell).toEqual({ status: "fertig", quelle: "gemini", text: "Die Besetzung ist knapp.", kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } });
       expect(r.antwort.dienste.length).toBe(3);                   // die berechnete Antwort bleibt unverändert die Antwort
+    }
+  });
+  it("Klarname oder Geburtsdatum in der Frage: das Modell wird auch für den Erklärtext nicht gefragt (C-2); Planungsdaten sperren nicht", async () => {
+    for (const zusatz of ["für Lena Brandt", "Frau Weberknecht", "geboren 12.05.1984"]) {
+      const g = spion(FERTIG);
+      const r = await frage(`${FRAGEN.besetzung_tag} ${zusatz}`, "leitung", { gateway: g });
+      expect(g.ausfuehren, zusatz).not.toHaveBeenCalled();
+      expect(r.status, zusatz).toBe("ok");
+      expect(r.modell, zusatz).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+    }
+    for (const datum of ["04.11.2026", "2026-11-04", "04.11."]) {
+      const g = spion(FERTIG);
+      await frage(`Wie ist die Besetzung am ${datum}?`, "leitung", { gateway: g });
+      expect(g.ausfuehren, datum).toHaveBeenCalledTimes(1);
     }
   });
   it("ohne Kennzeichnung, mit Fehler oder falscher Form: „nicht verfügbar“ — der Fehlertext (mit der Frage) verlässt das Modul nie", async () => {
@@ -354,13 +370,13 @@ describe("Grenzen, Bremse, Determinismus", () => {
     expect((await frage("Besetzung " + "x".repeat(FRAGEN_GRENZEN.frage - 10))).funktion).toBe("F6");
     expect(await fehlerCode(lauf(FRAGEN.besetzung_tag).ruf({ heute: "2026-13-40" }))).toBe("KI_EINGABE");
   });
-  it("Ausgabe: höchstens 100 Zeilen, gekuerzt gesetzt; mehr als 400 Personen: KI_EINGABE", async () => {
+  it("Ausgabe: höchstens 100 Zeilen, gekuerzt gesetzt; mehr als 2000 Personen: KI_EINGABE", async () => {
     const viele = (n) => { const b = daten(); for (let i = 0; i < n; i++) b.personen.push({ id: `x${String(i).padStart(3, "0")}`, vorname: "P", nachname: String(i), rolle: "mitarbeiter", bereich: "e1", eintritt: "2026-11-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], springer: true }); return b; };
     const r = await frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.frei_am_tag, heute: HEUTE, ladeBestand: async () => bestand(viele(150)), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm });
     expect(r.antwort.personen.length).toBe(FRAGEN_GRENZEN.zeilen);
     expect(r.antwort.gekuerzt).toBe(true);
     expect(r.antwort.anzahl).toBe(155);
-    expect(await fehlerCode(frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.frei_am_tag, heute: HEUTE, ladeBestand: async () => bestand(viele(400)), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm }))).toBe("KI_EINGABE");
+    expect(await fehlerCode(frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.frei_am_tag, heute: HEUTE, ladeBestand: async () => bestand(viele(FRAGEN_GRENZEN.personen)), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm }))).toBe("KI_EINGABE");
   });
   it("Urlaubszeitraum: Tag, Monat oder 30 Tage ab heute, nie mehr als 62 Tage", async () => {
     expect((await frage("Wer hat am 01.11.2026 Urlaub?")).parameter).toEqual({ von: "2026-11-01", bis: "2026-11-01" });
@@ -384,5 +400,12 @@ describe("Grenzen, Bremse, Determinismus", () => {
     const a = await ruf(FRAGEN.stundenkonto);
     const b = await frageAnDaten({ sitzung: S.leitung, frage: FRAGEN.stundenkonto, heute: HEUTE, ladeBestand: async () => bestand(umgekehrt), schalter: AN, funktionenFreigegeben: ["F6"], ausgeschlossenAm: offenePersonenAm });
     expect(b).toEqual(a);
+  });
+  it("fremde Sitzungen (demo, nurSicherung, intelligence, platzhalter, support) werden mit KI_ROLLE abgewiesen", async () => {
+    for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter", "support"]) {
+      const l = lauf(FRAGEN.besetzung_tag);
+      expect(await fehlerCode(l.ruf({ sitzung: { ...S.leitung, [flag]: true } })), flag).toBe("KI_ROLLE");
+      expect(l.ladeBestand, flag).not.toHaveBeenCalled();
+    }
   });
 });

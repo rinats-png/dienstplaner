@@ -12,6 +12,7 @@
    axe WCAG 2.2 AA auf Heute (Stempeluhr), Krankmeldungsblatt, Lagebild (offene Krankmeldungen) und Stempelbefunde
    (Monatsabschluss); Tastaturbedienung des Krankmeldungsblatts. Zugangscodes werden nie ausgegeben. */
 import { test, expect, anmelden, geheZu, axePruefen, schreibvorgaengeVerfolgen, zugangscode } from "./hilfen.mjs";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { BASIS } from "./umgebung.mjs";
 import { ABNAHME_B_FLAECHEN as FL } from "./abnahme-b-flaechen.mjs";
 import { abnahmeHeute, jetzt, tagPlus, uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
@@ -129,7 +130,16 @@ async function monatsSchritt(page, knopf, erwartet, eintrag, testInfo) {
   page.on("response", mit);
   await knopf.click();
   let ist;
+  let prueffallBestaetigt = false;
+  const prueffallDlg = page.getByRole("dialog", { name: "Trotz Prüffällen abschließen?", exact: true });
   for (const ende = Date.now() + 30000; Date.now() < ende;) {
+    if (erwartet && !prueffallBestaetigt && await prueffallDlg.isVisible().catch(() => false)) {
+      await dialogBestaetigen(page, {
+        titel: "Trotz Prüffällen abschließen?",
+        knopf: "Trotzdem abschließen",
+      });
+      prueffallBestaetigt = true;
+    }
     ist = ((await eintrag()) || {}).abgeschlossen;
     if (ist === erwartet) break;
     await page.waitForTimeout(500);
@@ -189,7 +199,7 @@ test.describe("Abnahme B — Abläufe mit Schreibwirkung (einmal je Lauf)", () =
     await context.setOffline(true); await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await page.waitForTimeout(1500);
     const m = mandantVon(await api("bestand", { token: ma.token }));
     const st = stempelHeute(m, ma.person);
@@ -358,7 +368,7 @@ test.describe("Abnahme B — Abläufe mit Schreibwirkung (einmal je Lauf)", () =
     } else testInfo.annotations.push({ type: "abnahme-b", description: "B10: kein vollständiger Stempel im Vormonat — Korrekturschritt nicht ausführbar" });
 
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Monatsplan");
     await page.getByRole("group", { name: "Zeitraum wechseln" }).getByRole("button", { name: "Zurück" }).first().click();
     await geheZu(page, "Abrechnungsdaten");

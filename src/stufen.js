@@ -22,68 +22,136 @@
      zusammen mit der Begründung, warum ein Standort unter fünfzehn
      Personen nichts kostet.
 
-   Was nicht kostet: Beschäftigte, Sub-Planer, Betriebsrat und
-   Organisationsleitung — in jeder Stufe unbegrenzt. Wer geplant wird,
-   zahlt nicht.
+   Was nicht kostet: Beschäftigte ohne Planungsrecht, Betriebsrat und
+   der erste aktive Betriebsleiter (in jeder Stufe kostenlos und nicht
+   gegen die 15/16-Grenze gezählt). Jeder weitere Betriebsleiter und
+   jeder Sub-Planer mit eigenen Planungsrechten zählt als Planer-Zugang.
+   Wer geplant wird, zahlt nicht.
 
-   Die Website (eigenes Repo, website/build.py) führt dieselben Zahlen
-   als Python-Fassung. Wer hier etwas ändert, ändert sie dort mit.
+   Die Zahlen selbst stehen seit dem 03.12.2026 nur noch in der versionierten
+   Preisquelle server/lib/preise.mjs (Betreiberentscheidung P-1 … P-7). Hier
+   wird daraus die Anzeige gebaut: STUFEN = aktuelle Version (Angebot, Rechner);
+   ein Vertrag rechnet mit seiner eigenen Version (stufenFuer, preisversionFuer).
+   Die Website liest die Ableitung websitePreise() derselben Quelle.
    ========================================================================== */
 
-import { standortzuschlaege } from "./standorte.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkmaleInVorbereitung,
-  paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv }
+import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, kanonischesPaket, merkmalNutzbar, merkmaleInVorbereitung,
+  paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv, merkmalName, paketZustandText, PREIS_NICHT_FESTGELEGT }
   from "../server/lib/paketstand.mjs";
 
 import { PAKETE_ROH, PAKETE, paketVon, mitModulstand, inVorbereitungModule } from "../server/lib/paketliste.mjs";
+import { preisversion, AKTUELLE_PREISVERSION, PREISVERSION_1211, PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19,
+  PRO_NEUPREIS_AUS_AUFTRAG, websitePreise, FREIGABE_STAND, preisRechnen, paketPosten, inklusivPaketeAuswaehlen, inklusivPaketeVon,
+  tarifVon, passenderTarif, tarifWechselVorschau, automatischeHochstufungZumFolgemonat, rueckgangUnterGrenze,
+  jahresVorauszahlungBerechnen } from "../server/lib/preise.mjs";
+import { paketZeilen, tarifLeistungen, leistungsZeile } from "../server/lib/leistungen.mjs";
+/* Laufzeit des Testbetriebs für die Oberfläche — dieselbe Quelle, die der Server durchsetzt. */
+export { TESTTAGE } from "../server/lib/testbetrieb.mjs";
 export { PAKETE, paketVon, inVorbereitungModule };
 
-/* Interne Vorgaben (WP-I4, E-21): aktive Vorgaben je Stufe — Basis 5, Business 25, Enterprise unbegrenzt (server/lib/vorgaben.mjs). */
+/* Interne Vorgaben (WP-I4, E-21): aktive Vorgaben je Stufe — Basis 5, Business 25, Enterprise 50 (F8, 05.12.2026: gleich der Wirkgrenze; server/lib/vorgaben.mjs, VORGABEN_GRENZE_TEXT). */
 export { VORGABEN_STUFENGRENZE, vorgabenGrenze } from "../server/lib/vorgaben.mjs";
 
 export { paketNutzbar, merkmalNutzbar, merkmaleInVorbereitung, paketZustand, paketBuchbar,
-  paketAnzeige, pilotAktiv, PAKET_ZUSTAENDE };
+  paketAnzeige, pilotAktiv, PAKET_ZUSTAENDE, merkmalName, paketZustandText };
 
-/* Werbung folgt dem Zustand (G9, Review F2): „enthalten" nur, solange mindestens ein
-   Branchenpaket Zustand 5 hat. Sonst steht dort, was stimmt: noch nicht verfügbar. */
-const BRANCHENPAKETE_ENTHALTEN = "Zwei Branchenpakete enthalten";
-const BRANCHENPAKETE_BALD = "Zwei Branchenpakete – sobald verfügbar";
+/* Tarifwechsel-Motor und aktuelle Preisversion 2026-12-19 — einzige Quelle: server/lib/preise.mjs. */
+export { PREISVERSION_1211, PREISVERSION_1219, TODO_BETREIBERAUFTRAG_2026_12_19, PRO_NEUPREIS_AUS_AUFTRAG, inklusivPaketeAuswaehlen, inklusivPaketeVon,
+  passenderTarif, tarifWechselVorschau, automatischeHochstufungZumFolgemonat, rueckgangUnterGrenze, jahresVorauszahlungBerechnen };
+
+/* Werbung folgt dem Zustand (G9, Review F2): „inklusive" nur, solange mindestens ein
+   Branchenpaket Zustand 5 hat. Sonst steht dort, was stimmt: erst, sobald buchbar.
+   Enterprise enthält seit der Preisversion 2026-12-03 EIN Paket nach Wahl (P-2, P-4); ältere
+   Verträge behalten ihre zwei (Version des Vertrags). Die Zeilentexte stehen in server/lib/leistungen.mjs. */
+/* Gespeicherte Tariftexte älterer Stände (db.tarife-Kopie) — werden in der Anzeige durch die passende Zeile ersetzt. */
+const ALTE_PAKETZEILEN = ["Zwei Branchenpakete enthalten", "Zwei Branchenpakete – sobald verfügbar"];
 const einPaketBuchbar = (liste, freigaben) => Object.keys(PAKET_MERKMALE)
   .some((id) => id !== "kern" && paketBuchbar(id, liste, freigaben));
+const istPaketzeile = (z) => typeof z === "string" && (ALTE_PAKETZEILEN.includes(z) || / Branchenpakete? nach Wahl inklusive/.test(z));
 
-/** Leistungszeile zu den in Enterprise enthaltenen Branchenpaketen, passend zum Paketstand. */
-export const branchenpaketeZeile = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) =>
-  einPaketBuchbar(liste, freigaben) ? BRANCHENPAKETE_ENTHALTEN : BRANCHENPAKETE_BALD;
+const AKTUELLE_INKLUSIV_PAKETE = (tarifVon(preisversion(AKTUELLE_PREISVERSION), "enterprise") || {}).paketeInklusive || 0;
+
+/** Leistungszeile zu den in Enterprise enthaltenen Branchenpaketen, passend zum Paketstand (n: Zahl der Inklusivpakete). */
+export const branchenpaketeZeile = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = AKTUELLE_INKLUSIV_PAKETE) =>
+  einPaketBuchbar(liste, freigaben) ? paketZeilen(n).enthalten : paketZeilen(n).bald;
 
 /** Hinweis unter der Paketauswahl des Rechners, passend zum Paketstand. */
-export const branchenpaketeHinweis = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) =>
-  einPaketBuchbar(liste, freigaben)
-    ? "In Enterprise sind zwei Pakete enthalten — angerechnet werden die beiden teuersten."
-    : "Branchenpakete sind in Vorbereitung und noch nicht buchbar. Sobald ein Paket verfügbar ist, "
-      + "gehören in Enterprise zwei Pakete dazu — angerechnet werden dann die beiden teuersten. "
+export const branchenpaketeHinweis = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) => {
+  const pv = preisversion(AKTUELLE_PREISVERSION);
+  const ent = tarifVon(pv, "enterprise");
+  const corp = tarifVon(pv, "corporate");
+  const n = ent ? ent.paketeInklusive : 0;
+  const nCorp = corp ? corp.paketeInklusive : 0;
+  const anzahlText = n === 1 ? "ein Paket" : `${n} Pakete`;
+  const corpText = nCorp > 0 ? ` (in Corporate ${nCorp === 1 ? "ein Paket" : `${nCorp} Pakete`})` : "";
+  const corpBald = nCorp > 0 ? ` und in Corporate ${nCorp === 1 ? "ein Paket" : `${nCorp} Pakete`}` : "";
+  return einPaketBuchbar(liste, freigaben)
+    ? `In Enterprise ${n === 1 ? "ist ein Paket" : `sind ${n} Pakete`} nach Kundenwahl enthalten${corpText} — ohne Auswahl die ${n === 1 ? "teuerste" : `${n} teuersten`} berechenbaren. Klinik enthält Pflege ohne Doppelberechnung.`
+    : "Branchenpakete sind in Vorbereitung und noch nicht buchbar. Sobald ein Paket buchbar ist, "
+      + `gehört in Enterprise ${anzahlText}${corpBald} dazu. `
       + "Kein Paket wird ohne Ihre ausdrückliche Auswahl gebucht.";
+};
 
-/** Leistungsliste für die Anzeige: auch ein gespeicherter älterer Tariftext folgt dem Paketstand. */
-export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) =>
-  (leistungen || []).map((z) => (z === BRANCHENPAKETE_ENTHALTEN || z === BRANCHENPAKETE_BALD
-    ? branchenpaketeZeile(liste, freigaben) : z));
+/** Leistungsliste für die Anzeige: auch ein gespeicherter älterer Tariftext folgt dem Paketstand, und eine nicht
+ *  werbefähige Leistung trägt „– in Vorbereitung“ (server/lib/leistungen.mjs). */
+export const leistungenAnzeige = (leistungen, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, n = AKTUELLE_INKLUSIV_PAKETE) =>
+  (leistungen || []).map((z) => (istPaketzeile(z) ? branchenpaketeZeile(liste, freigaben, n) : leistungsZeile(z)));
 
-export const STUFEN = [
-  { id: "basis", name: "Basis", grund: 89, planerInklusive: 1, standorteInklusive: 1,
-    paketeFrei: 0,
-    leistungen: ["Dienstplanung mit Rotationsmodellen", "Anträge und Tauschbörse",
-      "Kalender-Feed und Weckzeiten", "Mobile Ansicht", "Datenmitnahme jederzeit"] },
-  { id: "pro", name: "Business", grund: 159, planerInklusive: 3, standorteInklusive: 2,
-    paketeFrei: 0,
-    leistungen: ["Alles aus Basis", "Qualifikationen mit Ablauf", "Arbeitszeitprüfung",
-      "Belastbarkeitsanalyse", "Lohnausgabe — ein Klick zur Lohnbuchhaltung"] },
-  { id: "enterprise", name: "Enterprise", grund: 279, planerInklusive: 8, standorteInklusive: 4,
-    paketeFrei: 2,
-    leistungen: ["Alles aus Business", branchenpaketeZeile(),
-      "Leistungsnachweis für Auftraggeber", "Auftragsverarbeitung nach Artikel 28",
-      "Bevorzugter Rückruf"] },
-];
+/** Die Stufen einer Preisversion (Zahlen nur aus server/lib/preise.mjs). */
+export const stufenFuer = (versionId = AKTUELLE_PREISVERSION) => preisversion(versionId).tarife.map((t) => ({
+  id: t.id, name: t.name, grund: t.grund, planerInklusive: t.planerInklusive, standorteInklusive: t.standorteInklusive,
+  paketeFrei: t.paketeInklusive, preisversion: versionId,
+  ...(t.maxMitarbeiter !== undefined ? { maxMitarbeiter: t.maxMitarbeiter } : {}),
+  ...(t.maxMitarbeiterProStandort !== undefined ? { maxMitarbeiterProStandort: t.maxMitarbeiterProStandort } : {}),
+  ...(t.kostenloseBetriebsleiter !== undefined ? { kostenloseBetriebsleiter: t.kostenloseBetriebsleiter } : {}),
+  leistungen: tarifLeistungen(t.id, t.paketeInklusive, einPaketBuchbar(BRANCHENMODULE, PAKET_FREIGABEN), undefined, preisversion(versionId).funktionen) }));
+
+/** Review L4: Tarifauswahl der Betreiberkonsole — liegt der gespeicherte Tarif nicht in der Preisversion des Betriebs,
+ *  eine zusätzliche, gekennzeichnete Option für den aktuellen Wert (sonst springt die Auswahl still auf den ersten Tarif).
+ *  null, wenn der Tarif in der Version liegt. */
+export const tarifAusserhalb = (tarifId, versionId = AKTUELLE_PREISVERSION) =>
+  (stufenFuer(versionId).some((t) => t.id === tarifId) ? null
+    : { id: typeof tarifId === "string" ? tarifId : "",
+      name: `${typeof tarifId === "string" && tarifId ? tarifId : "ohne Tarif"} (nicht in dieser Preisversion)` });
+
+/** Angebot und Rechner: die aktuelle Preisversion. */
+export const STUFEN = stufenFuer(AKTUELLE_PREISVERSION);
+
+/** Stufenhinweis des öffentlichen App-Rechners (W14 M-2, Koordinator 03.12.): dieselbe Ableitung und dieselbe zentrale
+ *  Konstante wie die Website (websitePreise, FREIGABE_STAND) — beide öffentlichen Anzeigen sehen gleich aus. null, sobald
+ *  die Grundtarife als Preis gelten (alsPreis). */
+export const oeffentlicherPreishinweis = (freigabe = FREIGABE_STAND) => {
+  const t = websitePreise(freigabe).tarife;
+  return t.alsPreis ? null : t.hinweis;
+};
+
+/* Kennzeichnung am Betrag (W14 M-2): derselbe Wortlaut wie die Website (website/build.py kennzeichnung) —
+   „<Stufe> – noch nicht buchbar“, leer nur für einen buchbaren Block. Unbekannte Stufe = „geplant“ (fail-closed). */
+const STUFEN_NAMEN = ["geplant", "technisch verfügbar", "freigegeben", "buchbar"];
+const kennzeichnungVon = (b) => {
+  const st = b && STUFEN_NAMEN.includes(b.stufe) && !(b.stufe === "buchbar" && b.alsPreis !== true) ? b.stufe : "geplant";
+  return st === "buchbar" ? "" : `${st[0].toUpperCase()}${st.slice(1)} – noch nicht buchbar`;
+};
+
+/** Kennzeichnungen je Betragsart für die öffentlichen Preisanzeigen der App (aus FREIGABE_STAND über websitePreise). */
+export const preisKennzeichnung = (freigabe = FREIGABE_STAND, zustand) => {
+  const w = zustand ? websitePreise(freigabe, zustand) : websitePreise(freigabe);
+  const paket = (id) => kennzeichnungVon(w.pakete.liste.find((p) => p.id === id));
+  /* L2 (fail-closed): die Summe ist erst ein Monatsbetrag, wenn jeder ihrer Teile buchbar ist — Grundtarif, Zusatzplaner,
+     Standortstaffel und jedes Paket der Auswahl; sonst trägt sie die Kennzeichnung des ersten nicht buchbaren Teils. */
+  const summeFuer = (paketIds = []) => {
+    const summe = [w.tarife, w.zusatzPlaner, w.standortStaffel].map(kennzeichnungVon)
+      .concat((paketIds || []).map(paket)).find(Boolean) || "";
+    return { summe, summeName: summe ? "Geplanter Monatsbetrag" : "Monatsbetrag" };
+  };
+  return {
+    tarife: kennzeichnungVon(w.tarife), zusatzPlaner: kennzeichnungVon(w.zusatzPlaner),
+    standortStaffel: kennzeichnungVon(w.standortStaffel), testbetrieb: kennzeichnungVon(w.testbetrieb),
+    paket, summeFuer, ...summeFuer(),
+    testTage: w.testbetrieb.tage, testKosten: w.testbetrieb.kosten,
+  };
+};
 
 export const stufeVon = (id) => STUFEN.find((s) => s.id === id) || STUFEN[0];
 
@@ -93,13 +161,14 @@ export const stufeVon = (id) => STUFEN.find((s) => s.id === id) || STUFEN[0];
    treffen (RANG.leitung > RANG.planer in rollenvergabe.mjs). Deshalb
    braucht es dafür keine eigene Bestätigung mehr, wie es sie für
    Standorte einmal gab — die Rollenvergabe sperrt das an der Quelle. */
-export const ZUSATZ_PLANER = 25;
+export const ZUSATZ_PLANER = preisversion(AKTUELLE_PREISVERSION).zusatzPlaner;
 
-/* Jenseits der Enterprise-Kapazität rechnet die Formel zwar weiter, aber
-   ein Betrieb dieser Größe soll nicht allein vor einem Formular stehen.
-   Ab hier zeigt die Oberfläche „Sprich uns an" statt einer Zahl. */
-export const KONTAKT_AB_PLANER = 16;
-export const KONTAKT_AB_ZUSCHLAGSSTANDORTE = 9;
+/* Ab hier individuelles Angebot: in 2026-12-19 ab 16 gezählten Planern, 5 Standorten oder 501 aktiven Beschäftigten.
+   In historischen Versionen (2026-12-11) gilt zusätzlich `zuschlagspflichtigeStandorte`. */
+export const KONTAKT_AB_PLANER = preisversion(AKTUELLE_PREISVERSION).individuellAb.planer;
+export const KONTAKT_AB_STANDORTE = preisversion(AKTUELLE_PREISVERSION).individuellAb.standorte ?? null;
+export const KONTAKT_AB_MITARBEITER = preisversion(AKTUELLE_PREISVERSION).individuellAb.aktiveMitarbeiter ?? null;
+export const KONTAKT_AB_ZUSCHLAGSSTANDORTE = preisversion(AKTUELLE_PREISVERSION).individuellAb.zuschlagspflichtigeStandorte ?? null;
 
 /* --------------------------------------------------------------------------
    BRANCHENPAKETE
@@ -122,6 +191,8 @@ export function paketeAngebot(liste = BRANCHENMODULE, freigaben = PAKET_FREIGABE
     return { id: p.id, name: p.name, zustand, zustandName: PAKET_ZUSTAENDE[zustand],
       nutzbar: paketNutzbar(p.id, liste), buchbar,
       aufpreis: buchbar ? p.aufpreis : null,
+      /* E-6 E6-2: unter Zustand 5 kein Betrag, sichtbar „Preis nicht festgelegt“. */
+      preisText: buchbar ? `+${p.aufpreis} €` : PREIS_NICHT_FESTGELEGT,
       inVorbereitung: inVorbereitungModule(p, liste).map((x) => x.name) };
   });
 }
@@ -134,8 +205,8 @@ export const buchbareAuswahl = (ids, liste = BRANCHENMODULE, freigaben = PAKET_F
 /**
  * Was die gewählten Branchenpakete kosten.
  *
- * Enterprise enthält zwei Pakete. Welche zwei, entscheidet der Betrieb
- * nicht — es sind die teuersten der gewählten. Alles andere wäre eine
+ * Enterprise enthält (Version 2026-12-03) ein Paket, ältere Verträge zwei. Welche,
+ * entscheidet der Betrieb nicht — es sind die teuersten der gewählten. Alles andere wäre eine
  * Falle: Wer Pflege und Klinik bucht und Industrie dazunimmt, dürfte
  * sonst schlechter dastehen als vorher.
  *
@@ -153,24 +224,41 @@ export const buchbareAuswahl = (ids, liste = BRANCHENMODULE, freigaben = PAKET_F
  *                     Betriebs geht über mandantPaketkosten (paketlogik.js) und übergibt den Grund.
  */
 export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, pilot = false,
-  abrechenbar = () => true) {
-  const alle = PAKETE_ROH.filter((p) => !p.pflicht && (ids || []).includes(p.id)).map((p) => mitModulstand(p));
-  const zaehlt = (p) => !pilot && paketBuchbar(p.id, liste, freigaben) && abrechenbar(p.id);
-  const nichtBerechnet = alle.filter((p) => !zaehlt(p));
-  const gewaehlt = alle.filter(zaehlt)
-    .sort((a, b) => (b.aufpreis || 0) - (a.aufpreis || 0));
-  const frei = gewaehlt.slice(0, Math.max(0, paketeFrei));
-  const zahlend = gewaehlt.slice(Math.max(0, paketeFrei));
+  abrechenbar = () => true, versionId = AKTUELLE_PREISVERSION, inklusivPaket = null) {
+  const v = preisversion(versionId);
+  /* Alias-IDs (pflegeeinrichtungen → pflege, krankenhaus → klinik) kanonisch auflösen & deduplizieren (keine Doppelberechnung). */
+  const kanonischeIds = [...new Set((Array.isArray(ids) ? ids : []).map((id) => kanonischesPaket(id)))];
+  /* Preis aus der Version (des Vertrags; im Angebot die aktuelle). */
+  const alle = PAKETE_ROH.filter((p) => !p.pflicht && kanonischeIds.includes(p.id))
+    .map((p) => ({ ...mitModulstand(p, liste, freigaben), aufpreis: v.pakete[p.id] }));
+  const zaehlt = (id) => !pilot && paketBuchbar(id, liste, freigaben) && abrechenbar(id);
+  /* Die Rechnung der Pakete steht nur in server/lib/preise.mjs (paketPosten); hier wird sie in die Gruppen der Anzeige sortiert.
+     P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen
+     Inklusivplatz (W14 L-1: das enthaltende Paket muss selbst zählen). */
+  const inklNorm = Array.isArray(inklusivPaket)
+    ? [...new Set(inklusivPaket.map((id) => kanonischesPaket(id)))]
+    : (typeof inklusivPaket === "string" && inklusivPaket !== "" ? kanonischesPaket(inklusivPaket) : inklusivPaket);
+  const inklOpt = Array.isArray(inklNorm) ? { inklusivPakete: inklNorm } : { inklusivPaket: inklNorm };
+  const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt, ...inklOpt });
+  const anreichern = (f) => posten.filter(f).map((x) => ({
+    ...alle.find((p) => p.id === x.id),
+    ...(x.status === "angerechnet" ? { angerechnet: true, anrechnung: x.anrechnung, restbetrag: x.betrag } : {}),
+  }));
+  const frei = anreichern((x) => x.status === "inklusive");
+  const zahlend = anreichern((x) => x.status === "berechnet" || x.status === "angerechnet");
+  const enthalten = anreichern((x) => x.status.startsWith("in "));
+  const nichtBerechnet = anreichern((x) => x.status === "nicht berechnet");
   return {
-    gewaehlt: [...gewaehlt, ...nichtBerechnet], frei, zahlend, nichtBerechnet,
-    summe: zahlend.reduce((a, p) => a + (p.aufpreis || 0), 0),
+    gewaehlt: [...frei, ...zahlend, ...enthalten, ...nichtBerechnet], frei, zahlend, enthalten, nichtBerechnet,
+    summe: zahlend.reduce((a, p) => a + (p.angerechnet ? p.restbetrag : (p.aufpreis || 0)), 0), preisversion: v.id,
   };
 }
 
 /**
- * Der Monatspreis aus den drei — mit Paketen vier — Bausteinen.
+ * Der Monatspreis aus den drei — mit Paketen vier — Bausteinen. Die Arithmetik steht nur in der Preisquelle
+ * (server/lib/preise.mjs preisRechnen); diese Funktion übersetzt Eingabe und Ergebnis für den Rechner.
  *
- * @param stufe            ein Eintrag aus STUFEN (oder db.tarife)
+ * @param stufe            ein Eintrag aus STUFEN bzw. stufenFuer(version) — bestimmt Tarif und Preisversion, nicht die Zahlen
  * @param planerGesamt     Planer-Zugänge insgesamt, nicht nur die zusätzlichen
  * @param standortPersonen Personenzahl je Standort, beliebige Reihenfolge
  * @param paketIds         gewählte Branchenpakete
@@ -179,24 +267,39 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
  * @param pilot            kostenloser Pilotbetrieb: keine Paketpreise
  */
 export function preisFuer(stufe, planerGesamt, standortPersonen, paketIds = [], liste = BRANCHENMODULE,
-  freigaben = PAKET_FREIGABEN, pilot = false) {
-  const zusatzPlaner = Math.max(0, planerGesamt - stufe.planerInklusive);
-  const summePlaner = zusatzPlaner * ZUSATZ_PLANER;
-  const zuschlaege = standortzuschlaege(standortPersonen, stufe.standorteInklusive);
-  const pakete = paketkosten(paketIds, stufe.paketeFrei || 0, liste, freigaben, pilot);
-  const gesamt = Math.round(
-    (stufe.grund + summePlaner + zuschlaege.summe + pakete.summe) * 100) / 100;
-  const kontaktEmpfohlen = planerGesamt > KONTAKT_AB_PLANER
-    || zuschlaege.posten.length > KONTAKT_AB_ZUSCHLAGSSTANDORTE;
-  return { stufe, planerGesamt, zusatzPlaner, summePlaner, zuschlaege,
-    pakete, summePakete: pakete.summe, gesamt, kontaktEmpfohlen };
+  freigaben = PAKET_FREIGABEN, pilot = false, inklusivPakete = null, betriebsleiter = 0) {
+  const versionId = stufe.preisversion || AKTUELLE_PREISVERSION;
+  const tarif = tarifVon(preisversion(versionId), stufe.id);
+  const inklListe = Array.isArray(inklusivPakete)
+    ? inklusivPakete
+    : (typeof inklusivPakete === "string" && inklusivPakete !== "" ? [inklusivPakete] : null);
+  const pakete = paketkosten(paketIds, tarif ? tarif.paketeInklusive : (stufe.paketeFrei || 0), liste, freigaben, pilot, undefined, versionId, inklListe);
+  const rechnung = preisRechnen(versionId, { tarif: stufe.id, planer: planerGesamt, betriebsleiter, standortPersonen,
+    pakete: pakete.gewaehlt.map((p) => p.id),
+    ...(inklListe !== null ? { inklusivPakete: inklListe } : {}),
+    berechenbar: (id) => !pilot && paketBuchbar(id, liste, freigaben) });
+  const planerPosten = rechnung.posten.find((x) => x.art === "planer");
+  const zuschlagPosten = rechnung.posten.filter((x) => x.art === "standort").map((x) => ({
+    personen: x.personen ?? null,
+    menge: x.menge ?? 1,
+    einzel: x.einzel ?? x.betrag,
+    zuschlag: x.betrag,
+  }));
+  const zuschlaege = { posten: zuschlagPosten, summe: zuschlagPosten.reduce((a, x) => a + x.zuschlag, 0) };
+  return { stufe, planerGesamt, zusatzPlaner: planerPosten ? planerPosten.menge : 0, summePlaner: planerPosten ? planerPosten.betrag : 0,
+    zuschlaege, pakete, summePakete: pakete.summe, gesamt: rechnung.gesamt, kontaktEmpfohlen: rechnung.individuellesAngebot, rechnung };
 }
 
 /**
- * Die kleinste Stufe, die das gewählte Planer-Kontingent ohne Aufpreis
- * trägt — die ehrlichste Antwort auf „was brauche ich". Wer weniger
- * zahlen will, wählt bewusst darunter.
+ * Die kleinste Stufe, die Planer, Standorte und aktive Beschäftigte (inkl. Standortgrenze ab 2 Standorten) trägt.
+ * Delegiert an `passenderTarif(AKTUELLE_PREISVERSION, ...)` in server/lib/preise.mjs.
  */
-export function passendeStufe(planerGesamt) {
-  return STUFEN.find((s) => planerGesamt <= s.planerInklusive) || STUFEN[STUFEN.length - 1];
+export function passendeStufe(planerGesamt, standortPersonen = undefined, betriebsleiter = 0) {
+  if (standortPersonen === undefined) {
+    return STUFEN.find((s) => s.id !== "individual" && typeof s.planerInklusive === "number" && planerGesamt <= s.planerInklusive)
+      || STUFEN.find((s) => s.id === "corporate")
+      || STUFEN[STUFEN.length - 1];
+  }
+  const res = passenderTarif(AKTUELLE_PREISVERSION, { planer: planerGesamt, standortPersonen, betriebsleiter });
+  return STUFEN.find((s) => s.id === res.tarif) || STUFEN[STUFEN.length - 1];
 }

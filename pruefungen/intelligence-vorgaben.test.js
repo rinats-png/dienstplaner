@@ -153,11 +153,14 @@ describe("Formularfelder ↔ Parameter", () => {
 });
 
 describe("Stufengrenzen (E-21)", () => {
-  it("Basis 5, Business 25, Enterprise unbegrenzt; unbekannte Stufe wie die kleinste", () => {
-    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: Infinity });
+  /* Nachtrag W192 (F8, Betreiberentscheidung 2026-12-05 11:00, Option a+c): Enterprise war „unbegrenzt“ (Infinity), wirkte im Plan aber nur
+     bis 50 (VORGABEN_WIRKUNG_GRENZE.aktive). Jetzt ist die Aktivierungsgrenze gleich der Wirkgrenze: 50. Keine Erhöhung auf 200.
+     Der Pin wird strenger, nicht schwächer: 51 aktive werden abgewiesen, ein Bestand über 50 bleibt (nichts gelöscht). */
+  it("Basis 5, Business 25, Enterprise 50 (F8); unbekannte Stufe wie die kleinste", () => {
+    expect(VORGABEN_STUFENGRENZE).toEqual({ basis: 5, pro: 25, enterprise: 50, corporate: 50, individual: 50 });
     expect(vorgabenGrenze("basis")).toBe(5);
     expect(vorgabenGrenze("pro")).toBe(25);
-    expect(vorgabenGrenze("enterprise")).toBe(Infinity);
+    expect(vorgabenGrenze("enterprise")).toBe(50);
     expect(vorgabenGrenze("unbekannt")).toBe(5);
     expect(vorgabenGrenze(undefined)).toBe(5);
   });
@@ -169,10 +172,12 @@ describe("Stufengrenzen (E-21)", () => {
     expect(vorgabenZusammen({}, { vorgaben: viele(20, "entwurf") }, ktx("basis")).grund).toBeUndefined();
     expect(vorgabenZusammen({}, { vorgaben: [...viele(5), ...viele(10, "entwurf").map((v) => ({ ...v, id: `e${v.id}` }))] }, ktx("basis")).grund).toBeUndefined();
   });
-  it("Business 25, Enterprise ohne Grenze (bis zur Obergrenze der Liste)", () => {
+  it("Business 25, Enterprise 50 (F8); die Speichergrenze 200 gilt weiter", () => {
     expect(vorgabenZusammen({}, { vorgaben: viele(25) }, ktx("pro")).grund).toBeUndefined();
     expect(vorgabenZusammen({}, { vorgaben: viele(26) }, ktx("pro")).grund).toMatch(/höchstens 25/);
-    expect(vorgabenZusammen({}, { vorgaben: viele(60) }, ktx("enterprise")).grund).toBeUndefined();
+    expect(vorgabenZusammen({}, { vorgaben: viele(50) }, ktx("enterprise")).grund).toBeUndefined();
+    expect(vorgabenZusammen({}, { vorgaben: viele(51) }, ktx("enterprise")).grund).toMatch(/höchstens 50 aktive/);
+    expect(vorgabenZusammen({}, { vorgaben: [...viele(50), ...viele(150, "entwurf").map((v) => ({ ...v, id: `e${v.id}` }))] }, ktx("enterprise")).grund).toBeUndefined();
     expect(vorgabenZusammen({}, { vorgaben: viele(201) }, ktx("enterprise")).grund).toMatch(/höchstens 200/);
   });
   it("Stufenwechsel nach unten: Bestand bleibt, aber keine weitere aktive Vorgabe", () => {
@@ -282,12 +287,16 @@ describe("Lesesicht je Rolle", () => {
     expect(v).toHaveLength(1);
     expect(v[0].name).toBe("Freie Wochenenden");
   });
-  it("Beschäftigte, Schichtverantwortung und Betriebsrat bekommen die Vorgaben nicht (auch keinen Namen, keine Zahl)", () => {
-    for (const r of ["MA", "SV", "BR"]) {
+  it("Beschäftigte und Schichtverantwortung bekommen die Vorgaben nicht; Betriebsrat nur ohne Personenbezug (19.12.2026)", () => {
+    for (const r of ["MA", "SV"]) {
       const m = bestandFuerRolle(bestand(), SITZUNGEN[r]).mandanten[0];
       expect(m.vorgaben || [], r).toEqual([]);
       expect(JSON.stringify(m), r).not.toContain(MARKE);
       expect(JSON.stringify(m), r).not.toContain("Freie Wochenenden");
     }
+    const br = bestandFuerRolle(bestand(), SITZUNGEN.BR).mandanten[0];
+    expect(br.vorgaben).toHaveLength(1);
+    expect(br.vorgaben[0].name).toBe("Freie Wochenenden");
+    expect(JSON.stringify(br)).not.toContain(MARKE);
   });
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { grundErfragen } from "../src/ansichten/monatskorrektur.jsx";
 /* ==========================================================================
    MONATSABSCHLUSS UND PAUSE: OBERFLÄCHE (WP-16)
 
@@ -134,5 +136,40 @@ describe("Stempeluhr: Pause beim Ausstempeln", () => {
     if (da.pause) expect(roh).toContain(`value="${da.pause}"`);
     const mobil = renderToStaticMarkup(h(A.MStempel, { sitz, akt }));
     expect(mobil).toMatch(/aria-label="Pause in Minuten"/);
+  });
+});
+
+/* Bediendurchgang Monatsabschluss (12.12.2026): Monat in den Abrechnungsdaten wählbar; nach Serverwegen kein „Rückgängig“,
+   das nur die Anzeige zurückdreht. */
+const appQuelle = readFileSync("src/App.jsx", "utf8");
+
+describe("Abrechnungsdaten: Monatswahl", () => {
+  it("bietet den Monatsknopf an, und die App reicht setYm durch", () => {
+    expect(readFileSync("src/ansichten/abrechnungsdaten.jsx", "utf8")).toContain("<MonatsKnopf ym={ym} setYm={setYm} />");
+    expect(appQuelle).toContain("<Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />");
+  });
+});
+
+describe("Serverwege verwerfen den Rückgängig-Verlauf", () => {
+  it("beide Ausgänge von serverstandNachladen leeren ihn", () => {
+    const von = appQuelle.indexOf("const serverstandNachladen = async");
+    const rumpf = appQuelle.slice(von, appQuelle.indexOf("modulstandBeobachten(serverstandNachladen", von));
+    expect(rumpf).toMatch(/verlauf\.current = \[\];\s*setDb\(naechster\);/);
+    expect(rumpf).toMatch(/upd\(spiegeln\);[\s\S]*setDb\(\(s\) => \{ verlauf\.current = \[\]; return s; \}\);/);
+  });
+});
+
+describe("Korrektur verwerfen: Grund", () => {
+  const antworten = (...folge) => { const gefragt = []; return { gefragt, frage: (text, vorher) => { gefragt.push({ text, vorher }); return folge.length ? folge.shift() : null; } }; };
+  it("zu kurz: fragt erneut mit Hinweis und behält die Eingabe", () => {
+    const a = antworten("kurz", "  falscher Anlass gewählt ");
+    expect(grundErfragen(a.frage)).toBe("falscher Anlass gewählt");
+    expect(a.gefragt).toHaveLength(2);
+    expect(a.gefragt[1].text).toContain("Noch nicht verworfen");
+    expect(a.gefragt[1].vorher).toBe("kurz");
+  });
+  it("Abbrechen verwirft nichts, auch nach zu kurzem Grund", () => {
+    expect(grundErfragen(antworten().frage)).toBeNull();
+    expect(grundErfragen(antworten("kurz").frage)).toBeNull();
   });
 });

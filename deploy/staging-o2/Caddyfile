@@ -24,22 +24,46 @@
 	header {
 		defer
 		X-Robots-Tag "noindex, nofollow"
-		?Strict-Transport-Security "max-age=31536000"
+		?Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		?X-Content-Type-Options "nosniff"
 		?X-Frame-Options "SAMEORIGIN"
 		?Referrer-Policy "strict-origin-when-cross-origin"
 		?Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Cross-Origin-Resource-Policy "same-origin"
 		-Server
+		-Via
 		-X-Powered-By
 	}
 
-	reverse_proxy centric-staging-web:3000 {
-		header_up X-Forwarded-For {remote_host}
-		header_up X-Forwarded-Proto {scheme}
-		header_up X-Forwarded-Host {host}
-		transport http {
-			dial_timeout 5s
-			response_header_timeout 60s
+	# Aktive KI-Antwortrouten (POST; Gateway deadlineMs = 120s + 10s Puffer);
+	# globaler Default bleibt bei 60s.
+	@ki_routen {
+		method POST
+		path /api/erklaerer /api/ausfallvorschlag /api/leitstand-hinweise /api/nachrichtenwerkstatt /api/fragendaten /api/altplan-vorschau /api/schichtmodell-analyse /api/hilfe/frage /api/personalansatz /api/planvorschlag-erklaerung /api/planaenderungen /api/regel-uebersetzen /api/regel-konflikte /api/gutachten
+	}
+
+	handle @ki_routen {
+		reverse_proxy centric-staging-web:3000 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 130s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy centric-staging-web:3000 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
 		}
 	}
 

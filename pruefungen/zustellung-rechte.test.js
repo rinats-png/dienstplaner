@@ -182,7 +182,8 @@ describe("Z1 — kein freier Versand", () => {
     expect(post.mails[0].an).toBe("l1@x.de");
     expect(post.mails[0].betreff).toBe("Dienstplan geändert — A");
     expect(post.mails[0].text).not.toContain("Früh statt Spät");
-    expect(post.mails[0].text).toContain("Bitte in CENTRIC öffnen.");
+    expect(post.mails[0].text).toContain("Dein Dienstplan wurde aktualisiert.");
+    expect(post.mails[0].text).toMatch(/: https:\/\//);
   });
 });
 

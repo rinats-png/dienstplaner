@@ -1,0 +1,3 @@
+Nachname;Vorname;Personalnummer;Email;Funktion;Wochenstunden;Urlaubsanspruch;Eintritt;Einheit;Standort;Qualifikationen
+Grenzfall;Hundert;QAB-0100;qab-0100@example.invalid;Pflegefachkraft;40;30;2026-12-20;Wohnbereich A;Standort Mitte (QA Basis);Pflegefachkraft
+Grenzfall;Hunderteins;QAB-0101;qab-0101@example.invalid;Pflegeassistenz;30;24;2026-12-20;Wohnbereich B;Standort Mitte (QA Basis);Erste Hilfe

@@ -152,7 +152,7 @@ test.describe("ZEIT-F Rest: Abnahme B in fremder Browser-Zeitzone", () => {
     await context.setOffline(true); await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.reload({ waitUntil: "load" });
-    await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await page.waitForTimeout(1500);
     const st = await stempelHeute();
     expect(st, "nach Netzwechsel und Neuladen: weiterhin genau ein Stempel").toHaveLength(1);

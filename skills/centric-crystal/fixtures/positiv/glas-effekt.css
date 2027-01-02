@@ -1,0 +1,24 @@
+/* Positiv-Fixture: Glasfläche mit @supports- und Transparenz-Rückfall */
+.glas-flaeche {
+  background-color: var(--v4-glas-grund);
+  border: 1px solid var(--c15-licht);
+  border-radius: var(--v4-r-kachel);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glas-flaeche {
+    background-color: transparent;
+    background-image: var(--c15-glas-stark);
+    -webkit-backdrop-filter: var(--c15-filter);
+    backdrop-filter: var(--c15-filter);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glas-flaeche {
+    background-color: var(--v4-glas-grund);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -14,7 +14,8 @@
      kein Feld über diese Liste hinaus.
    - Betriebsrat und Betreiber lösen nie aus (ARCHITEKTUR-ABGLEICH 2.4).
    - Schichtverantwortung (Rolle `subplaner`): Default nein, Entscheidung B-5
-     des Betreibers offen. Beschäftigte: nur F9 (Hilfe ohne Betriebsdaten).
+     des Betreibers offen. Beschäftigte und reine Kundenkonten (`kunde`): keine
+     KI-Funktionen (BE-10A); F9 ist auf Leitung und Planung beschränkt.
    - Freitext geht standardmäßig nicht hinein. Nur wo die Funktion ohne die
      Eingabe der Nutzerin nicht arbeiten kann (F5, F6, F7A, F9, F16), darf
      Fremdtext gekapselt mit; er durchläuft dieselbe Leck-Prüfung.
@@ -71,12 +72,12 @@ export const FUNKTIONEN = deepFreeze({
   F7A: { name: "Altplan-Übernahme (Tabelle)", klasse: "D", zweck: "Spaltenköpfe und maskierte Beispiele → Dienstarten; Klarnamen bleiben lokal",
     rollen: PLANUNG, personenbezug: false, fremdtext: true, felder: [...DIENSTART, "qualifikation.vorhanden"] },
   F8: { name: "Schichtmodell-Analyse", klasse: "C", zweck: "Schichtfolge und Dienstarten bewerten, ohne Personen",
-    rollen: PLANUNG, personenbezug: false, fremdtext: false,
+    rollen: ["leitung"], personenbezug: false, fremdtext: false,
     felder: [...DIENSTART, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
   F9: { name: "Hilfe-Assistent", klasse: "B", zweck: "Antwort nur aus dem Handbuch; keine Betriebsdaten",
-    rollen: ["leitung", "planer", "mitarbeiter"], personenbezug: false, fremdtext: true, felder: [] },
+    rollen: ["leitung", "planer"], personenbezug: false, fremdtext: true, felder: [] },
   F10: { name: "Personalansatz-Analyse", klasse: "C", zweck: "Bedarf und Besetzung je Einheit, ohne Personen",
-    rollen: PLANUNG, personenbezug: false, fremdtext: false,
+    rollen: ["leitung"], personenbezug: false, fremdtext: false,
     felder: ["kennzahl.wert", ...BESETZUNG, "einheit.vorhanden", "einheit.pool"] },
   F11: { name: "Frühwarnungen", klasse: "C", zweck: "Engpässe als Kennzahlen; keine Vorhersage über Einzelne",
     rollen: PLANUNG, personenbezug: false, fremdtext: false,
@@ -90,7 +91,7 @@ export const FUNKTIONEN = deepFreeze({
       "person.wochenstunden", "person.teilzeit", "abwesenheit.zeitraum", ...BEFUND, "kennzahl.wert", "einheit.vorhanden",
       "einheit.pool"] },
   F14: { name: "Was-wäre-wenn", klasse: "C", zweck: "erklärt die Folgen einer gedachten Änderung (gerechnet vom Kern)",
-    rollen: PLANUNG, personenbezug: true, fremdtext: false,
+    rollen: ["leitung"], personenbezug: true, fremdtext: false,
     felder: ["kennzahl.wert", ...BEFUND, "schicht.dienst", ...BESETZUNG, "person.vorhanden"] },
   F15: { name: "Änderungsübersicht", klasse: "C", zweck: "Ereignisse seit dem letzten Besuch (deterministische Liste)",
     rollen: PLANUNG, personenbezug: true, fremdtext: false,
@@ -109,11 +110,19 @@ export const FUNKTIONEN = deepFreeze({
 /** Funktionen, die (mit Fremdtext) NICHT freigeschaltet werden dürfen, bis
     die genannte Voraussetzung gebaut ist. Der Bildner verweigert ihren
     Fremdtext mit KI_FUNKTION; die Freischaltung (I13/I16) darf sie nicht
-    anbieten. F7A: Spaltenköpfe und Beispiele einer fremden Tabelle tragen
-    Klarnamen in beliebiger Form — die Leck-Prüfung allein genügt nicht
-    (Review F7). */
-export const FREISCHALTUNG_GESPERRT = deepFreeze({
-  F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt",
+    anbieten. Aktuell leer: die frühere Sperre von F7A (Spaltenköpfe und
+    Beispiele einer fremden Tabelle tragen Klarnamen in beliebiger Form,
+    Review F7) ist aufgehoben, seit die serverseitige Maskierung
+    (funktionen/altplan-maskierung.mjs) existiert UND der Bildner für F7A
+    ausschließlich ihr Ergebnis annimmt (FREMDTEXT_NUR_MASKIERT). */
+export const FREISCHALTUNG_GESPERRT = deepFreeze({});
+
+/** Funktionen, deren Fremdtext nur in streng geprüfter, serverseitig maskierter Form zugelassen ist. Der
+    Faktenpaket-Bildner prüft jeden Block gegen den benannten Prüfer (faktenpaket.mjs); rohe Zellen, freie
+    Überschriften oder fremdes JSON werden mit KI_FUNKTION verweigert. Das hebt weder Leck-Prüfung noch
+    Rollen-, Namenspolitik- oder Budget-Tore auf. */
+export const FREMDTEXT_NUR_MASKIERT = deepFreeze({
+  F7A: "nur das serverseitig maskierte Tabellenpaket (altplan-maskierung.mjs, f7aPaketPruefen)",
 });
 
 /**

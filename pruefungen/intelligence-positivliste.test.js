@@ -36,15 +36,15 @@ const ABDRUCK = {
     F5: { rollen: P, personenbezug: false, fremdtext: true, felder: [] },
     F6: { rollen: P, personenbezug: false, fremdtext: true, felder: ["kennzahl.wert"] },
     F7A: { rollen: P, personenbezug: false, fremdtext: true, felder: [...DA, "qualifikation.vorhanden"] },
-    F8: { rollen: P, personenbezug: false, fremdtext: false, felder: [...DA, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
-    F9: { rollen: ["leitung", "planer", "mitarbeiter"], personenbezug: false, fremdtext: true, felder: [] },
-    F10: { rollen: P, personenbezug: false, fremdtext: false, felder: ["kennzahl.wert", ...BES, "einheit.vorhanden", "einheit.pool"] },
+    F8: { rollen: ["leitung"], personenbezug: false, fremdtext: false, felder: [...DA, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
+    F9: { rollen: ["leitung", "planer"], personenbezug: false, fremdtext: true, felder: [] },
+    F10: { rollen: ["leitung"], personenbezug: false, fremdtext: false, felder: ["kennzahl.wert", ...BES, "einheit.vorhanden", "einheit.pool"] },
     F11: { rollen: P, personenbezug: false, fremdtext: false, felder: ["kennzahl.wert", ...BES, ...BEF, "einheit.vorhanden"] },
     F12: { rollen: P, personenbezug: true, fremdtext: false, felder: ["konto.saldo", ...BEF, "schicht.dienst", "person.vorhanden", "kennzahl.wert"] },
     F13: { rollen: P, personenbezug: true, fremdtext: false, felder: ["schicht.dienst", "schicht.frei", ...DA, "person.vorhanden",
       "person.einheit", "person.qualifikation", "person.wochenstunden", "person.teilzeit", "abwesenheit.zeitraum", ...BEF,
       "kennzahl.wert", "einheit.vorhanden", "einheit.pool"] },
-    F14: { rollen: P, personenbezug: true, fremdtext: false, felder: ["kennzahl.wert", ...BEF, "schicht.dienst", ...BES, "person.vorhanden"] },
+    F14: { rollen: ["leitung"], personenbezug: true, fremdtext: false, felder: ["kennzahl.wert", ...BEF, "schicht.dienst", ...BES, "person.vorhanden"] },
     F15: { rollen: P, personenbezug: true, fremdtext: false, felder: ["aenderung.art", "person.vorhanden", "dienstart.beginn", "dienstart.ende"] },
     F16: { rollen: P, personenbezug: false, fremdtext: true, felder: ["regel.art", "dienstart.beginn", "dienstart.ende", "qualifikation.vorhanden"] },
     F17: { rollen: P, personenbezug: false, fremdtext: false, felder: [...BEF, "regel.art", "kennzahl.wert"] },
@@ -139,9 +139,10 @@ describe("Feste Grenzen der Registry", () => {
     for (const r of ROLLEN_ERLAUBT) expect(BEKANNTE_ROLLEN).toContain(r);
     for (const e of Object.values(FUNKTIONEN)) for (const r of e.rollen) expect(ROLLEN_ERLAUBT).toContain(r);
   });
-  it("Beschäftigte nur F9, und F9 trägt keine Betriebsdaten", () => {
+  it("Beschäftigte lösen keine KI-Funktion aus (BE-10A), und F9 trägt keine Betriebsdaten", () => {
     const mit = Object.entries(FUNKTIONEN).filter(([, e]) => e.rollen.includes("mitarbeiter")).map(([k]) => k);
-    expect(mit).toEqual(["F9"]);
+    expect(mit).toEqual([]);
+    expect(FUNKTIONEN.F9.rollen).toEqual(["leitung", "planer"]);
     expect(FUNKTIONEN.F9.felder).toEqual([]);
   });
   it("ohne Personenbezug keine Felder, die immer eine Person tragen", () => {

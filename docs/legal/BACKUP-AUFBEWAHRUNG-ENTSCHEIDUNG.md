@@ -1,6 +1,6 @@
 # Backup-Aufbewahrung und Löschzusage: Entscheidungsvorlage
 
-**Status: ENTSCHEIDUNGSVORLAGE für den Betreiber, Stand 2026-11-07.** Keine Rechtsberatung, kein Kanzleigutachten. Sie beschreibt, was die Technik heute nach Repository-Stand tut, wo das mit einer früheren Zusage nicht zusammenpasst und welche Wege es gibt. Entscheiden tut der Betreiber; rechtliche Wirksamkeit der Formulierungen ist mit Kanzlei oder Datenschutzbeauftragten zu klären (oder, nach Entscheidung vom 2026-11-07, vorläufig als Restrisiko zu tragen, siehe `docs/FREIGABEPAKET-BETREIBER.md` F.8).
+**Status: ENTSCHEIDUNGSVORLAGE für den Betreiber, Stand 2026-11-07.** Keine Rechtsberatung, kein Kanzleigutachten. Sie beschreibt, was die Technik heute nach Repository-Stand tut, wo das mit einer früheren Zusage nicht zusammenpasst und welche Wege es gibt. Entscheiden tut der Betreiber; rechtliche Wirksamkeit der Formulierungen ist mit Kanzlei oder Datenschutzbeauftragten zu klären (oder, nach Entscheidung vom 2026-11-07, vorläufig als Restrisiko zu tragen, siehe `docs/FREIGABEPAKET-BETREIBER.md` F.8). **Aktualisierung 2026-12-28:** Interne Betreiberprüfung in eigener Verantwortung (dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**; keine Kanzlei-/DSB-Beauftragung als Release-Blocker, gesetzliche Pflichten unberührt).
 
 **Vorgabe des Betreibers (2026-11-07):** Die Aufbewahrungstechnik bleibt **unverändert**. Diese Vorlage ändert weder Skripte noch Werte noch Texte; sie bereitet nur die Entscheidung über die **Aussage** vor.
 
@@ -42,7 +42,7 @@ Der **Entwurf** in `legal/compliance-v1` ist darum neutral: Die Zusage „Sicher
 **Inhalt.** Technik bleibt unverändert. Die Verträge sagen ehrlich: Löschung im Produktivbestand binnen einer genannten Frist; **Sicherungskopien werden nach ihrem Lebenszyklus gelöscht, bei der Sicherung außer Haus bis zu 12 Monate nach der Erstellung**; Daten, die nach Vertragsende noch in Sicherungen liegen, werden **nicht** aktiv genutzt und bei einer Wiederherstellung unverzüglich erneut gelöscht (Wiederanwendung des Löschauftrags).
 - **Vorteile.** Sofort umsetzbar, keine Technikänderung, ehrlich und prüfbar; deckt sich mit der verbreiteten Praxis, Backups nach festem Plan zu rotieren (die rechtliche Einordnung ist nicht geprüft).
 - **Nachteile.** Längere Frist als die frühere Zusage; Kunden mit strengen Löschwünschen können widersprechen. Die „erneute Löschung nach Wiederherstellung“ ist nur belastbar, wenn ein Weg dafür belegt ist (siehe Option C). Bis dahin als Pflicht in Betriebsanleitung und Vertrag benennen, nicht als technisch erzwungen.
-- **Aufwand.** Textänderung in AVV, AGB, Datenschutzerklärung, Löschkonzept und TOM (kleiner Aufwand, Agent); Prüfung durch Kanzlei oder DSB bleibt offen (kostenpflichtig, nach Entscheidung vom 2026-11-07 vorläufig nicht beauftragt, Restrisiko beim Betreiber).
+- **Aufwand.** Textänderung in AVV, AGB, Datenschutzerklärung, Löschkonzept und TOM (kleiner Aufwand, Agent); Prüfung durch Kanzlei oder DSB nach Aktualisierung vom 2026-12-28: interne Betreiberprüfung in eigener Verantwortung (dauerhaftes Budget für freiwillige externe Prüfungen: **0,00 €**; keine Kanzlei-/DSB-Beauftragung als Release-Blocker, gesetzliche Pflichten unberührt).
 
 ### Option B: Retention auf eine kürzere Staffel ändern (Technikänderung, Betreiberentscheid)
 
@@ -74,3 +74,9 @@ Der **Entwurf** in `legal/compliance-v1` ist darum neutral: Die Zusage „Sicher
 - Wer führt nach einem Restore die erneute Löschung aus, und wo wird das vermerkt?
 
 **Nicht Teil dieser Vorlage:** Änderung von Skripten, Aktivierung der Sicherung, Änderung von AVV/AGB-Texten im Branch `legal/compliance-v1` (das ist ein eigener Arbeitsschritt nach der Entscheidung).
+
+## 7. Nachtrag 01.01.2027 (S-9 Block 6, Variante 1 & OP-10)
+
+- **Technische Zielstaffel (Opt-in):** Der verbindliche Betreiberbeschluss vom 01.01.2027 legt **Variante 1** (`server/lib/sicherungs-staffel.mjs`, `SICHERUNGS_STAFFEL_VARIANTE_1`) als Zielmodell fest (In-App max. 30 Tage inkl. Deckelung der 20 neuesten außer der letzten brauchbaren Sicherung mit Alarm, Vorlauf 7 Tage, `restic` 14 Tage täglich / 18 Tage wöchentlich / 0 monatlich, Objektversionen 5 Tage, lokale Kopien 7 Tage, Rückwegkopien 14 Tage, Restore-Temp 24 h).
+- **Acronis/IONOS OP-10 (`ACRONIS_IONOS_OP10`):** Speicherregion **`Europa`** (technische Kennungen `BER1-ARP-01`, `FRA2`; keine unbelegte Stadtzuordnung), 14 Versionen, 14 Tage unveränderliche Governance-Aufbewahrung. Da **Q4 und Q5** weiterhin offen sind, gilt **`maxEndloeschungBelegt: false`** — eine endgültige 14-/28-/60-Tage-Endlöschfrist für externe Sicherungen darf nicht zugesagt werden.
+- **Freigabetor (§11):** Produktive Löschwirkung bleibt gesperrt (`CENTRIC_DATENSCHUTZLAUF=vorschau`, `CENTRIC_LOESCHWIRKUNG_FREIGABE=false`, `CENTRIC_REGELREGISTER_WIRKSAM=false`). Destruktive Umstellungen (S-2, S-5, S-6, S-8) erfolgen ausschließlich nach der konsolidierten §11-Erstfreigabe (`docs/acc45/S9-ERSTFREIGABE-VORLAGE-2027-01-01.md`).

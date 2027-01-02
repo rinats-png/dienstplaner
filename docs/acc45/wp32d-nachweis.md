@@ -42,8 +42,8 @@ Authenticator **und** Wiederherstellungscodes verloren (oder Einrichtung abgebro
 
 ```
 docker compose -f deploy/compose.yml stop centric-dp-web    # die Ablage gehört immer nur einem Prozess
-printf '%s\n' 'BETREIBER-CODE' | CENTRIC_DATEN=<Datenordner> CENTRIC_PFEFFER=<wie im Betrieb> \
-  node werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
+printf '%s\n' 'BETREIBER-CODE' | CENTRIC_DATEN=<Datenordner> \
+  node --env-file=/opt/apps/centric-dienstplanung/.env werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja   # Pfeffer aus der .env, nie inline
 docker compose -f deploy/compose.yml start centric-dp-web
 ```
 

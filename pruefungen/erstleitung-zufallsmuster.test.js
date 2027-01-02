@@ -1,6 +1,10 @@
 /* Prädikat-Beleg für das Zufallsmuster der Bestandsdifferenz-Maskierung (siehe erstleitung-bestand-szenarien.mjs). */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { istZufall, istSpurMarke, maskieren, zufallAusAntwort } from "./hilfen/erstleitung-bestand-szenarien.mjs";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 describe("Zufallsmuster der Maskierung", () => {
   it("maskiert die beobachtete Einladungskennung (CI-Lauf 44031380657)", () => {

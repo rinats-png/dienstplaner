@@ -61,3 +61,12 @@ Im Repo ist nichts mehr umzusetzen: Der einzige technische Anteil (Alarmschlüss
 | `CENTRIC_VERTRAUTE_PROXYS` in der Betriebsumgebung korrekt gesetzt und nachgewiesen | nicht prüfbar | Betreiber: Beleg ohne Adresse im Repo (Logzeile, `vertrauteProxys: true` in `/einrichten/umgebung`); kein Zugriff auf die Betriebsumgebung |
 
 Umsetzung durch Claude ist nicht möglich und wäre unbelegt. Zur Gruppe: `ABN-S2` (BLOCKED) wartet auf die Betreiberentscheidung zur Annahme für Pilot Form I (Bewertung Abschnitt 7 empfiehlt TEILWEISE mit S2-d und S2-e; die Annahmetexte in 7.1 sind nur Vorschlag). `ABN-S2-b` (BLOCKED, Abhängigkeit ABN-S2) braucht zusätzlich die Betreiberentscheidung zum Grenzwert (Vorschlag 200 je 300 s) und erst danach Code, Last- und Negativtest und Opus-Review (1 bis 2 PT, verbindlich vor Pilot Form II).
+
+## 7. Nachtrag 2026-12-12: Alarm im Dienst und Betriebsregel im Handbuch (Zweig `fertig/s2de-1212`)
+
+- **S2-d:** Bisher gab es nur die Protokollzeile; kein Weg alarmierte darauf. Neu hinter `CENTRIC_ALARM_ANMELDEBREMSE` (Vorgabe aus):
+  Prüfung `anmeldebremse` in `/gesund`, damit läuft der bestehende Alarm (`CENTRIC_ALARM_WEBHOOK` bzw. Hostskript als `gesund-sonstige`).
+  Erfasst nur die Gesamtgrenze (auch die Notbremse) der Anmeldung mit Zugangscode, nicht die Grenze je Herkunft. Schwelle: eine
+  Abweisung (Vorschlag aus Abschnitt 5, Betreiber kann ändern). Tests: `abn-a2-s2-sicherheit.test.js` S2-d1 bis S2-d3.
+- **S2-e:** Regel steht im `docs/BETRIEBSHANDBUCH.md`; die schriftliche Bestätigung durch den Betreiber fehlt weiter.
+- **Weiterhin Betreiberhandlung:** Schalter und Alarmkanal setzen, Probe und Lesenachweis, Bestätigung S2-e, Beleg Vertrauensliste.

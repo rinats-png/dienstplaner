@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { createContext, useState, useRef, useCallback, useEffect, useContext } from "react";
-import { C } from "../farben.js";
+import { C } from "../farben.js"; import { schriftAuf } from "../lib/schrift-auf.js";
 
 /* ==========================================================================
    ZIEHEN UND ABLEGEN
@@ -77,7 +77,7 @@ export function ZiehAnbieter({ children }) {
       {last && (
         <div style={{ position: "fixed", left: zeiger.x, top: zeiger.y, zIndex: 999,
           transform: "translate(-50%,-140%)", pointerEvents: "none",
-          background: last.farbe ? `${last.farbe}` : C.accentDeep, color: last.farbe ? "#fff" : C.aufAkzent,
+          background: last.farbe ? `${last.farbe}` : C.accentDeep, color: last.farbe ? schriftAuf(last.farbe, "#ffffff") : C.aufAkzent,
           padding: "8px 14px", borderRadius: "var(--v4-r-mittel)", fontSize: 13.5, fontWeight: 600,
           boxShadow: "var(--schatten-toast)", whiteSpace: "nowrap" }}>
           {last.beschriftung}
@@ -118,7 +118,7 @@ export function Ziehbar({ nutzlast, onClick, children, style, className, aktiv =
     <div className={className} onPointerDown={runter} onPointerMove={bewegen} onPointerUp={hoch}
       onPointerCancel={() => { start.current = null; setGreift(false); }}
       style={{ touchAction: "none", cursor: aktiv ? "grab" : (onClick ? "pointer" : "default"),
-        opacity: greift ? .38 : 1, transition: "opacity .15s", userSelect: "none", ...style }}>
+        opacity: greift ? .38 : 1, transition: "opacity .15s", WebkitUserSelect: "none", userSelect: "none", ...style }}>
       {children}
     </div>);
 }

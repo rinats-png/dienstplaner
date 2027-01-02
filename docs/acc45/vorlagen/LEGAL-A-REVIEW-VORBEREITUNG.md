@@ -100,7 +100,7 @@ Jeder Punkt: Ergebnis `ok` / `Abweichung` / `nicht prüfbar`, mit Datei:Zeile. D
 ### 5.4 Quellen und Nachweisstufen
 - [ ] Spalte „Quelle geprüft“ in `docs/legal/ABNAHMEMATRIX.md`: viele Zeilen `n.v.` (nicht verifiziert). Der Reviewer zählt, aber bewertet nicht.
 - [ ] Alle Normen, die als Rechtslage gedeutet werden, sind in `rechtliches/rechtsquellen.md` mit Fundstelle und Prüfstatus gelistet.
-- [ ] Nachweisstufen in `work-packages.json` (`reviewt`, `integriert`, `fachlichFreigegeben`) werden **nicht** auf Grund dieses Reviews gesetzt (`docs/acc45/AGENTEN-VORPRUEFUNG.md`: nur über `werkzeug/ssot-nach-integration.mjs`, nie von Hand).
+- [ ] Nachweisstufen in `work-packages.json` (`reviewt`, `integriert`, `fachlichFreigegeben`) werden **nicht** auf Grund dieses Reviews gesetzt.
 
 ### 5.5 Was KEIN Review ersetzt (verbindlich in der Auswertung zu nennen)
 Der technische Review ersetzt **nicht**:

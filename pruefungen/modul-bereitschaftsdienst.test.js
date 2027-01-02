@@ -4,7 +4,7 @@
    Vorläufig nach der Entscheidungsmatrix: Stufen mit Faktor aus dem Tarif
    (R1 a), Arbeitszeit und Vergütung getrennt (R2 c), Rufbereitschaft eigene
    Art (R4 a), Höchstarbeitszeit nur mit Vorgabe des Betriebs (R4). Das Modul
-   bleibt „geplant“.
+   ist seit 2026-12-02 „vorlaeufig“.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -13,7 +13,7 @@ import {
   BEREITSCHAFT_ARTEN, pruefeBereitschaftStufe, pruefeBereitschaftEintrag, bereitschaftAnrechnung, bereitschaftHoechstBefunde,
   bereitschaftZusammen, wochenSchluessel, fensterMinuten, BEREITSCHAFT_GRENZEN,
 } from "../server/lib/modul-bereitschaftsdienst.mjs";
-import { BRANCHENMODULE, modulVon, pruefeModulRegistry, pruefeModulStatus } from "../server/lib/branchenmodule.mjs";
+import { BRANCHENMODULE, branchenmoduleZusammen, modulVon, pruefeModulRegistry, pruefeModulStatus, pruefeRegelwert } from "../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN, pruefeBranchenkatalog } from "../server/lib/branchenkatalog.mjs";
 import { BETRIEB } from "../server/lib/sicht.mjs";
 import { pruefeRegister } from "../src/regelregister.js";
@@ -26,16 +26,18 @@ const STUFEN = [STUFE_B, STUFE_R, STUFE_OHNE];
 const AKTIV = BRANCHENMODULE.map((x) => (x.id === "bereitschaftsdienst" ? { ...x, status: "vorlaeufig" } : x));
 const betrieb = ({ an = true, grenze = 0, bereitschaft = {} } = {}) => ({
   id: "b1", pakete: ["klinik"], bereitschaftStufen: STUFEN, bereitschaft,
-  einstellungen: { branchenmodule: an ? { bereitschaftsdienst: { an: true, parameter: { hoechstArbeitszeitStunden: grenze } } } : {} },
+  /* E-3 (2026-12-03): Eine Höchstarbeitszeit wirkt nur mit Grundlage (Tarifvertrag/Betriebsvereinbarung) — siehe w2-e3-grenzen.test.js. */
+  einstellungen: { branchenmodule: an ? { bereitschaftsdienst: { an: true, parameter: { hoechstArbeitszeitStunden: grenze },
+    ...(grenze ? { grundlagen: { hoechstArbeitszeitStunden: { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" } } } : {}) } } : {} },
 });
 const TAG = "2026-11-02";
 const DIENST = (extra = {}) => ({ stufe: "B", beginn: "16:00", ende: "08:00", ...extra });
 
 describe("Registry, Katalog und Felder", () => {
-  it("Modul „geplant“ mit Klinik, Sach- und Personenfeld, Regel und Vorgabe 0 (aus)", () => {
-    expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik"], status: "geplant",
+  it("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02) mit Klinik, Sach- und Personenfeld, Regel und Vorgabe 0 (aus)", () => {
+    expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik", "komplexe_wechselschicht"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
-      regelIds: ["BEREIT-HOECHST-01"] });
+      regelIds: ["BEREIT-HOECHST-01", "BEREITSCHAFT-RUHE-01"] });
     expect(modulVon("bereitschaftsdienst").parameter.hoechstArbeitszeitStunden).toMatchObject({ standard: 0, min: 0 });
     expect(pruefeModulRegistry()).toEqual([]);
     expect(pruefeBranchenkatalog()).toEqual([]);
@@ -46,7 +48,7 @@ describe("Registry, Katalog und Felder", () => {
     expect(BETRIEB.bereitschaft[1]).toBe("weg");                    // Betriebsrat nie
     expect(BETRIEB.bereitschaft[0].art).toBe("reduziert");        // Beschäftigte nur Eigenes (modul-rechte-wp19.test.js)
   });
-  it("Datenschutzgate: mit Personenfeld, Sachfeld, Ausnahmeweg und Schema verlässt das Modul „geplant“ ohne Befund", () => {
+  it("Datenschutzgate: mit Personenfeld, Sachfeld, Ausnahmeweg und Schema verlässt das Modul „geplant“ (Fixture; echt bereits vorlaeufig) ohne Befund", () => {
     const abgenommen = { ...modulVon("bereitschaftsdienst"), status: "vorlaeufig", abnahme: { datum: "2026-12-01", nachweis: "docs/acc45/x.md" } };
     expect(pruefeModulStatus([abgenommen])).toEqual([]);
     expect(pruefeModulStatus([{ ...abgenommen, berichtigungsWerte: undefined }]).join()).toMatch(/Wertschema/);
@@ -56,6 +58,18 @@ describe("Registry, Katalog und Felder", () => {
     expect(r).toMatchObject({ modul: "bereitschaftsdienst", pruefstatus: "provisional", hoechsteStufe: "hinweis" });
     expect(r.parameter.hoechstens).toBeUndefined();
     expect(r.parameter.grenzeAus).toBe("modulParameter.hoechstArbeitszeitStunden");
+  });
+  it("BEREITSCHAFT-RUHE-01 steht ohne Zahl/Rechtswert im Katalog und ist als betrieblicher Regelwert speicherbar (FB3-03)", () => {
+    const r = REGELN_BRANCHEN.find((x) => x.id === "BEREITSCHAFT-RUHE-01");
+    expect(r).toMatchObject({ modul: "bereitschaftsdienst", ebene: "betrieb", pruefstatus: "provisional", hoechsteStufe: "hinweis", quelle: null, fundstelle: null });
+    expect(r.parameter.mindestens).toBeUndefined();
+    expect(r.parameter.grenzeAus).toBe("modulParameter.ruhezeitNachEinsatzStunden");
+    const rw = { pruefstatus: "geprueft", stufe: "achtung", quelle: "BV Bereitschaft", fundstelle: "§ 3 Abs. 2", version: "2026.1", gueltigAb: "2026-01-01" };
+    expect(pruefeRegelwert("BEREITSCHAFT-RUHE-01", rw)).toBeNull();
+    const alt = betrieb({ an: true, grenze: 0 });
+    const res = branchenmoduleZusammen(alt, { ...alt, einstellungen: { ...alt.einstellungen, regelwerte: { "BEREITSCHAFT-RUHE-01": rw } } }, { person: "l1" }, true);
+    expect(res.grund).toBeUndefined();
+    expect(res.mandant.einstellungen.regelwerte["BEREITSCHAFT-RUHE-01"]).toMatchObject({ pruefstatus: "geprueft", stufe: "achtung" });
   });
 });
 

@@ -114,7 +114,7 @@ async function geheZu(page, id) {
   await warte(500);
 }
 const imMenue = async (page, fn) => {
-  await page.locator(".ansichtknopf").click(); await warte(250); await fn(); await page.keyboard.press("Escape"); await warte(300); };
+  await page.locator(".kopfleiste .avatarknopf").first().click(); await page.getByRole("menuitem", { name: "Ansicht" }).click(); await warte(250); await fn(); await page.keyboard.press("Escape"); await warte(300); };
 const einstellen = async (page, { dunkel, kompakt, feld, fokus }) => imMenue(page, async () => {
   await page.getByRole("tab", { name: dunkel ? "Dunkel" : "Hell" }).click();
   await page.getByRole("tab", { name: kompakt ? "Kompakt" : "Komfortabel" }).click();
@@ -239,7 +239,7 @@ try {
     console.log("Menüs");
     const { ctx, page } = await neueSeite(browser, tL, { width: 1440, height: 900 });
     await page.goto(BASIS + "/"); await page.waitForSelector("main#inhalt", { timeout: 60000 }); await warte(700);
-    await page.locator(".ansichtknopf").click(); await warte(300);
+    await page.locator(".kopfleiste .avatarknopf").first().click(); await page.getByRole("menuitem", { name: "Ansicht" }).click(); await warte(300);
     await bild(page, "menue-ansicht.jpg", "Ansicht-Menü geöffnet (Dichte, Fokus, Feldmodus, Erscheinungsbild)", "Organisationsleitung", "1440 hell", { voll: false });
     await page.keyboard.press("Escape"); await warte(300);
     const konto = page.locator(".kopfleiste button, .kopfblock button").filter({ hasText: /^[A-ZÄÖÜ]{2}$/ }).last();

@@ -95,11 +95,12 @@ for (const [name, sitz, ich] of [["Planung", PLANER, "p1"], ["Leitung", LEITUNG,
         else expect(b.mandanten[0][f], f).toBeUndefined();
       }
     });
-    it(name === "Planung" ? "eigener Tarifeintrag: nicht sichtbar (B2)" : "oben nur der Eintrag des eigenen Tarifs, nicht die Preisliste (B2)", () => {
+    /* W14 I-1: die Tarifkopie (db.tarife) bestimmt seit der Preisquelle keinen Preis mehr — auch der eigene Eintrag geht
+       nicht mehr an die Leitung (vorher: nur der eigene Tarifeintrag). */
+    it("Tarifkopie: nicht sichtbar, auch nicht der eigene Eintrag (B2, W14 I-1)", () => {
       const g = { ...bestand(), tarife: [{ id: "pro", preis: 49 }, { id: "t1", preis: 99 }] };
       const x = bestandFuerRolle(g, sitz);
-      if (name === "Planung") expect(x.tarife).toBeUndefined();
-      else expect(x.tarife).toEqual([{ id: "pro", preis: 49 }]);
+      expect(x.tarife).toBeUndefined();
     });
     it("Preisgrundlage und Tarife lassen sich nicht schreiben (B2)", () => {
       const g = { ...bestand(), tarife: [{ id: "pro", preis: 49 }] };

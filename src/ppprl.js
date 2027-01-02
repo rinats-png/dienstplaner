@@ -93,10 +93,17 @@ const SAETZE = [
    Mindesterfüllung; darunter greifen Vergütungsabschläge. */
 export const MINDESTERFUELLUNG = 0.90;
 
+const ISO_TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const isoTagGueltig = (datum) => {
+  if (typeof datum !== "string" || !ISO_TAG_RE.test(datum)) return false;
+  const parsed = new Date(`${datum}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === datum;
+};
+
 /** Der Regelsatz, der an diesem Tag galt. */
 export function satzAm(datum) {
-  const d = String(datum || "");
-  return SAETZE.find((s) => s.ab <= d && (!s.bis || s.bis >= d)) || null;
+  if (!isoTagGueltig(datum)) return null;
+  return SAETZE.find((s) => s.ab <= datum && (!s.bis || s.bis >= datum)) || null;
 }
 
 /**
@@ -107,10 +114,14 @@ export function richtwerte(bereich, art, datum, eigene) {
   const satz = satzAm(datum);
   const schluessel = `${bereich}|${art}`;
   const grund = satz && satz.werte[schluessel];
-  if (!grund && !eigene) return null;
-  const werte = { ...(grund || {}), ...((eigene && eigene[schluessel]) || {}) };
+  const eigenSatz = eigene && typeof eigene === "object" && !Array.isArray(eigene)
+    && Object.prototype.hasOwnProperty.call(eigene, schluessel)
+    && eigene[schluessel] && typeof eigene[schluessel] === "object" && !Array.isArray(eigene[schluessel])
+    ? eigene[schluessel] : null;
+  if (!grund && (!eigenSatz || !Object.keys(eigenSatz).length)) return null;
+  const werte = { ...(grund || {}), ...(eigenSatz || {}) };
   return { werte, fassung: satz ? satz.fassung : "eigene Vorgabe der Einrichtung",
-    eigen: !!(eigene && eigene[schluessel]) };
+    eigen: !!eigenSatz };
 }
 
 /**
@@ -139,27 +150,31 @@ export function pruefeWoche(lage) {
       text: `Für ${b.name} liegen keine Richtwerte vor. Sie müssen hinterlegt werden, `
         + "bevor sich etwas beurteilen lässt." };
 
-  if (patienten === null || patienten === undefined || patienten === ""
-      || !Number.isFinite(Number(patienten)))
+  const istZahlWert = (x) => (typeof x === "number" || (typeof x === "string" && x.trim() !== ""))
+    && Number.isFinite(Number(x));
+  if (!istZahlWert(patienten) || Number(patienten) < 0)
     return { urteil: "grau", grund: "keinePatientenzahl", bereich: b, richtwerte: rw,
       text: `${b.name}: Ohne die Zahl der Patientinnen und Patienten lässt sich die `
         + "Vorgabe nicht prüfen. Nicht bewertbar ist nicht dasselbe wie erfüllt." };
 
-  const pat = Number(patienten);
+  const pat = Number(patienten) || 0;
+  const minObj = minuten && typeof minuten === "object" && !Array.isArray(minuten) ? minuten : {};
   const zeilen = [];
   let erfasstIrgendwas = false;
 
   for (const g of BERUFSGRUPPEN) {
-    const soll = Math.round((rw.werte[g.id] || 0) * pat);
-    const rohIst = minuten[g.id];
-    const erfasst = rohIst !== null && rohIst !== undefined && rohIst !== ""
-      && Number.isFinite(Number(rohIst));
+    const rohSoll = rw.werte[g.id];
+    const sollGueltig = typeof rohSoll === "number" && Number.isFinite(rohSoll) && rohSoll >= 0;
+    const soll = sollGueltig ? Math.round(rohSoll * pat) : null;
+    const rohIst = minObj[g.id];
+    const erfasst = istZahlWert(rohIst);
     if (erfasst) erfasstIrgendwas = true;
     const ist = erfasst ? Number(rohIst) : null;
-    const quote = soll > 0 && ist !== null ? ist / soll : null;
+    const quote = soll !== null && soll > 0 && ist !== null ? ist / soll : null;
     zeilen.push({ gruppe: g, soll, ist, erfasst, quote,
       erfuellt: quote === null ? null : quote >= 1,
-      ueberMindest: quote === null ? null : quote >= MINDESTERFUELLUNG });
+      ueberMindest: quote === null ? null : quote >= MINDESTERFUELLUNG,
+      ...(sollGueltig ? {} : { unbestimmt: true }) });
   }
 
   if (!erfasstIrgendwas)
@@ -169,19 +184,39 @@ export function pruefeWoche(lage) {
   const bewertet = zeilen.filter((z) => z.quote !== null);
   const unterMindest = bewertet.filter((z) => !z.ueberMindest);
   const unterSoll = bewertet.filter((z) => !z.erfuellt);
-  const luecken = zeilen.filter((z) => !z.erfasst && z.soll > 0);
+  const unbestimmteRichtwerte = zeilen.filter((z) => z.soll === null);
+  const luecken = zeilen.filter((z) => !z.erfasst && z.soll !== null && z.soll > 0);
 
-  const urteil = unterMindest.length ? "rot" : unterSoll.length ? "gelb" : "gruen";
+  const urteil = unterMindest.length
+    ? "rot"
+    : unbestimmteRichtwerte.length || bewertet.length === 0
+      ? "grau"
+      : unterSoll.length
+        ? "gelb"
+        : "gruen";
   return {
-    urteil, bereich: b, art, richtwerte: rw, patienten: pat, zeilen,
+    urteil,
+    ...(urteil === "grau"
+      ? { grund: unbestimmteRichtwerte.length ? "unvollstaendigeRichtwerte" : "nichtBewertbar" }
+      : {}),
+    bereich: b, art, richtwerte: rw, patienten: pat, zeilen,
     luecken: luecken.map((z) => z.gruppe.name),
     text: urteil === "rot"
       ? `${b.name}: ${unterMindest.map((z) => z.gruppe.name).join(", ")} unter der `
         + `Mindesterfüllung von ${Math.round(MINDESTERFUELLUNG * 100)} Prozent — hier drohen Abschläge.`
-      : urteil === "gelb"
-        ? `${b.name}: ${unterSoll.map((z) => z.gruppe.name).join(", ")} unter der Vorgabe, `
-          + `aber über der Mindesterfüllung.`
-        : `${b.name}: alle Berufsgruppen erfüllen die Vorgabe.`,
+        + (luecken.length ? ` ${luecken.length} Gruppe(n) ohne erfasste Minuten (${luecken.map((z) => z.gruppe.name).join(", ")}).` : "")
+      : urteil === "grau"
+        ? (unbestimmteRichtwerte.length
+          ? `${b.name}: Richtwert für ${unbestimmteRichtwerte.map((z) => z.gruppe.name).join(", ")} `
+            + "fehlt oder ist ungültig — nicht bewertbar."
+          : `${b.name}: Keine bewertbaren Berufsgruppen (z. B. Patientenzahl 0) — Vorgabe nicht bewertbar.`)
+        : urteil === "gelb"
+          ? `${b.name}: ${unterSoll.map((z) => z.gruppe.name).join(", ")} unter der Vorgabe, `
+            + "aber über der Mindesterfüllung."
+            + (luecken.length ? ` ${luecken.length} Gruppe(n) ohne erfasste Minuten (${luecken.map((z) => z.gruppe.name).join(", ")}).` : "")
+          : (luecken.length
+            ? `${b.name}: alle erfassten Berufsgruppen erfüllen die Vorgabe; ${luecken.length} Gruppe(n) ohne erfasste Minuten (${luecken.map((z) => z.gruppe.name).join(", ")}).`
+            : `${b.name}: alle Berufsgruppen erfüllen die Vorgabe.`),
     quelle: rw.fassung,
   };
 }

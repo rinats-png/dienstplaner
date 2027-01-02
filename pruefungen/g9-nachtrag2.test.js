@@ -17,6 +17,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { appQuelle } from "./app-quelle.js";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { kannMerkmal, mandantPaketkosten, paketAufpreisSumme, paketSchalten, pilotSetzen, zustimmungErfassen,
   grundlageErfassen, grundEntziehen, monatsanfang, folgemonatsanfang } from "../src/paketlogik.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -89,8 +90,9 @@ describe("M1: Wieder-Zubuchen nutzt keine alte Zustimmung", () => {
 
   it("Server: ein veralteter Client, der Paket und alte Zustimmung zurückschickt, bekommt keine Rückdatierung", () => {
     const heute = paketTag();
-    const alt = bestand({ pakete: [], preisgestaltung: { pilot: PILOT } });
-    const m = put(alt, (x) => { x.pakete = ["industrie"]; x.paketZustimmungen = [Z("industrie", "2026-01-05")]; });
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-21. */
+    const alt = bestand({ pakete: [], preisgestaltung: { pilot: PILOT }, preisversion: AKTUELLE_PREISVERSION });
+    const m = put(alt, (x) => { x.pakete = ["industrie"]; x.paketZustimmungen = [Z("industrie", "2026-01-05", 99)]; });
     expect(m.pakete).toEqual(["industrie"]);
     expect(m.paketZustimmungen.map((z) => z.datum)).toEqual([heute]);
   });
@@ -190,18 +192,21 @@ describe("M4: Datum — Servertag für neue Einträge, echte Kalenderprüfung", 
 
   it("Server: neue Zustimmungen und Grundlagen bekommen den Servertag, gespeicherte bleiben unverändert", () => {
     const heute = paketTag();
-    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-11-01")] });
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-21, Pflege 49. */
+    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-11-01")], preisversion: AKTUELLE_PREISVERSION });
     const m = put(alt, (x) => {
-      x.paketZustimmungen = [Z("industrie", "2026-11-01"), Z("pflege", "2020-01-01")];
-      x.paketGrundlage = [G("pflege", "2019-05-05")];
+      x.paketZustimmungen = [Z("industrie", "2026-11-01"), Z("pflege", "2020-01-01", 49)];
+      x.paketGrundlage = [G("pflege", "2019-05-05", 49)];
     });
-    expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-11-01"), Z("pflege", heute)]);
-    expect(m.paketGrundlage).toEqual([G("pflege", heute)]);
+    expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-11-01"), Z("pflege", heute, 49)]);
+    expect(m.paketGrundlage).toEqual([G("pflege", heute, 49)]);
   });
 
   it("Server: ein geänderter Preis an einer gespeicherten Zustimmung ist ein neuer Eintrag (Servertag)", () => {
     const heute = paketTag();
-    const alt = bestand({ pakete: ["industrie"], paketZustimmungen: [Z("industrie", "2026-11-01")] });
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): ein neuer Eintrag nur zum aktuellen Preis — deshalb hier umgekehrt: gespeichert
+       zu einem früheren Preis (59), geändert auf den aktuellen (99); weiter ein neuer Eintrag mit Servertag. */
+    const alt = bestand({ pakete: ["industrie"], paketZustimmungen: [Z("industrie", "2026-11-01", 59)], preisversion: AKTUELLE_PREISVERSION });
     const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-11-01", 99)]; });
     expect(m.paketZustimmungen).toEqual([Z("industrie", heute, 99)]);
   });
@@ -346,15 +351,16 @@ describe("N3: Array-Prüfungen und die Paketregel bei /api/bestand-anlegen", () 
     expect(paketfelderGeprueft([], null)).toEqual([]);
   });
 
-  it("paketfelderGeprueft für einen neuen Betrieb: Pakete unter Zustand 5 nur mit Pilot, Daten vom Server", () => {
+  it("paketfelderGeprueft für einen neuen Betrieb: Zustand-5-Pakete (pflege, klinik) erlaubt, Daten vom Server; ohne Freigabe {} nur mit Pilot", () => {
     const heute = paketTag();
-    const m = paketfelderGeprueft({ id: "n", pakete: ["pflege", "klinik"], paketZustimmungen: [Z("pflege", "2020-01-01")],
+    const m = paketfelderGeprueft({ id: "n", pakete: ["pflege", "klinik"], paketZustimmungen: [Z("pflege", "2020-01-01"), Z("klinik", "2020-01-01")],
       preisgestaltung: { pilotHistorie: [{ seit: "2020-01-01", bis: "2020-02-01", von: "B", grund: "g" }] } }, null);
-    expect(m.pakete).toEqual([]);
-    expect(m.paketZustimmungen).toEqual([]);
+    expect(m.pakete).toEqual(["pflege", "klinik"]);
+    expect(m.paketZustimmungen).toEqual([{ ...Z("pflege", heute) }, { ...Z("klinik", heute) }]);
     expect(m.preisgestaltung).toEqual({});
-    const p = paketfelderGeprueft({ id: "n", pakete: ["pflege"], preisgestaltung: { pilot: { ...PILOT, seit: "2020-01-01" } } }, null);
-    expect(p.pakete).toEqual(["pflege"]);
+    expect(paketeNachServerregel([], ["pflege", "klinik"], false, BRANCHENMODULE, {})).toEqual([]);
+    const p = paketfelderGeprueft({ id: "n", pakete: ["klinik"], preisgestaltung: { pilot: { ...PILOT, seit: "2020-01-01" } } }, null);
+    expect(p.pakete).toEqual(["klinik"]);
     expect(p.preisgestaltung.pilot.seit).toBe(heute);
   });
 
@@ -396,9 +402,9 @@ describe("N4: ein Stichtag (Monatsanfang), ein Datumsformat", () => {
     expect(app).toMatch(/const pilot = paketkosten_\.pilot;/);
     expect(app).toMatch(/pilotSetzen\(m, an, paketTag\(\), grund\)/);
     expect(app).toMatch(/zustimmungErfassen\(m0, paket, paketTag\(\), /);
-    expect(app).toMatch(/grundlageErfassen\(m0, paket, paketTag\(\), notiz, "Betreiber"\)/);
+    expect(app).toMatch(/grundlageErfassen\(m0, paket, paketTag\(\), notizRoh, "Betreiber"\)/);
     expect(app).toMatch(/mandantPaketkosten\(m, 0, undefined, undefined, folgemonatsanfang\(paketTag\(\)\)\)\.ohneGrund/);
-    expect(app).toMatch(/\.\.\.\(an \? \{\} : grundEntziehen\(x, paket\)\)/);
+    expect(app).toMatch(/if \(an\) return \{ \.\.\.x, pakete: r\.pakete \};[\s\S]{0,650}if \(hatK\) neuPg = paketKuendigungEntfernen\(\{ \.\.\.x, preisgestaltung: neuPg \}, paket\);[\s\S]{0,120}if \(hatI\) neuPg = inklusivPaketEntfernen\(\{ \.\.\.x, preisgestaltung: neuPg \}, paket\);[\s\S]{0,120}return \{ \.\.\.x, pakete: r\.pakete, \.\.\.grundEntziehen\(x, paket\), \.\.\.\(hatK \|\| hatI \? \{ preisgestaltung: neuPg \} : \{\}\) \};/);
     const pl = quelle("../src/paketlogik.js");
     expect(pl).not.toMatch(/toISOString\(\)/);
     expect(pl).toMatch(/stichtag = monatsanfang\(paketTag\(\)\)/);
@@ -407,10 +413,14 @@ describe("N4: ein Stichtag (Monatsanfang), ein Datumsformat", () => {
 
 /* ------------------------------ N5/N6 ---------------------------------- */
 describe("N5/N6: Texte und Nachweis", () => {
-  it("N5: Selbststart Sicherheit bewirbt Nutzbares „nach Freischaltung“ wie Pflege und Klinik", () => {
-    const z = quelle("../src/main.jsx").split("\n").find((x) => /^\s*\["sicherheit", "/.test(x));
-    expect(z).toMatch(/nach Freischaltung/);
-    expect(z).toMatch(/in Vorbereitung/);
+  it("N5: Selbststart Sicherheit bewirbt Nutzbares „nach Freischaltung“ dynamisch über paketHinweis", () => {
+    const src = quelle("../src/main.jsx");
+    const z = src.split("\n").find((x) => /^\s*\["sicherheit", "/.test(x));
+    expect(src).toMatch(/const paketHinweis = \(id\) => \(paketBuchbar\(id\)[\s\S]*?: "im Pilot nach Freischaltung durch den Betreiber"\);/);
+    expect(src).toMatch(/\.map\(\(\[id, titel, text\]\) => \[id, titel, id === "sonstige" \? text : `\$\{text\} \$\{paketHinweis\(id\)\}`\]\)/);
+    /* E-6 E6-2: das Wachbuch ist technisch fertig (Pilot) — nicht mehr „in Vorbereitung“. */
+    expect(z).toMatch(/Wachbuch/);
+    expect(z).not.toMatch(/in Vorbereitung/);
   });
 
   it("N6: Nachweis §7.1 nennt fünf kann-Aufrufer, nicht „die einzigen zwei“", () => {
@@ -418,6 +428,8 @@ describe("N5/N6: Texte und Nachweis", () => {
     expect(d).not.toMatch(/die einzigen zwei `kann`-Aufrufer/);
     expect(d).toMatch(/fünf `kann`-Aufrufer/);
     const app = appQuelle();
-    expect((app.match(/\bkann\(/g) || []).length).toBe(5);
+    /* Seit 17.12.2026 ein sechster Aufrufer (dienstarten.jsx: Fachkraftanteil je Dienstart nur mit wirkendem Modul); Nachweis §7.1 nennt ihn unten. */
+    /* Seit 17.12.2026 ein siebter Aufrufer (befunde.mjs: Fachkraftquote je Dienstart für den Planer, nur mit wirkendem Modul). */
+    expect((app.match(/\bkann\(/g) || []).length).toBe(7);
   });
 });

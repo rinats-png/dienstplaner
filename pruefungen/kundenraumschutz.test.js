@@ -581,7 +581,11 @@ describe("Review 2, M1/N5: Ende der Raumlöschung", () => {
     expect(gesperrt.status).toBe(409);
     /* Wiederholung über die Betreiberkonsole (idempotent, auch ohne Kern). */
     const l = await rufen(daten, "/api/anmelden", { zugangscode: OP });
-    const w = await rufen(daten, "/api/raum-loeschen", { bestand: raum, bestaetigung: raum }, l.token);
+    const vorab = await daten(new Request(`http://${WIRT}/api/raum-loeschen-vorschau?bestand=${raum}`,
+      { headers: { host: WIRT, authorization: `Bearer ${l.token}`, "x-forwarded-for": "10.71.250.1" } }), {});
+    const v = await vorab.json();                                          // W14: halb gelöscht gilt als Kundenraum
+    expect([v.art, v.bestaetigung]).toEqual(["kunde", `KUNDENRAUM ${raum}`]);
+    const w = await rufen(daten, "/api/raum-loeschen", { bestand: raum, bestaetigung: v.bestaetigung, vorschau: v.stand }, l.token);
     expect(w.status, w.text).toBe(200);
     expect(await laden().get(`loeschung:${raum}`, { type: "json" })).toBeNull();
     await raumAnlegen(raum);

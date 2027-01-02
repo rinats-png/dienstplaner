@@ -1,0 +1,36 @@
+{
+  "hinweis": "100 % synthetische Schichtplan-Beispieldaten (Früh, Spät, Nacht, Bereitschaft) inkl. absichtlicher Konfliktfälle.",
+  "dienstarten": [
+    { "kurz": "F", "name": "Frühdienst", "start": "06:00", "ende": "14:00" },
+    { "kurz": "S", "name": "Spätdienst", "start": "14:00", "ende": "22:00" },
+    { "kurz": "N", "name": "Nachtdienst", "start": "22:00", "ende": "06:00" },
+    { "kurz": "BD", "name": "Bereitschaftsdienst", "start": "18:00", "ende": "06:00" },
+    { "kurz": "-", "name": "Frei", "start": null, "ende": null }
+  ],
+  "konfliktfaelle": [
+    "QAB-0010 2026-12-15/16: Ruhezeit 8 h (Spät -> Früh, unter 11 h)",
+    "QAB-0011 2026-12-15/16: Ruhezeit 0 h (Nacht -> Früh)",
+    "QAE-0021 2026-12-14: Doppelbelegung (F + S am selben Tag)",
+    "QAB-0012 2026-12-14..20: 7 Arbeitstage in Folge"
+  ],
+  "eintraege": [
+    { "personalnummer": "QAB-0010", "datum": "2026-12-14", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Normaler Frühdienst" },
+    { "personalnummer": "QAB-0010", "datum": "2026-12-15", "dienst": "S", "start": "14:00", "ende": "22:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Normaler Spätdienst" },
+    { "personalnummer": "QAB-0010", "datum": "2026-12-16", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Konflikt: Ruhezeit nur 8 h nach Spätdienst" },
+    { "personalnummer": "QAB-0011", "datum": "2026-12-14", "dienst": "N", "start": "22:00", "ende": "06:00", "einheit": "Wohnbereich B", "posten": null, "hinweis": "Normaler Nachtdienst" },
+    { "personalnummer": "QAB-0011", "datum": "2026-12-15", "dienst": "N", "start": "22:00", "ende": "06:00", "einheit": "Wohnbereich B", "posten": null, "hinweis": "Normaler Nachtdienst" },
+    { "personalnummer": "QAB-0011", "datum": "2026-12-16", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich B", "posten": null, "hinweis": "Konflikt: 0 h Ruhezeit nach Nachtdienst" },
+    { "personalnummer": "QAE-0020", "datum": "2026-12-14", "dienst": "BD", "start": "18:00", "ende": "06:00", "einheit": "Klinik West 1", "posten": null, "hinweis": "Bereitschaftsdienst" },
+    { "personalnummer": "QAE-0020", "datum": "2026-12-15", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Klinik West 1", "posten": null, "hinweis": "Folgetag nach Bereitschaft prüfen" },
+    { "personalnummer": "QAE-0021", "datum": "2026-12-14", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Objekt Nord 2", "posten": "po-1", "hinweis": "Doppelbelegung Eintrag 1" },
+    { "personalnummer": "QAE-0021", "datum": "2026-12-14", "dienst": "S", "start": "14:00", "ende": "22:00", "einheit": "Objekt Nord 2", "posten": "po-2", "hinweis": "Konflikt: Doppelbelegung derselben Person am selben Tag" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-14", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Serie Tag 1" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-15", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Serie Tag 2" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-16", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Serie Tag 3" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-17", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Serie Tag 4" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-18", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Serie Tag 5" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-19", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Serie Tag 6" },
+    { "personalnummer": "QAB-0012", "datum": "2026-12-20", "dienst": "F", "start": "06:00", "ende": "14:00", "einheit": "Wohnbereich A", "posten": null, "hinweis": "Konflikt: 7. Arbeitstag in Folge" },
+    { "personalnummer": "QAB-0013", "datum": "2026-12-14", "dienst": "-", "start": null, "ende": null, "einheit": "Wohnbereich A", "posten": null, "hinweis": "Bewusster freier Tag" }
+  ]
+}

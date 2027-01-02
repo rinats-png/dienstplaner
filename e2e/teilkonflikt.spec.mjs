@@ -33,6 +33,7 @@ test.describe("WP-48.5 Konfliktfenster der Teilspeicherung", () => {
     test.setTimeout(150_000);
     let modus = "konflikt";
     let erwarteDichte = null;   // nur die Änderung dieses Tests bekommt den Konflikt (nicht ein automatischer Lauf beim Öffnen)
+    let fremdVorname = null;    // unabhängige fremde Änderung im 409 (muss zusammengeführt mitgehen)
     const posts = [];
     let puts = 0;
     page.on("request", (r) => { if (r.method() === "PUT" && new URL(r.url()).pathname === "/api/bestand") puts += 1; });
@@ -52,7 +53,15 @@ test.describe("WP-48.5 Konfliktfenster der Teilspeicherung", () => {
       const personen = rumpf && rumpf.kern && rumpf.kern.personen;
       if (modus === "konflikt" && personen && erwarteDichte && personen.wert.some((p) => p && p.dichte === erwarteDichte)) {
         modus = "danach";
-        const fremd = personen.wert.map((p, i) => (i === 0 ? { ...p, vorname: `${p.vorname || ""}x` } : p));
+        /* Seit B-TW1 (docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md) führt die Oberfläche je Person × Eigenschaft zusammen. Damit das
+           Fenster erscheint, braucht es einen echten Widerspruch: „jemand anderes“ hat dieselbe Dichte anders gesetzt (dritter
+           Wert). Die zweite fremde Änderung (Vorname der ersten Person) ist unabhängig und muss ohne Frage erhalten bleiben. */
+        const fremd = personen.wert.map((p, i) => {
+          let q = p && p.dichte === erwarteDichte ? { ...p, dichte: "fremd-dichte" } : p;
+          if (i === 0) q = { ...q, vorname: `${q.vorname || ""}x` };
+          return q;
+        });
+        fremdVorname = fremd[0].vorname;
         return route.fulfill({ status: 409, json: { fehler: "konflikt", code: "TEILE_KONFLIKT", epoche: "e2e-epoche", versionen: {},
           konflikt: { zellen: [], kern: [{ feld: "personen", aktuell: fremd, version: V }] } } });
       }
@@ -74,7 +83,9 @@ test.describe("WP-48.5 Konfliktfenster der Teilspeicherung", () => {
     await dichte();
     const fenster = page.getByRole("dialog", { name: /gleichzeitig geändert/ });
     await expect(fenster).toBeVisible({ timeout: 20000 });
-    const gruppe = fenster.getByRole("group", { name: "Stammdaten: Personal" });
+    /* Eine Frage je Person × Eigenschaft (nicht mehr „Stammdaten: Personal“), nur für den echten Widerspruch. */
+    await expect(fenster.getByRole("group")).toHaveCount(1);
+    const gruppe = fenster.getByRole("group", { name: /^Anzeigeeinstellung von .+: Dichte$/ });
     await expect(gruppe).toBeVisible();
     await expect(fenster.getByRole("button", { name: /übernehmen/i })).toHaveCount(0);   // kein „alles übernehmen"
     const speichern = fenster.getByRole("button", { name: "Entscheidungen speichern" });
@@ -90,6 +101,10 @@ test.describe("WP-48.5 Konfliktfenster der Teilspeicherung", () => {
     await expect(fenster).toBeHidden();
     await expect.poll(() => posts.length, { timeout: 20000 }).toBeGreaterThan(vorher);
     expect(posts[posts.length - 1].kern && posts[posts.length - 1].kern.personen.basis).toBe(V);
+    /* „Meins setzen“ betrifft nur die Dichte; die unabhängige fremde Änderung geht zusammengeführt mit (kein stilles Überschreiben). */
+    const gesendet = posts[posts.length - 1].kern.personen.wert;
+    expect(gesendet[0].vorname).toBe(fremdVorname);
+    expect(gesendet.some((p) => p && p.dichte === erwarteDichte)).toBe(true);
     expect(JSON.stringify(posts)).not.toMatch(/"(einstempeln|istEingefroren|monatsabschluss)"/);
 
     /* 2. Neu laden (Epoche anders): Liste, Sicherung als Datei ohne Netz */

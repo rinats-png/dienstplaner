@@ -228,6 +228,47 @@ describe("Bibliothek mit fester Uhr: Frist, Tagesgrenzen, Test-/Demoräume", () 
     expect(ergebnisse.filter((r) => r.ok)).toHaveLength(MB.TAG_JE_ADRESSE);
     expect(ergebnisse.slice(MB.TAG_JE_ADRESSE).every((r) => r.grund === "kontingent")).toBe(true);
   });
+  it("gleichzeitige Anforderungen derselben Person: genau eine Mail, ihr Code gilt", async () => {
+    const tag = FEST + 9 * 24 * 3600_000;
+    const m = { id: "m-par", name: "par", personen: [] };
+    const p = { id: "par1", email: "par1@kunde.example" };
+    const r = await Promise.all(Array.from({ length: 5 }, () => MB.bestaetigungAnfordern(laden(), { raum: "rpar", m, p, jetzt: tag })));
+    expect(post.mails).toHaveLength(1);
+    expect(r.filter((x) => x.ok)).toHaveLength(1);
+    expect(r.filter((x) => !x.ok).every((x) => x.grund === "warten")).toBe(true);
+    expect(await MB.bestaetigen(laden(), { raum: "rpar", m, p, code: codeAus(post.mails[0]), jetzt: tag + 1000 })).toEqual({ ok: true });
+  });
+  it("FB5-09: gleichzeitiges Einlösen ist serialisiert — Fehlversuche zählen einzeln, Code gilt nur einmal", async () => {
+    const basis = laden();
+    const verzoegert = {
+      get: async (k, o) => { const w = await basis.get(k, o); await new Promise((r) => setTimeout(r, 20)); return w; },
+      setJSON: (k, v) => basis.setJSON(k, v),
+      delete: (k) => basis.delete(k),
+    };
+    const tag = FEST + 11 * 24 * 3600_000;
+    const m = { id: "m-toctou", name: "toctou", personen: [] };
+    const p1 = { id: "tc1", email: "tc1@kunde.example" };
+    expect(await MB.bestaetigungAnfordern(basis, { raum: "rtc", m, p: p1, jetzt: tag })).toMatchObject({ ok: true });
+    const code1 = codeAus(post.mails.at(-1));
+    await Promise.all(Array.from({ length: 3 }, () => MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p1, code: "ZZZZ-ZZZZ-ZZZZ", jetzt: tag + 1000 })));
+    expect((await basis.get(MB.codeSchluessel("rtc", m.id, p1.id), { type: "json" }))?.fehlversuche).toBe(3);
+    await Promise.all(Array.from({ length: 2 }, () => MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p1, code: "ZZZZ-ZZZZ-ZZZZ", jetzt: tag + 1000 })));
+    expect(await basis.get(MB.codeSchluessel("rtc", m.id, p1.id), { type: "json" })).toBeNull();
+    expect(await MB.bestaetigen(basis, { raum: "rtc", m, p: p1, code: code1, jetzt: tag + 1000 })).toEqual({ ok: false, grund: "ungueltig" });
+
+    const p2 = { id: "tc2", email: "tc2@kunde.example" };
+    expect(await MB.bestaetigungAnfordern(basis, { raum: "rtc", m, p: p2, jetzt: tag })).toMatchObject({ ok: true });
+    const code2 = codeAus(post.mails.at(-1));
+    const parallel = await Promise.all([
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: code2, jetzt: tag + 1000 }),
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: code2, jetzt: tag + 1000 }),
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: "ZZZZ-ZZZZ-ZZZZ", jetzt: tag + 1000 }),
+      MB.bestaetigen(verzoegert, { raum: "rtc", m, p: p2, code: "YYYY-YYYY-YYYY", jetzt: tag + 1000 }),
+    ]);
+    expect(parallel.filter((x) => x.ok)).toHaveLength(1);
+    expect(parallel.filter((x) => !x.ok).every((x) => x.grund === "ungueltig")).toBe(true);
+    expect(await basis.get(MB.codeSchluessel("rtc", m.id, p2.id), { type: "json" })).toBeNull();
+  });
   it("je Betrieb höchstens 30 am Tag", async () => {
     const tag = FEST + 5 * 24 * 3600_000;
     const m = { id: "m-gross", name: "G", personen: [] };
@@ -421,27 +462,288 @@ describe("Folgepunkt N4: Anonymisieren räumt die Bestätigung sofort", () => {
   });
 });
 
+/** Alle .mjs-Dateien unter server/ (relativ zur Wurzel). */
+async function serverDateien() {
+  const dateien = [];
+  const sammeln = async (dir) => {
+    for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) await sammeln(p); else if (e.name.endsWith(".mjs")) dateien.push(p);
+    }
+  };
+  await sammeln("server");
+  return dateien;
+}
+
+/** Versendet eine Quelldatei Mail? Jeder Import aus post.mjs oder post-smtp.mjs zählt, außer den reinen Hilfen ohne
+ *  Versand (Adresse der Anwendung, Linkprüfung, Fehlerklassen, Status). Auch Sammel-, Vorgabe- und dynamische Importe
+ *  sowie ein direkter Weg zum Anbieter zählen; so fällt jeder neue Versandweg auf. */
+const OHNE_VERSAND = new Set([
+  "anwendungsAdresse", "pruefLinkErlaubt", "mailKlasse", "mailFehler", "smtpStatus", "smtpKonfig",
+  "mailwegKonfiguriert", "resendAbsenderGueltig", "istResendSandboxAbsender", "retryAfterSekunden",
+]);
+function versendetMail(t) {
+  if (/api\.resend\.com|\bsendeSmtp\b|\bbaueNachricht\b/.test(t)) return true;
+  /* Eigene Verbindung (SMTP am Mailweg vorbei); reine Adressprüfungen wie BlockList/isIP zählen nicht. */
+  for (const m of t.matchAll(/import\s+([^;]*?)\s+from\s*["']node:(net|tls)["']/g))
+    if (!/^\{[^}]*\}$/.test(m[1].trim()) || /\b(connect|createConnection|Socket|TLSSocket)\b/.test(m[1])) return true;
+  if (/import\s*\(\s*["'][^"']*post(-smtp)?\.mjs["']\s*\)/.test(t)) return true;
+  for (const m of t.matchAll(/import\s+([^;]*?)\s+from\s*["'][^"']*\/?post(-smtp)?\.mjs["']/g)) {
+    const benannt = /^\{([^}]*)\}$/.exec(m[1].trim());
+    if (!benannt) return true;                                   // Vorgabe- oder Sammelimport
+    const namen = benannt[1].split(",").map((x) => x.trim().split(/\s+as\s+/)[0]).filter(Boolean);
+    if (namen.some((n) => !OHNE_VERSAND.has(n))) return true;
+  }
+  return false;
+}
+
+describe("Wächter: Erkennung eines Versandwegs", () => {
+  it("erkennt benannte, umbenannte, Sammel-, Vorgabe- und dynamische Importe sowie den Anbieter direkt", () => {
+    for (const t of ['import { sendeMail } from "./post.mjs";', 'import { sendeMail as m } from "../lib/post.mjs";',
+      'import * as post from "./post.mjs";', 'import post from "./post.mjs";', 'const p = await import("./post.mjs");',
+      'import { sendeSmtp } from "./post-smtp.mjs";', 'fetch("https://api.resend.com/emails")', 'import net from "node:net";', 'import { connect } from "node:tls";',
+      'import { anwendungsAdresse, sendeMail } from "./post.mjs";',
+      'import { mailwegKonfiguriert, sendeMail } from "./post.mjs";'])
+      expect(versendetMail(t), t).toBe(true);
+    for (const t of ['import { smtpStatus } from "./post-smtp.mjs";', 'import { anwendungsAdresse } from "./post.mjs";',
+      'import { mailwegKonfiguriert, retryAfterSekunden } from "./post.mjs";',
+      'import { bremse } from "./schutz.mjs";', 'import { BlockList, isIP } from "node:net";'])
+      expect(versendetMail(t), t).toBe(false);
+  });
+});
+
 describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen nie an person.email", () => {
-  it("nur registrierung.mjs (Konto-Adresse), versand.mjs (Hinweis ohne Geheimnis) und mailbestaetigung.mjs verschicken Mail", async () => {
-    const dateien = [];
-    const sammeln = async (dir) => {
-      for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
-        const p = `${dir}/${e.name}`;
-        if (e.isDirectory()) await sammeln(p); else if (e.name.endsWith(".mjs")) dateien.push(p);
-      }
-    };
-    await sammeln("server");
+  it("nur registrierung.mjs, passwortzuruecksetzen.mjs und verlustbenachrichtigung.mjs (Konto-Adresse, auch Benachrichtigung ohne Link), versand.mjs (Hinweis ohne Geheimnis), mailbestaetigung.mjs, kontofaktor-benachrichtigung.mjs (bestätigte Kontoadresse, ohne Code) und funktionen/kontakt.mjs (nur das eigene Postfach) verschicken Mail", async () => {
+    const dateien = await serverDateien();
     const nutzer = [];
     for (const d of dateien) {
-      const t = await readFile(path.join(WURZEL, d), "utf8");
-      if (/import\s*\{[^}]*\bsendeMail\b[^}]*\}\s*from\s*["'][^"']*post\.mjs["']/.test(t) || /\bsendeSmtp\b/.test(t) && !d.endsWith("post.mjs") && !d.endsWith("post-smtp.mjs"))
-        nutzer.push(d);
+      if (d === "server/lib/post.mjs" || d === "server/lib/post-smtp.mjs") continue;
+      /* sidecar.mjs und altplan-upload.mjs nutzen node:net ausschließlich für lokales ClamAV/Sidecar TCP (kein Mailversand). */
+      if (d === "server/lib/intelligence/lokal-dokument/sidecar.mjs" || d === "server/funktionen/altplan-upload.mjs") {
+        const sq = await readFile(path.join(WURZEL, d), "utf8");
+        expect(sq).not.toMatch(/post(-smtp)?\.mjs|api\.resend\.com|\bsendeSmtp\b|\bbaueNachricht\b|MAIL FROM|RCPT TO/i);
+        continue;
+      }
+      /* zustellung.mjs importiert nur smtpStatus aus post-smtp.mjs und resendAbsenderGueltig aus post.mjs für Bereitschaftsanzeige (/zustellung/schluessel), kein eigener Versand. */
+      if (d === "server/funktionen/zustellung.mjs") {
+        const sq = await readFile(path.join(WURZEL, d), "utf8");
+        expect(sq).not.toMatch(/api\.resend\.com|\bsendeSmtp\b|\bsendeMail\b|\bbaueNachricht\b|MAIL FROM|RCPT TO/i);
+        expect(sq).toMatch(/import\s*\{\s*smtpStatus\s*\}\s*from\s*["']\.\.\/lib\/post-smtp\.mjs["']/);
+        expect(sq).toMatch(/import\s*\{\s*resendAbsenderGueltig\s*\}\s*from\s*["']\.\.\/lib\/post\.mjs["']/);
+        expect(sq.match(/post-smtp\.mjs/g) || []).toHaveLength(1);
+        expect(sq.match(/post\.mjs/g) || []).toHaveLength(1);
+        expect(versendetMail(sq)).toBe(false);
+        continue;
+      }
+      if (versendetMail(await readFile(path.join(WURZEL, d), "utf8"))) nutzer.push(d);
     }
-    expect(nutzer.sort()).toEqual(["server/lib/mailbestaetigung.mjs", "server/lib/registrierung.mjs", "server/lib/versand.mjs"]);
+    /* Jede weitere Datei mit Mailversand macht diese Liste rot. Aufnehmen erst nach Prüfung: Empfänger nur eine
+       bestätigte Adresse oder das eigene Postfach, kein Geheimnis und kein Code im Text, keine Kopfzeile aus
+       ungeprüfter Eingabe, Drosselung. Die Begründung je Weg steht unten als eigene Prüfung.
+       W4 (Auftrag Koordinator 03.12.): kontakt.mjs (E-10) und kontofaktor-benachrichtigung.mjs (E-16) aufgenommen.
+       Nr. 32/33 (geprüft 13.12.): alarm-kanaele.mjs sendet nur an die vom Betreiber in der Konsole hinterlegte eigene Adresse, fester Text.
+       Stapeleinladung (geprüft 18.12.): einladung-stapel.mjs (Schalter CENTRIC_EINLADUNG_STAPEL, Vorgabe aus) schickt den Einladungslink der
+       Leitung nur an die von der Person selbst bestätigte Adresse (adresseBestaetigt, in jedem Modus von CENTRIC_MAILBESTAETIGUNG, wie bei
+       Registrierung und Passwortlink), nur nach einladungAusstellen (Rolle, Mandant, Bremse); das Token liegt nie in der Ablage und wird der Leitung nie gezeigt.
+       Rechnungsversand (PR #924, geprüft 28.12.): abrechnung/rechnung-versand-archiv.mjs versendet ausschließlich Kundenrechnungen an die im
+       Kundenstamm hinterlegte Rechnungsadresse (nie person.email, nie Zugangsdaten/Codes), hinter harter Sperre AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN = false,
+       mit empfaengerAdressePruefen(), Header-Injection-Schutz, Idempotenz- und Retry-Limit.
+       OP-09 (geprüft 01.01.): preiserinnerungen.mjs (nur über preiswiedervorlage.mjs kontaktAdresse()/adresseBestaetigt + adressBindung bzw.
+       internerAlarmEmpfaengerPruefen mit Allowlist), sla-ablage.mjs (Schalter CENTRIC_SLA_WARTUNGSMAIL, nur kontaktPaar() mit bestaetigtAm()),
+       vertragsereignis-lauf.mjs (nur kontaktPaar() mit bestaetigtAm(), Abgleich vor Versand) und vertragsereignis-anschluss.mjs
+       (Schalter CENTRIC_VERTRAGSBENACHRICHTIGUNG, interne Alarme nur über internerAlarmEmpfaengerPruefen mit Allowlist ohne Vertragsdaten). */
+    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/abrechnung/rechnung-versand-archiv.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/einladung-stapel.mjs",
+      "server/lib/kontofaktor-benachrichtigung.mjs", "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
+      "server/lib/preiserinnerungen.mjs", "server/lib/registrierung.mjs", "server/lib/sla-ablage.mjs",
+      "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs", "server/lib/vertragsereignis-anschluss.mjs",
+      "server/lib/vertragsereignis-lauf.mjs"]);
+    /* OP-09 Mail-Wächter: nie person.email/p.email, immer Bestätigungs- oder Allowlist-Prüfung. */
+    for (const op09Datei of [
+      "server/lib/preiserinnerungen.mjs",
+      "server/lib/sla-ablage.mjs",
+      "server/lib/vertragsereignis-anschluss.mjs",
+      "server/lib/vertragsereignis-lauf.mjs",
+    ]) {
+      const code = (await readFile(path.join(WURZEL, op09Datei), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      expect(code, op09Datei).not.toMatch(/\bperson\.email\b|\bp\.email\b/);
+    }
+    expect(await readFile(path.join(WURZEL, "server/lib/sla-ablage.mjs"), "utf8")).toContain("bestaetigtAm(");
+    expect(await readFile(path.join(WURZEL, "server/lib/preiserinnerungen.mjs"), "utf8")).toContain("internerAlarmEmpfaengerPruefen(");
+    expect(await readFile(path.join(WURZEL, "server/lib/preiserinnerungen.mjs"), "utf8")).toContain("kontaktAdresse(");
+    expect(await readFile(path.join(WURZEL, "server/lib/vertragsereignis-anschluss.mjs"), "utf8")).toContain("internerAlarmEmpfaengerPruefen(");
+    expect(await readFile(path.join(WURZEL, "server/lib/vertragsereignis-lauf.mjs"), "utf8")).toContain("kontakte(v)");
+    /* Rechnungsversand: nie person.email, harte Live-Sperre false, Empfängerprüfung Pflicht. */
+    const rvCode = (await readFile(path.join(WURZEL, "server/lib/abrechnung/rechnung-versand-archiv.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(rvCode).not.toMatch(/\bperson\.email\b|\bp\.email\b/);
+    expect(rvCode).toMatch(/AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN\s*=\s*false/);
+    expect(rvCode).toContain("empfaengerAdressePruefen(");
+    /* Stapeleinladung: Prüfung der bestätigten Adresse hängt an keinem Modus (sonst ginge der Link bei „aus“ an eine ungeprüfte Adresse). */
+    const stapelQuelle = (await readFile(path.join(WURZEL, "server/lib/einladung-stapel.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(stapelQuelle).toContain("adresseBestaetigt(");
+    expect(stapelQuelle).not.toMatch(/mailbestaetigungModus/);
+    /* W6 I.11 Verlustfall: nur an die bestätigte Adresse eines Kontos der Person, nie person.email; ohne Link/Code. */
+    const vb = await readFile(path.join(WURZEL, "server/lib/verlustbenachrichtigung.mjs"), "utf8");
+    const vbCode = vb.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(vbCode).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b|\bbestand\b/);
+    expect(vbCode).not.toMatch(/\bsendeMail\(/);          // nur über den Parameter `mail`
+    expect([...vbCode.matchAll(/const an = ([^;]+);/g)].map((x) => x[1])).toEqual(["String(k.email || k.emailNorm)"]);
+    expect(vbCode).toMatch(/!k\.emailVerifiziertAm/);
+    const { verlustNachricht } = await import("../server/lib/verlustbenachrichtigung.mjs");
+    for (const art of ["eroeffnet", "eingeloest"]) {
+      const n = verlustNachricht(/** @type {any} */ (art), "F-AAAAAAAAAAAAAAAA");
+      for (const t of [n.titel, n.text, n.push]) expect(t).not.toMatch(/https?:\/\/|#token=|otpauth:|\/zuruecksetzen/);
+    }
     const reg = await readFile(path.join(WURZEL, "server/lib/registrierung.mjs"), "utf8");
     expect(reg).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b/);
+    /* Passwort zurücksetzen: nur an die Adresse des Kontos, nie an eine Person eines Betriebs. */
+    const zr = await readFile(path.join(WURZEL, "server/lib/passwortzuruecksetzen.mjs"), "utf8");
+    expect(zr).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b/);
+    /* Jeder Versandaufruf (Link-Mail und Benachrichtigung „Passwort geändert"), auch ohne await: nur Kontoadresse. */
+    expect([...zr.matchAll(/\bversand\(\s*([^,]+),/g)].map((x) => x[1]))
+      .toEqual(["konto.email || konto.emailNorm", "stand.email || stand.emailNorm"]);
+    expect(zr).not.toMatch(/\bsendeMail\(/);              // nur über den einen Parameter `versand`
+    /* Die Benachrichtigung öffnet nichts: kein Link, kein Token. */
+    const { geaendertMail } = await import("../server/lib/passwortzuruecksetzen.mjs");
+    const g = geaendertMail();
+    expect(g.text).not.toMatch(/https?:\/\/|#token=|\/zuruecksetzen/);
     const mb = await readFile(path.join(WURZEL, "server/lib/mailbestaetigung.mjs"), "utf8");
     expect([...mb.matchAll(/sendeMail\(\s*([A-Za-z_]+)/g)].map((x) => x[1])).toEqual(["an"]);
     expect(mb).toMatch(/const an = personAdresse\(p\);/);
+  });
+
+  it("kontofaktor-benachrichtigung.mjs (E-16): nur an die bestätigte Adresse eines aktiven Kontos, fester Text ohne Code und Link, nur nach gedrosselten oder faktorgeprüften Schritten", async () => {
+    const kf = await readFile(path.join(WURZEL, "server/lib/kontofaktor-benachrichtigung.mjs"), "utf8");
+    const kfCode = kf.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(kfCode).not.toMatch(/\bpersonen\b|\bperson\.email\b|\bp\.email\b|\bbestand\b/);
+    expect(kfCode).not.toMatch(/\bsendeMail\(/);                          // nur über den Parameter `mail`
+    expect([...kfCode.matchAll(/const an = ([^;]+);/g)].map((x) => x[1])).toEqual(["await bestaetigteAdresse(store, accountId)"]);
+    expect(kfCode).toMatch(/k\.status !== "aktiv" \|\| !k\.emailVerifiziertAm/);
+    /* Betreff und Text fest im Modul (keine Eingabe in einer Kopfzeile), ohne Link, Code oder Namen. */
+    expect([...kfCode.matchAll(/await mail\(([^)]*)\)/g)].map((x) => x[1]))
+      .toEqual(["an, n.titel, n.text, { html: n.html, inlineBilder: n.inlineBilder }"]);
+    const { kontofaktorNachricht } = await import("../server/lib/kontofaktor-benachrichtigung.mjs");
+    for (const art of ["code", "eingerichtet", "gewechselt"]) {
+      const n = kontofaktorNachricht(/** @type {any} */ (art));
+      for (const t of [n.titel, n.text]) expect(t).not.toMatch(/https?:\/\/|#token=|otpauth:|[A-Z0-9]{4}-[A-Z0-9]{4}|\d{6}/);
+      expect(n.titel).not.toMatch(/[\r\n]/);
+    }
+    /* Auslöser abschließend: Code nur aus dem gedrosselten Einladungsweg (Bremse „einladung“, dann frische Bestätigung),
+       Einrichten und Wechsel nur nach Passwort und gültigem Faktorcode (Anmeldeweg). Ein neuer Auslöser macht das rot. */
+    const ausloeser = [];
+    for (const d of await serverDateien()) {
+      const t = await readFile(path.join(WURZEL, d), "utf8");
+      for (const m of t.matchAll(/kontofaktorBenachrichtigen\(\s*[^,()]+,\s*[^,()]+,\s*"([a-z]+)"/g)) ausloeser.push(`${d}:${m[1]}`);
+    }
+    expect(ausloeser.sort()).toEqual(["server/lib/accountanmeldung.mjs:eingerichtet", "server/lib/accountanmeldung.mjs:gewechselt",
+      "server/lib/einladungen.mjs:code"]);
+    const ein = await readFile(path.join(WURZEL, "server/funktionen/einladung.mjs"), "utf8");
+    const iB = ein.indexOf('bremse("einladung", k)'), iF = ein.indexOf("frischeBestaetigung(ablage"),
+      iC = ein.indexOf("faktorcodeAusstellen(ablage");
+    expect(iB).toBeGreaterThan(0);
+    expect(iF).toBeGreaterThan(iB);
+    expect(iC).toBeGreaterThan(iF);
+  });
+
+  it("Vertretungsfall (E7-W, W53): Vertragsadresse nur über verlustbenachrichtigung.mjs, nur als bestätigte Kontoadresse im Betrieb, fester Text, gedrosselt", async () => {
+    const ohne = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    const zg = ohne(await readFile(path.join(WURZEL, "server/lib/kontowiederherstellung-zugang.mjs"), "utf8"));
+    expect(zg).not.toMatch(/\bsendeMail\b|post\.mjs/);                 // kein eigener Versand im Verlustweg
+    /* Die Adresse (Betreiberstamm `kontakt`) gilt nur, wenn vertragsKanal sie als bestätigte Kontoadresse findet. */
+    expect([...zg.matchAll(/verlustBenachrichtigen\(\s*([^,]+),/g)].map((x) => x[1]).sort())
+      .toEqual(["await kanaeleDesTraegers(store", "kanaele", "vertragsKanaele"]);   // Träger (Eröffnung, Einlösung), Vertragsadresse
+    expect([...zg.matchAll(/const vertragsKanaele = ([^;]+);/g)].map((x) => x[1].replace(/\s+/g, " ")))
+      .toEqual(["await vertragsKanal(store, { raum: t.raum, mandantId: t.mandantId, betrieb: t.betrieb }, vertragsAn)"]);
+    expect(zg).toMatch(/verlustBenachrichtigen\(vertragsKanaele, "vertretungsfall", r\.fall\)/);
+    /* Drosselung: nur nach der Bremse des Verlustwegs (je Zugang und Herkunft) und nach einer Eröffnung
+       (je Zugang höchstens ein offener Fall, nach Ablehnung gesperrt). */
+    const iB = zg.indexOf('bremsen("verlust"'), iE = zg.indexOf("await fallEroeffnen("), iV = zg.indexOf("vertragsKanal(store");
+    expect(iB).toBeGreaterThan(0);
+    expect(iE).toBeGreaterThan(iB);
+    expect(iV).toBeGreaterThan(iB);
+    expect(zg.indexOf('"vertretungsfall", r.fall')).toBeGreaterThan(iE);
+    const vb = ohne(await readFile(path.join(WURZEL, "server/lib/verlustbenachrichtigung.mjs"), "utf8"));
+    /* vertragsKanal liefert nur, was die Kontoprüfung (aktiv, bestätigt, nicht im Widerrufbuch) im Betrieb fand. */
+    const vk = vb.slice(vb.indexOf("export async function vertragsKanal"), vb.indexOf("\n}\n", vb.indexOf("export async function vertragsKanal")));
+    expect(vk).toMatch(/await bestaetigteAdressen\(store, t\)/);
+    expect(vk).toMatch(/\.filter\(\(a\) => a\.trim\(\)\.toLowerCase\(\) === soll\)/);
+    expect(vk).not.toMatch(/\bmail\(|sendeMail|push:\s*(?!null\b)\S/);
+    const { verlustNachricht } = await import("../server/lib/verlustbenachrichtigung.mjs");
+    const n = verlustNachricht("vertretungsfall", "F-AAAAAAAAAAAAAAAA");
+    for (const t of [n.titel, n.text, n.push]) expect(t).not.toMatch(/https?:\/\/|#token=|otpauth:|\/zuruecksetzen|[A-Z0-9]{4}-[A-Z0-9]{4}-/);
+    expect(n.titel).not.toMatch(/[\r\n]/);
+    expect(n.text).toContain("F-AAAAAAAAAAAAAAAA");
+  });
+
+  it("funktionen/kontakt.mjs (E-10): nur an das eigene Postfach, Kopfzeile nur aus geprüften Einzeilern, gedrosselt, kein Geheimnis", async () => {
+    const kt = await readFile(path.join(WURZEL, "server/funktionen/kontakt.mjs"), "utf8");
+    const ktCode = kt.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(ktCode).not.toMatch(/\bsendeMail\(/);                          // nur über den Parameter `senden`
+    expect([...ktCode.matchAll(/\bsenden\(\s*([^,]+),/g)].map((x) => x[1])).toEqual(["postfach", "p.daten.mail"]);
+    expect(ktCode).toMatch(/if\s*\(kontaktBestaetigungAn\(\)\s*&&\s*r\.trocken\s*!==\s*true\)/);
+    expect([...ktCode.matchAll(/const postfach = ([^;]+);/g)].map((x) => x[1]))
+      .toEqual(['String(process.env.CENTRIC_KONTAKT_POSTFACH || "").trim()']);
+    expect(ktCode).not.toMatch(/\bpersonen\b|\bbestand\b|\bzugangscode\b|\btoken\b|\bgeheimnis\b|\bpfeffer\b/i);
+    /* Drosselung: Bremse je Herkunft vor dem Versand, Zeitmarke einmalig, Gesamtgrenze unmittelbar davor. */
+    const iB = ktCode.indexOf('bremse("kontakt"'), iE = ktCode.indexOf("markeEinloesen("),
+      iG = ktCode.indexOf('gesamtGrenze("kontakt")'), iS = ktCode.indexOf("senden(postfach");
+    expect(iB).toBeGreaterThan(0);
+    expect(iE).toBeGreaterThan(iB);
+    expect(iG).toBeGreaterThan(iE);
+    expect(iS).toBeGreaterThan(iG);
+    /* Kopfzeilen-Einschleusung: Einzeiler mit Zeilenumbruch werden abgewiesen; der Betreff bleibt einzeilig. */
+    const K = await import("../server/lib/kontakt.mjs");
+    const gut = { anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org",
+      nachricht: "Wir planen 40 Personen im Wechseldienst und hätten Fragen.", einwilligung: true };
+    const ok = /** @type {any} */ (K.pruefen(gut));
+    expect(ok.ok).toBe(true);
+    for (const feld of ["name", "mail", "betrieb"])
+      expect(K.pruefen({ ...gut, [feld]: "Probe\r\nBcc: x@example.org" }).ok, feld).toBe(false);
+    const { betreff, text } = K.nachrichtBauen(ok.daten);
+    expect(betreff).not.toMatch(/[\r\n]/);
+    expect(text).not.toMatch(/#token=|otpauth:|\/zuruecksetzen/);
+  });
+});
+
+describe("§ 15: Betriebsrat (persönlich vs. ohne Person) und anonymisierte Person", () => {
+  it("persönlicher BR darf prüfen, anfordern und bestätigen (ohne Quote); BR ohne Person oder mit person='' wird abgewiesen", async () => {
+    await B.bestandSchreiben(laden(), "mb-s15", { version: 9, mandanten: [
+      { id: "m-s15", name: "Haus-S15", einheiten: [{ id: "e1" }], personen: [
+        person("br1", "betriebsrat", { bereich: "ALLE" }),
+        person("br-anon", "betriebsrat", { bereich: "ALLE", anonym: true }),
+      ], abweichungen: {}, notrufe: [], anfragen: [], nachrichten: [] },
+    ] }, { durch: "Pruefung" });
+    const anmelden = async (code, pId) => {
+      await kontoSchreiben(laden(), ablageSchluessel(code), {
+        name: `br ${String(pId)}`, bestand: "mb-s15", rolle: "betriebsrat", person: pId,
+        betrieb: 0, mandantId: "m-s15", angelegt: "2026-01-01T00:00:00.000Z",
+      });
+      const a = await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code } });
+      expect(a.token, JSON.stringify(a)).toBeTruthy();
+      return a.token;
+    };
+    const tPers = await anmelden("MBBR-PERS-0001", "br1");
+    const tLeer = await anmelden("MBBR-LEER-0002", "");
+    const tNull = await anmelden("MBBR-NULL-0003", null);
+
+    expect((await anfrage(zustellung, "/zustellung/schluessel", { methode: "GET", token: tPers })).mailbestaetigung).toBe(true);
+    const sPers = await stand(tPers);
+    expect(sPers.status, sPers.text).toBe(200);
+    expect(JSON.parse(sPers.text)).toEqual({ modus: "angebot", adresse: true, bestaetigt: false, ausstehend: false });
+    expect((await anfordern(tPers)).status).toBe(200);
+    const code = codeAus(post.mails.at(-1));
+    expect(code).toBeTruthy();
+    expect((await einloesen(tPers, code)).status).toBe(200);
+    expect(await stand(tPers)).toMatchObject({ adresse: true, bestaetigt: true, ausstehend: false });
+
+    for (const t of [tLeer, tNull]) {
+      expect((await anfrage(zustellung, "/zustellung/schluessel", { methode: "GET", token: t })).mailbestaetigung).toBe(false);
+      expect((await stand(t)).status).toBe(400);
+      expect((await anfordern(t)).status).toBe(400);
+      expect((await anfrage(zustellung, "/zustellung/status", { methode: "GET", token: t })).status).toBe(400);
+      expect((await anfrage(zustellung, "/zustellung/anmelden", { token: t, rumpf: {} })).status).toBe(400);
+    }
+
+    expect(await MB.bestaetigungStand(laden(), { raum: "mb-s15", m: { id: "m-s15" }, p: { id: "br-anon", email: "a@kunde.example", anonym: true } }))
+      .toEqual({ adresse: false, bestaetigt: false, ausstehend: false });
   });
 });

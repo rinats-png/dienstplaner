@@ -78,6 +78,10 @@ afterEach(() => {
   S.A._pruefhaken.ablage = null;
   S.A._pruefhaken.vorSchreiben = null;
   S.A._pruefhaken.hoechst = null;
+  S.A._pruefhaken.erklaerung = null;
+  S.A._pruefhaken.dauerMs = null;
+  S.A._pruefhaken.vorLesen = null;
+  S.A._vorschlaege.leeren();
   vi.setSystemTime(new Date(T0));
   frei(false);
 });
@@ -164,6 +168,27 @@ describe("0. Grundlage", { timeout: 300000 }, () => {
     expect(v.eintraege.length).toBeGreaterThan(3);
     expect(JSON.stringify(v)).not.toMatch(/Zuname|Stabname|Vorname/);
     for (const e of v.eintraege) expect(e.datum.slice(0, 7)).toBe(YM);
+  });
+});
+
+describe("0a. F13 Erklärtext (WP-I34)", { timeout: 300000 }, () => {
+  it("nur mit Freigabe im Betrieb und ohne Notschalter; sonst fehlt das Feld; keine Namen", async () => {
+    const mitF13 = { ...structuredClone(FREI), funktionen: { F13: { an: true, ...st } } };
+    frei(true);
+    const ohneBetrieb = await vorschlag(await raum());
+    expect([ohneBetrieb.status, "erklaerung" in ohneBetrieb]).toEqual([201, false]);
+    const rNot = await raum({ steuerung: mitF13 });
+    process.env.CENTRIC_KI_NOTSCHALTER = `${rNot.name}/m1`;
+    try {
+      const notAus = await vorschlag(rNot);
+      expect([notAus.status, "erklaerung" in notAus]).toEqual([201, false]);
+    } finally {
+      delete process.env.CENTRIC_KI_NOTSCHALTER;
+    }
+    const an = await vorschlag(await raum({ steuerung: mitF13 }));
+    expect(an.erklaerung.length).toBeGreaterThan(2);
+    expect(an.erklaerung.join(" ")).toContain(`${an.eintraege.length} neue Einteilungen`);
+    expect(an.erklaerung.join(" ")).not.toMatch(/Zuname|Stabname|Vorname/);
   });
 });
 
@@ -1056,5 +1081,117 @@ describe("10. WP-I7 T0: Sichtbarkeitssperre der Planvorschlag-Wege (Betreiberent
     for (const x of ["istEntwurfstag", "planFreigabeAktiv", "freigegebeneMonate"]) expect(q.includes(x), x).toBe(false);
     const p = (await readFile(path.join(WURZEL, "server/lib/planer-aktion.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(p.match(/sichtbarAbsage\(m, /g) || []).toHaveLength(3);   // Vorschlag, Übernahme, Rücknahme
+  });
+
+  it("planerAktionErlaubt weist Intelligence-, Platzhalter- und Support-Sitzungen fail-closed ab", () => {
+    const basis = { rolle: "leitung", demo: false, nurSicherung: false };
+    expect(S.A.planerAktionErlaubt(basis)).toBe(true);
+    expect(S.A.planerAktionErlaubt({ ...basis, intelligence: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, platzhalter: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, support: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, nurSicherung: true })).toBe(false);
+    expect(S.A.planerAktionErlaubt({ ...basis, demo: true })).toBe(false);
+  });
+
+  it("R2: UEBERNAHME_PAUSE drosselt wiederholte schwere Prüfungen, lässt Bestätigung der geprüften Auswahl frei, serialisiert reine Prüfungen und gibt die Ereignisschleife frei", async () => {
+    expect(S.A.UEBERNAHME_PAUSE).toEqual({ abMs: 250, faktor: 4 });
+    const r = await raum();
+    frei(true);
+    const v = await vorschlag(r);
+    expect(v.status).toBe(201);
+
+    /* 1) Parallele reine Prüfungen desselben Raums (zwei Nutzer mit eigenen Vorschlägen): eine prüft, die andere bekommt 429 pruefung-kurz-warten */
+    const v2 = await vorschlag(r, r.t.LT2);
+    expect(v2.status).toBe(201);
+    let freigeben, gestartet;
+    const warten = new Promise((res) => { freigeben = res; });
+    const imLesen = new Promise((res) => { gestartet = res; });
+    S.A._pruefhaken.vorLesen = async () => { gestartet(); await warten; };
+    const pA = uebernehmen(v.vorschlag, [0], r.t.LT, false);
+    await imLesen;
+    const pB = await uebernehmen(v2.vorschlag, [0], r.t.LT2, false);
+    freigeben();
+    S.A._pruefhaken.vorLesen = null;
+    expect([pB.status, pB.code]).toEqual([429, "pruefung-kurz-warten"]);
+    expect((await pA).status).toBe(200);
+
+    /* 2) Lange Prüfung setzt Raum-Pause: weitere unbestätigte Prüfung und ungeprüfte Auswahl -> 429 pruefung-kurz-warten */
+    S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+    const langPruef = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, false);
+    S.A._pruefhaken.dauerMs = null;
+    expect(langPruef.status).toBe(200);
+    const gebremstPruef = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, false);
+    expect([gebremstPruef.status, gebremstPruef.code]).toEqual([429, "pruefung-kurz-warten"]);
+    const gebremstAndere = await uebernehmen(v.vorschlag, [0], r.t.LT, true);
+    expect([gebremstAndere.status, gebremstAndere.code]).toEqual([429, "pruefung-kurz-warten"]);
+
+    /* 3) Bestätigung genau der eben geprüften Auswahl läuft auch in der Pause durch, gibt vor dem Schreiben per setImmediate die Ereignisschleife frei und bleibt atomar */
+    let runden = 0;
+    let rundenVorSchreiben = 0;
+    let aktiv = true;
+    const zaehlen = () => {
+      if (!aktiv) return;
+      runden += 1;
+      setImmediate(zaehlen);
+    };
+    S.A._pruefhaken.vorSchreiben = async () => { rundenVorSchreiben = runden; };
+    setImmediate(zaehlen);
+    const u = await uebernehmen(v.vorschlag, [0, 1], r.t.LT, true);
+    aktiv = false;
+    S.A._pruefhaken.vorSchreiben = null;
+    expect([u.status, u.geschrieben, u.anzahl]).toEqual([200, true, 2]);
+    expect(rundenVorSchreiben).toBeGreaterThanOrEqual(2);
+    const m = await gespeichert(r.name);
+    expect(m.planerRueckgaengig).toHaveLength(1);
+    expect(m.planerRueckgaengig[0].id).toBe(u.uebernahme);
+
+    /* 4) eben.frisch wird vor dem Schreiben verbraucht: nach 503 während aktiver Pause umgeht ein zweites bestaetigt:true UEBERNAHME_PAUSE nicht */
+    const r2 = await raum();
+    const vr = await vorschlag(r2);
+    expect(vr.status).toBe(201);
+    S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+    expect((await uebernehmen(vr.vorschlag, [0], r2.t.LT, false)).status).toBe(200);
+    S.A._pruefhaken.dauerMs = null;
+    S.A._pruefhaken.ablage = kaputtAb(1);
+    const fehl = await uebernehmen(vr.vorschlag, [0], r2.t.LT, true);
+    S.A._pruefhaken.ablage = null;
+    expect([fehl.status, fehl.code]).toEqual([503, "schreiben-fehlgeschlagen"]);
+    const wiederholt = await uebernehmen(vr.vorschlag, [0], r2.t.LT, true);
+    expect([wiederholt.status, wiederholt.code]).toEqual([429, "pruefung-kurz-warten"]);
+
+    /* 5) Nach erfolgreichem Schreiben wird die Raum-Pause gelöst (Abschnittsplanung: nächster Vorschlag direkt prüfbar) */
+    const r3 = await raum();
+    const va = await vorschlag(r3, r3.t.LT);
+    expect(va.status).toBe(201);
+    S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+    expect((await uebernehmen(va.vorschlag, [0], r3.t.LT, false)).status).toBe(200);
+    expect((await uebernehmen(va.vorschlag, [0], r3.t.LT, true)).status).toBe(200);
+    S.A._pruefhaken.dauerMs = null;
+    const vb = await vorschlag(r3, r3.t.LT);
+    expect(vb.status).toBe(201);
+    expect((await uebernehmen(vb.vorschlag, [0], r3.t.LT, false)).status).toBe(200);
+
+    /* 6) Nach eintrag-abgelehnt darf exakt die bereinigte Restauswahl einmalig durch (beliebige andere bleibt 429) */
+    const r4 = await raum();
+    const vc = await vorschlag(r4, r4.t.LT, "2026-11");
+    expect(vc.status).toBe(201);
+    const eAlt = vc.eintraege.find((e) => e.datum === "2026-11-27");
+    const eNeu = vc.eintraege.find((e) => e.datum >= "2026-11-28");
+    expect(Boolean(eAlt && eNeu)).toBe(true);
+    try {
+      vi.setSystemTime(new Date("2026-11-28T00:30:00.000Z"));
+      await frisch(r4);
+      S.A._pruefhaken.dauerMs = S.A.UEBERNAHME_PAUSE.abMs;
+      const abg = await uebernehmen(vc.vorschlag, [eAlt.index, eNeu.index], r4.t.LT, false);
+      S.A._pruefhaken.dauerMs = null;
+      expect([abg.status, abg.code]).toEqual([422, "eintrag-abgelehnt"]);
+      const falsch = await uebernehmen(vc.vorschlag, [eAlt.index], r4.t.LT, false);
+      expect([falsch.status, falsch.code]).toEqual([429, "pruefung-kurz-warten"]);
+      const rest = await uebernehmen(vc.vorschlag, [eNeu.index], r4.t.LT, false);
+      expect(rest.status).toBe(200);
+    } finally {
+      S.A._pruefhaken.dauerMs = null;
+      vi.setSystemTime(new Date(T0));
+    }
   });
 });

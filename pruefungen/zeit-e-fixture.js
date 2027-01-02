@@ -10,10 +10,12 @@ export function zeitEBetrieb(A) {
   /* Feste Kennungen statt Zufalls-IDs der Anlage — die Hashes des Freezes müssen reproduzierbar sein. */
   const e1 = "e-zeit-e-umstellung-1";
   m.standorte = (m.standorte || []).map((s, i) => ({ ...s, id: `st-zeit-e-umstellung-${i + 1}` }));
-  m.einheiten = m.einheiten.map((x, i) => (i === 0 ? { ...x, id: e1, standortId: m.standorte[0].id } : x));
+  /* Historische Vor-CR-12-Farben explizit pinnen (wie zum Freeze-Referenzstand d84e4a83), damit die
+     SHA-256-Prüfsummen in zeit-e-zuschlaege-dst.test.js unabhängig von Standard-Designfarben bleiben. */
+  m.einheiten = m.einheiten.map((x, i) => (i === 0 ? { ...x, id: e1, standortId: m.standorte[0].id, farbe: "#017070" } : x));
   const ohneVorgabe = { mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} };
-  const F = { ...m.dienstarten[0], ...ohneVorgabe, id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, form: "regel" };
-  const N = { ...m.dienstarten[0], ...ohneVorgabe, id: "N", name: "Nacht", kurz: "N", start: "22:00", ende: "06:00", pause: 30, form: "regel" };
+  const F = { ...m.dienstarten[0], ...ohneVorgabe, id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, form: "regel", farbe: "#017070" };
+  const N = { ...m.dienstarten[0], ...ohneVorgabe, id: "N", name: "Nacht", kurz: "N", start: "22:00", ende: "06:00", pause: 30, form: "regel", farbe: "#017070" };
   m.id = "m-zeit-e";
   m.bundesland = "BY";
   /* Feiertage folgen dem Bundesland des Standorts der Einheit (landFuerEinheit) — hier ausdrücklich Bayern. */

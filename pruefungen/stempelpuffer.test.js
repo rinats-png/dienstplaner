@@ -221,7 +221,7 @@ describe("Senden: Reihenfolge, Wiederholung, Quittung", () => {
     const t = Date.parse("2026-11-06T06:00:00Z");
     await PUF.abarbeiten(sp, "i1", async () => ok("start"), { jetzt: () => t });
     expect((await sp.alle())[0].zustand).toBe("bestaetigt");
-    expect(pufferZustandText((await sp.alle())[0])).toBe("bestätigt");
+    expect(pufferZustandText((await sp.alle())[0])).toBe("übertragen");
     await PUF.erfassen(sp, { art: "ende", inhaber: "i1" });
     await PUF.abarbeiten(sp, "i1", async () => ({ status: 0, daten: null }), { jetzt: () => t + PUF.BESTAETIGT_HALTEN_MS + 1 });
     expect((await sp.alle()).map((x) => x.zustand)).toEqual(["wartet"]);
@@ -396,6 +396,24 @@ describe("Review A2: Standort und Bestätigtes nicht länger als nötig auf dem 
     expect(ids).toEqual([abg.id, wart.id, fremd.id].sort());
     expect(ids).not.toContain(best.id);
   });
+  it("Abmelden mit koordEntfernen oder abgelaufener KOORD_PUFFER_TTL_MS entfernt nur Koordinate/Grund, Stempel bleibt wartend", async () => {
+    const sp = PUF.speicherFluechtig();
+    const t0 = new Date("2026-12-20T08:00:00.000Z");
+    const alt = await PUF.erfassen(sp, { art: "start", inhaber: "i1", koord, jetzt: t0 });
+    const frisch = await PUF.erfassen(sp, { art: "ende", inhaber: "i1", koord, jetzt: new Date(t0.getTime() + 23 * 3600 * 1000) });
+    expect(PUF.KOORD_PUFFER_TTL_MS).toBe(24 * 60 * 60 * 1000);
+    /* Nach 24 h: nur der alte Eintrag verliert koord/positionGrund, der frische behält sie; beide Stempel bleiben wartend. */
+    const w1 = await PUF.abmeldenAufraeumen(sp, "i1", { jetzt: () => t0.getTime() + PUF.KOORD_PUFFER_TTL_MS });
+    expect(w1).toBe(2);
+    const nachTtl = await sp.alle();
+    expect(nachTtl.find((e) => e.id === alt.id)).toMatchObject({ zustand: "wartet", koord: null, positionGrund: null });
+    expect(nachTtl.find((e) => e.id === frisch.id).koord).toEqual(koord);
+    /* Explizites koordEntfernen (geteiltes Gerät): auch frische Koordinate weg, Stempel bleibt wartend. */
+    const w2 = await PUF.abmeldenAufraeumen(sp, "i1", { jetzt: () => t0.getTime() + PUF.KOORD_PUFFER_TTL_MS, koordEntfernen: true });
+    expect(w2).toBe(2);
+    const nachOpt = await sp.alle();
+    expect(nachOpt.find((e) => e.id === frisch.id)).toMatchObject({ zustand: "wartet", koord: null, positionGrund: null });
+  });
 });
 
 describe("Review L6/A2: Speicherschicht — Quittungen gesammelt, Abmelden räumt den Puffer auf", () => {
@@ -437,5 +455,51 @@ describe("Review L6/A2: Speicherschicht — Quittungen gesammelt, Abmelden räum
     const rest = await PUF.ereignisseVon(PUF.speicherLokal(ls), "i9");
     expect(rest.map((e) => e.zustand)).toEqual(["wartet"]);
     expect(SP.stempelWartendAnzahl()).toBe(0);                           // ohne Inhaber nichts angezeigt
+  });
+
+  it("sofort: setzt naechsterVersuchAm erst innerhalb der Sperre zurück (überschreibt kein bestaetigt vom zweiten Tab)", async () => {
+    const ls = globalThis.localStorage;
+    const sp = PUF.speicherLokal(ls);
+    const ev = await PUF.erfassen(sp, { art: "start", inhaber: "i-lock" });
+    await sp.setzen({ ...ev, naechsterVersuchAm: Date.now() + 60000 });
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const origSetItem = ls.setItem.bind(ls);
+    const reihenfolge = [];
+    const gesendet = [];
+    const antwortVon = (status, d) => ({ status, ok: status < 400, json: async () => d, headers: { get: () => null } });
+    globalThis.fetch = async (url, opt = {}) => {
+      if (url === "/api/anmelden") return antwortVon(200, { token: "t-lock-test", name: "B", rolle: "mitarbeiter" });
+      if (url === "/api/bestand") return antwortVon(200, { bestand: null, etag: "e", rolle: "mitarbeiter", person: "a1", inhaber: "i-lock" });
+      if (url === "/api/stempeln") { gesendet.push(JSON.parse(opt.body).clientEventId); return antwortVon(200, { ok: true, datum: "2026-11-06", zeit: "06:00", markierungen: [], eintrag: {} }); }
+      return antwortVon(404, {});
+    };
+    const locks = {
+      request: async (name, fn) => {
+        expect(name).toBe("centric-stempelpuffer");
+        reihenfolge.push("lock-enter");
+        /* Zweiter Tab bestätigt das Ereignis, während Tab 1 noch auf die Sperre wartet. */
+        const aktuell = (await PUF.ereignisseVon(sp, "i-lock")).find((e) => e.id === ev.id);
+        await sp.setzen({ ...aktuell, zustand: "bestaetigt", bestaetigtAm: new Date().toISOString(), koord: null, naechsterVersuchAm: 0 });
+        return fn();
+      },
+    };
+    Object.defineProperty(globalThis, "navigator", { value: { locks, onLine: true }, configurable: true });
+    try {
+      const SP = await import("../src/speicher.js");
+      await SP.anmelden("code-lock-test", false);
+      await SP.lies();
+      ls.setItem = (k, v) => { if (String(v).includes(ev.id)) reihenfolge.push("write"); return origSetItem(k, v); };
+      reihenfolge.length = 0;
+      await SP.stempelSenden({ sofort: true });
+      /* Vor Eintritt in die Sperre darf das Ereignis nicht geschrieben worden sein. */
+      expect(reihenfolge[0]).toBe("lock-enter");
+      const nach = (await PUF.ereignisseVon(sp, "i-lock")).find((e) => e.id === ev.id);
+      expect(nach.zustand).toBe("bestaetigt");
+      expect(gesendet).not.toContain(ev.id);
+    } finally {
+      ls.setItem = origSetItem;
+      if (origNav) Object.defineProperty(globalThis, "navigator", origNav);
+      else delete globalThis.navigator;
+    }
   });
 });

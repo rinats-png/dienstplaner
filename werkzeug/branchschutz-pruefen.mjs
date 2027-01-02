@@ -77,12 +77,21 @@ export function exitCode(ergebnisse) {
   return 0;
 }
 
-function arg(name) { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : undefined; }
+/** Parst `--zweig NAME` streng (fail-closed bei fehlendem Wert oder Flag als Wert). */
+export function zweigeAusArgs(argv = process.argv.slice(2)) {
+  const i = argv.indexOf("--zweig");
+  if (i < 0) return { ok: true, zweige: ZWEIGE };
+  const wert = argv[i + 1];
+  if (typeof wert !== "string" || !wert.trim() || wert.startsWith("-")) {
+    return { ok: false, fehler: "Option --zweig erfordert einen Branchnamen." };
+  }
+  return { ok: true, zweige: [wert] };
+}
 
 function haupt() {
-  const nur = arg("--zweig");
-  const zweige = nur ? [nur] : ZWEIGE;
-  const ergebnisse = zweige.map((z) => schutzFuer(z));
+  const aus = zweigeAusArgs(process.argv.slice(2));
+  if (!aus.ok) { console.error(aus.fehler); return 2; }
+  const ergebnisse = aus.zweige.map((z) => schutzFuer(z));
   if (process.argv.includes("--json")) console.log(JSON.stringify(ergebnisse, null, 2));
   else {
     for (const e of ergebnisse) {

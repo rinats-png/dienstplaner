@@ -23,6 +23,57 @@
 
 export const VERSION = 9;
 
+const HAT = Object.prototype.hasOwnProperty;
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const VERBOTENE_SCHLUESSEL = ["__proto__", "constructor", "prototype"];
+
+function hatVerbotenenSchluessel(wurzel) {
+  if (!wurzel || typeof wurzel !== "object") return false;
+  const gesehen = new WeakSet();
+  const stapel = [wurzel];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (gesehen.has(x)) continue;
+    gesehen.add(x);
+    if (Array.isArray(x)) {
+      for (let i = 0; i < x.length; i++) {
+        const v = x[i];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    } else {
+      for (const verboten of VERBOTENE_SCHLUESSEL) {
+        if (HAT.call(x, verboten)) return true;
+      }
+      const ks = Object.keys(x);
+      for (let i = 0; i < ks.length; i++) {
+        const v = x[ks[i]];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
+
+function versionAus(bestand) {
+  if (!HAT.call(bestand, "version")) return NaN;
+  const roh = bestand.version;
+  if (typeof roh === "number") return Number.isSafeInteger(roh) ? roh : NaN;
+  if (typeof roh === "string" && /^-?\d+$/.test(roh)) {
+    const n = Number(roh);
+    return Number.isSafeInteger(n) ? n : NaN;
+  }
+  return NaN;
+}
+
+function mandantenFormFehler(bestand) {
+  if (!HAT.call(bestand, "mandanten") || bestand.mandanten === undefined || bestand.mandanten === null) return null;
+  if (!Array.isArray(bestand.mandanten)) return "mandanten ist keine Liste.";
+  for (let i = 0; i < bestand.mandanten.length; i++) {
+    if (!istObjekt(bestand.mandanten[i])) return `mandanten[${i}] ist kein Objekt.`;
+  }
+  return null;
+}
+
 /**
  * Eine Stufe je Eintrag. Der Schlüssel ist die Version, aus der gehoben
  * wird; die Funktion gibt den Bestand eine Version höher zurück.
@@ -69,14 +120,17 @@ const STUFEN = {
     ...b,
     version: 7,
     mandanten: (b.mandanten || []).map((m) => {
-      const wochen = (m.zyklus && m.zyklus.wochen) || 3;
+      if (!istObjekt(m)) return m;
+      const z = istObjekt(m.zyklus) ? m.zyklus : {};
+      const wochen = Number.isInteger(z.wochen) && z.wochen >= 1 && z.wochen <= 520 ? z.wochen : 3;
       const laenge = wochen * 7;
-      const vorhanden = Array.isArray(m.zyklus && m.zyklus.tage) ? m.zyklus.tage : [];
+      const vorhanden = Array.isArray(z.tage) ? z.tage : [];
       return {
         ...m,
         zyklus: {
+          ...z,
           wochen,
-          vorlage: (m.zyklus && m.zyklus.vorlage) || null,
+          vorlage: z.vorlage || null,
           /* Vorhandene Einträge behalten, fehlende auffüllen. Ein zu langer
              Zyklus wird nicht gekürzt — lieber mitschleppen als verlieren. */
           tage: vorhanden.length >= laenge
@@ -100,13 +154,13 @@ const STUFEN = {
     ...b,
     version: 8,
     mandanten: (b.mandanten || []).map((m) => {
-      if (!m || typeof m !== "object") return m;
-      const e = m.einstellungen || {};
+      if (!istObjekt(m)) return m;
+      const e = istObjekt(m.einstellungen) ? m.einstellungen : {};
       return {
         ...m,
         /* null heißt: die Oberfläche nimmt MATRIX_STD. Eine bestehende,
            betrieblich angepasste Matrix bleibt unangetastet. */
-        matrix: (m.matrix && typeof m.matrix === "object" && Object.keys(m.matrix).length)
+        matrix: (istObjekt(m.matrix) && Object.keys(m.matrix).length)
           ? m.matrix : null,
         einstellungen: {
           ...e,
@@ -141,8 +195,8 @@ const STUFEN = {
       ...b,
       version: 9,
       mandanten: (b.mandanten || []).map((m) => {
-        if (!m || typeof m !== "object") return m;
-        const neu = NEU[m.branche];
+        if (!istObjekt(m)) return m;
+        const neu = typeof m.branche === "string" && HAT.call(NEU, m.branche) ? NEU[m.branche] : null;
         if (!neu) return m;
         return {
           ...m,
@@ -159,10 +213,10 @@ const STUFEN = {
 
 /** Was ist mit diesem Bestand? Ohne ihn zu verändern. */
 export function pruefeBestand(bestand) {
-  if (!bestand || typeof bestand !== "object")
+  if (!istObjekt(bestand))
     return { lage: "leer" };
-  const v = Number(bestand.version);
-  if (!Number.isFinite(v))
+  const v = versionAus(bestand);
+  if (!Number.isSafeInteger(v))
     return { lage: "unbekannt", version: bestand.version };
   if (v > VERSION)
     return { lage: "zuNeu", version: v };
@@ -182,8 +236,6 @@ export function migriere(bestand) {
   const stand = pruefeBestand(bestand);
 
   if (stand.lage === "leer") return { ok: false, grund: "leer" };
-  if (stand.lage === "passend")
-    return { ok: true, bestand, von: stand.version, nach: stand.version, schritte: 0 };
 
   if (stand.lage === "zuNeu") {
     /* Der gefährlichste Fall, und der einzige, in dem Nichtstun richtig ist.
@@ -195,21 +247,31 @@ export function migriere(bestand) {
   if (stand.lage === "unbekannt")
     return { ok: false, grund: "unbekannt", version: stand.version };
 
+  if (hatVerbotenenSchluessel(bestand))
+    return { ok: false, grund: "fehler", version: stand.version, text: "Unzulässiger Prototyp-Schlüssel im Bestand." };
+
+  const formFehler = mandantenFormFehler(bestand);
+  if (formFehler)
+    return { ok: false, grund: "fehler", version: stand.version, text: formFehler };
+
+  if (stand.lage === "passend")
+    return { ok: true, bestand, von: stand.version, nach: stand.version, schritte: 0 };
+
   let b = bestand;
   let v = stand.version;
   let schritte = 0;
   while (v < VERSION) {
-    const stufe = STUFEN[v];
+    const stufe = HAT.call(STUFEN, v) ? STUFEN[v] : null;
     if (!stufe) return { ok: false, grund: "luecke", version: v, erwartet: VERSION };
     try {
       b = stufe(b);
     } catch (e) {
       return { ok: false, grund: "fehler", version: v, text: String(e && e.message || e) };
     }
-    const neu = Number(b.version);
+    const neu = istObjekt(b) ? versionAus(b) : NaN;
     /* Schutz gegen eine Stufe, die die Version nicht anhebt — sonst dreht
        sich diese Schleife für immer. */
-    if (!Number.isFinite(neu) || neu <= v)
+    if (!Number.isSafeInteger(neu) || neu <= v)
       return { ok: false, grund: "steht", version: v };
     v = neu;
     schritte++;
@@ -220,7 +282,7 @@ export function migriere(bestand) {
 
 /** Klartext für die Oberfläche. Kein Fachchinesisch, kein Schuldzuweisen. */
 export function migrationstext(ergebnis) {
-  switch (ergebnis.grund) {
+  switch (ergebnis && ergebnis.grund) {
     case "zuNeu":
       return {
         titel: "Diese Fassung ist zu alt",

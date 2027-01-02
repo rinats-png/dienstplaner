@@ -36,7 +36,7 @@ test.describe("V4-3b: Querschnitt Teil 1 mit Radiusstufen", () => {
       const wo = `${breite.width} px`;
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
       await geheZu(page, "Betrieb");
 
       const schalter = page.locator("table button[aria-pressed]");

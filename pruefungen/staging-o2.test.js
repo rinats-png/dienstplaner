@@ -77,6 +77,9 @@ describe("O2: compose.yml", () => {
     expect(a.user).toBe("1000:1000");
     expect(a.cap_drop).toEqual(["ALL"]);
     expect(a.security_opt).toContain("no-new-privileges:true");
+    expect(a.deploy?.resources?.limits?.pids).toBe(2048);
+    expect(a.memswap_limit).toBe("512m");
+    expect(a.pids_limit).toBeUndefined();
     expect(a.environment.NODE_ENV).toBe("production");
     expect(a.healthcheck).toBeTruthy();
     expect(a.volumes.join(" ")).toContain("./zustand:/zustand");
@@ -86,6 +89,10 @@ describe("O2: compose.yml", () => {
     expect(dienste.caddy.ports).toEqual(["80:80", "443:443"]);
     expect(dienste.caddy.environment.STAGING_HOST).toContain(":?");
     expect(dienste.caddy.environment.STAGING_ERLAUBT).toContain(":?");
+    expect(dienste.caddy.deploy?.resources?.limits?.memory).toBe("256m");
+    expect(dienste.caddy.memswap_limit).toBe("256m");
+    expect(dienste.caddy.deploy?.resources?.limits?.pids).toBe(2048);
+    expect(dienste.caddy.pids_limit).toBeUndefined();
   });
 
   it("keine Geheimnisse und keine Selbststart-/Demo-Schalter in der Datei", () => {
@@ -134,6 +141,7 @@ describe("O2: Caddyfile", () => {
     expect(code).toMatch(/admin off/);
     expect(code).not.toMatch(/centric-dienstplanung\.de/);
     expect(code).toContain("reverse_proxy centric-staging-web:3000");
+    expect(code).toMatch(/^\s*-Via\s*$/m);
   });
 });
 
@@ -561,7 +569,7 @@ describe("Dokumentation INFRA-VORBEREITUNG-STAGING-BACKUP", () => {
     "Restore-Proben",
     "Sicherheitsprüfung",
     "A. Bereits technisch vorbereitet",
-    "B. Durch Claude ohne weitere Betreiberentscheidung ausführbar",
+    "B. Im freigegebenen Rahmen technisch ausführbar",
     "C. Nur durch den Betreiber",
   ])("enthält den Abschnitt „%s“", (titel) => {
     expect(d).toContain(titel);
@@ -575,9 +583,9 @@ describe("Dokumentation INFRA-VORBEREITUNG-STAGING-BACKUP", () => {
 describe("Dokumentation", () => {
   const d = lesen("docs/acc45/STAGING-O2-VORBEREITUNG.md");
   it.each([
-    "Was Claude vorbereitet hat",
-    "Was der Betreiber tun muss",
-    "Was externe Stellen tun",
+    "Technischer Vorbereitungsstand",
+    "Voraussetzungen unter Betreiberkontrolle",
+    "Technische Abhängigkeiten",
     "Installationsanleitung",
     "Synthetische Daten",
     "Sicherung, Wiederherstellung und Rücksprung",

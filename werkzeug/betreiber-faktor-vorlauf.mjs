@@ -91,6 +91,9 @@ if (echtes && !globalThis.__betreiberFaktorVorlauf) {
         if (/^Bearer\s+/i.test(auth)) schluessel = auth.replace(/^Bearer\s+/i, "");
       }
       if (!schluessel) return echtes(url, opts);
+      /* W191 (F34): Bringt der Aufruf von /einrichten selbst einen Code des Verwalterfaktors mit (verdeckt vom Betreiber
+         eingegeben), greift der Vorlauf nicht ein — kein Einrichtungsversuch, kein Nachweis, nur dieser eine Aufruf. */
+      if (pfadTeil === "/einrichten" && typeof opts.body === "string" && /"zweifaktor":"/.test(opts.body)) return echtes(url, opts);
       const mit = (st) => ({ ...opts, headers: kopfMit(opts, { "x-centric-zweifaktor-nachweis": st.nachweis }) });
       /* Gleich zu Beginn einrichten (kein Probeaufruf): /einrichten ist insgesamt auf 20 Aufrufe je 10 Minuten
          begrenzt, und die Prüfläufe brauchen davon fast alle. */
@@ -118,10 +121,10 @@ if (echtes && !globalThis.__betreiberFaktorVorlauf) {
       }
       return echtes(url, bekannt ? mit(bekannt) : opts);
     }
-    /* SI-P6: POST /api/zugaenge verlangt einen FRISCHEN Code im Rumpf (nie einen schon verbrauchten Schritt).
+    /* SI-P6: POST /api/zugaenge und POST /api/vertrag-aendern verlangen einen FRISCHEN Code im Rumpf (nie einen schon verbrauchten Schritt).
        Für Betreibertoken, die dieser Vorlauf selbst angemeldet hat: nächster ungenutzter Schritt im erlaubten
        Fenster; ist keiner frei, bis zum nächsten Schritt warten (höchstens 30 s). Fremde Token bleiben unberührt. */
-    if (/\/api\/zugaenge(\?|$)/.test(adresse) && opts && typeof opts.body === "string"
+    if (/\/api\/(zugaenge|vertrag-aendern)(\?|$)/.test(adresse) && opts && typeof opts.body === "string"
       && String(opts.method || "GET").toUpperCase() === "POST" && opts.headers) {
       const kopf = kopfMit(opts, {});
       const token = String(kopf.authorization || kopf.Authorization || "").replace(/^Bearer\s+/i, "");
@@ -131,7 +134,17 @@ if (echtes && !globalThis.__betreiberFaktorVorlauf) {
       try { rumpf = JSON.parse(opts.body); } catch { /* kein JSON */ }
       if (eintrag && rumpf && typeof rumpf === "object" && rumpf.zweifaktor === undefined) {
         let schritt = Math.max(eintrag.letzter + 1, schrittZu(Date.now()) - 1);
-        while (schritt > schrittZu(Date.now()) + 1) await new Promise((r) => setTimeout(r, 1000));
+        const zielMs = (schritt - 1) * 30_000;
+        while (Date.now() < zielMs) {
+          if (opts.signal && opts.signal.aborted) throw opts.signal.reason || new Error("Anfrage abgebrochen");
+          const rest = Math.min(zielMs - Date.now() + 25, 1000);
+          await new Promise((resolve, reject) => {
+            const cleanup = () => { if (opts.signal) opts.signal.removeEventListener("abort", onAbort); };
+            const t = setTimeout(() => { cleanup(); resolve(); }, Math.max(1, rest));
+            const onAbort = () => { clearTimeout(t); cleanup(); reject(opts.signal.reason || new Error("Anfrage abgebrochen")); };
+            if (opts.signal) opts.signal.addEventListener("abort", onAbort, { once: true });
+          });
+        }
         eintrag.letzter = schritt;
         return echtes(url, { ...opts, body: JSON.stringify({ ...rumpf, zweifaktor: hotp(base32Dekodieren(eintrag.geheimnis), schritt) }) });
       }
@@ -161,12 +174,15 @@ if (echtes && !globalThis.__betreiberFaktorVorlauf) {
     if (!b.geheimnis) return erste;
     const f = await post(url, opts, { zugangscode: rumpf.zugangscode, zweifaktorAktion: "bestaetigen", zweifaktor: code(b.geheimnis) });
     if (f.status !== 200) return erste;
-    /* Der Bestätigungsschritt ist verbraucht; der nächste Schritt liegt im erlaubten Fenster. */
-    const l = await post(url, opts, { zugangscode: rumpf.zugangscode, zweifaktor: code(b.geheimnis, 1) });
+    /* Der Bestätigungsschritt ist verbraucht; der nächste Schritt liegt im erlaubten Fenster.
+       loginSchritt VOR dem Request festhalten, damit ein 30-s-Fensterwechsel während der Antwort
+       `letzter` nicht künstlich um +1 erhöht und später 30 s Zusatzwartezeit erzwingt. */
+    const loginSchritt = schrittZu(Date.now()) + 1;
+    const l = await post(url, opts, { zugangscode: rumpf.zugangscode, zweifaktor: hotp(base32Dekodieren(b.geheimnis), loginSchritt) });
     const antwort = { status: l.status, text: await l.text(), kopf: { "content-type": "application/json; charset=utf-8" } };
     /* Geheimnis und letzter verbrauchter Schritt bleiben für Aktionen, die einen frischen Code verlangen
-       (POST /api/zugaenge, SI-P6): Bestätigung und Anmeldung haben s und s+1 verbraucht. */
-    if (l.status === 200) gemerkt.set(rumpf.zugangscode, { antwort, geheimnis: b.geheimnis, letzter: schrittZu(Date.now()) + 1 });
+       (POST /api/zugaenge, SI-P6). */
+    if (l.status === 200) gemerkt.set(rumpf.zugangscode, { antwort, geheimnis: b.geheimnis, letzter: loginSchritt });
     return antwortAus(antwort);
   };
 }

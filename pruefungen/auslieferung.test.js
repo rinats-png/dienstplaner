@@ -5,7 +5,8 @@
    (docs/, auch .docx) und Vergleichsbasen (pruefungen/basis) gehören zum
    Repository, nicht zum ausgelieferten Produkt. Geprüft wird:
    - das Laufzeitbild (Dockerfile, Stufe „bild") kopiert nur dist, server,
-     server.mjs, package.json, node_modules und benannte Werkzeuge;
+     server.mjs, package.json, node_modules, benannte Werkzeuge und einzelne
+     Module aus src/ (welche, prüft abbild-huelle.test.js);
    - dist entsteht aus index.html und public/; public/ enthält nur Icons,
      Manifest, Service Worker und das Vorschaubild — keine Entwürfe, keine
      Dokumente.
@@ -22,17 +23,28 @@ const lies = (f) => readFileSync(path.join(WURZEL, f), "utf8").replace(/\r\n/g, 
 describe("Auslieferung ohne Entwürfe und Dokumente", () => {
   it("das Laufzeitbild kopiert nur, was der Betrieb braucht", () => {
     const d = lies("Dockerfile");
-    const bild = d.slice(d.indexOf("AS bild"));
+    const bild = d.slice(d.indexOf("AS bild")).replace(/\\\n\s*/g, "");
     const kopien = [...bild.matchAll(/^COPY\s+(.+)$/gm)].map((x) => x[1]);
     const erlaubt = [/^--from=laufzeit \/app\/node_modules /, /^--from=bauen \/app\/dist /, /^server \.\/server$/,
-      /^server\.mjs package\.json \.\/$/, /^vendor \.\/vendor$/, /^werkzeug\/[\w.-]+\.mjs( werkzeug\/[\w.-]+\.mjs)* \.\/werkzeug\/$/];
+      /^server\.mjs package\.json \.\/$/, /^vendor \.\/vendor$/,
+      /^(src\/[\w-]+\.js )+\.\/src\/$/, /^(src\/lib\/[\w-]+\.js )+\.\/src\/lib\/$/, /^werkzeug\/[\w.-]+\.mjs( werkzeug\/[\w.-]+\.mjs)* \.\/werkzeug\/$/];
     for (const k of kopien) expect(erlaubt.some((r) => r.test(k)), k).toBe(true);
     const ohneKommentar = bild.split("\n").filter((z) => !z.trim().startsWith("#")).join("\n");
     expect(ohneKommentar).not.toMatch(/design|marketing|docs|\.docx/);
   });
-  it("public/ enthält nur Icons, Manifest, Service Worker und Vorschau", () => {
+  it("public/ enthält nur Icons, Manifest, Service Worker, Vorschau und marke/*.svg", () => {
     const erlaubt = /\.(png|svg|webmanifest|ico)$|^sw\.js$/;
-    for (const f of readdirSync(path.join(WURZEL, "public"))) expect(erlaubt.test(f), f).toBe(true);
+    for (const e of readdirSync(path.join(WURZEL, "public"), { withFileTypes: true })) {
+      if (e.isDirectory()) {
+        expect(e.name, `unerlaubter Unterordner in public/: ${e.name}`).toBe("marke");
+        for (const m of readdirSync(path.join(WURZEL, "public", e.name), { withFileTypes: true })) {
+          expect(m.isFile(), `kein reguläres File in public/marke/: ${m.name}`).toBe(true);
+          expect(/\.svg$/.test(m.name), `nur .svg in public/marke/: ${m.name}`).toBe(true);
+        }
+      } else {
+        expect(erlaubt.test(e.name), e.name).toBe(true);
+      }
+    }
   });
   it("der Bau-Kontext lässt Marketing und Prüfungen draußen", () => {
     const ig = lies(".dockerignore").split("\n").map((z) => z.trim());

@@ -226,7 +226,7 @@ describe("Modulgrenzen von server/lib/intelligence/", () => {
       for (const m of q.matchAll(/from\s+["']([^"']+)["']/g)) {
         const ziel = m[1];
         expect(ziel.startsWith("./") || ziel.startsWith("../") || ziel.startsWith("node:"), `${f}: ${ziel}`).toBe(true);
-        if (ziel.startsWith("../")) expect(["../rechte.mjs", "../sicht.mjs", "../bestaetigungen.mjs"], `${f}: ${ziel}`).toContain(ziel);
+        if (ziel.startsWith("../")) expect(["../rechte.mjs", "../sicht.mjs", "../bestaetigungen.mjs", "../fachpruefung.mjs"], `${f}: ${ziel}`).toContain(ziel);
         if (ziel.startsWith("node:")) expect(["node:crypto"], `${f}: ${ziel}`).toContain(ziel);
       }
     }

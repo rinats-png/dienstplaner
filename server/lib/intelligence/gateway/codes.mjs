@@ -9,7 +9,7 @@ import { KiFehler } from "../fehler.mjs";
 
 export const GATEWAY_CODES = Object.freeze([
   "KI_AUS", "KI_PAUSIERT", "KI_LIMIT", "KI_KONTINGENT", "KI_GROESSE", "KI_ZEIT", "KI_ANBIETER", "KI_NICHT_FREIGEGEBEN",
-  "KI_PRUEFER", "KI_AUDIT",
+  "KI_PRUEFER", "KI_AUDIT", "KI_BESTAETIGUNG",
 ]);
 
 /** Ein Fehler des Gateways. `code` ist immer ein bekannter Code. */

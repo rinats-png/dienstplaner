@@ -18,7 +18,48 @@
    ========================================================================== */
 
 import { istProduktion } from "./umgebung.mjs";
-import { smtpKonfig, smtpGewaehlt, sendeSmtp } from "./post-smtp.mjs";
+import { smtpKonfig, smtpGewaehlt, smtpStatus, adresseGueltig, sendeSmtp, validiereMailErweiterungen } from "./post-smtp.mjs";
+
+function absenderDomain(roh) {
+  const wert = String(roh ?? "").trim();
+  if (!wert || /[\r\n\0]/.test(wert)) return null;
+  const m = /^([^<>]*)<([^<>]*)>\s*$/.exec(wert);
+  const adresse = (m ? m[2] : wert).trim();
+  if (!adresseGueltig(adresse)) return null;
+  const domain = adresse.split("@")[1] || "";
+  return domain.includes(".") ? domain : null;
+}
+
+/** Erkennt Resend-Sandbox-Absender (`resend.dev` und Subdomains) über denselben Parser wie `resendAbsenderGueltig`. */
+export function istResendSandboxAbsender(roh) {
+  const domain = absenderDomain(roh);
+  return !!domain && /(^|\.)resend\.dev$/i.test(domain);
+}
+
+/** Prüft eine Resend-Absenderadresse (einzige Quelle für Zustellung, Versand, Einrichtung und Registrierung). */
+export function resendAbsenderGueltig(roh) {
+  const domain = absenderDomain(roh);
+  return !!domain && !/(^|\.)example\.invalid$/i.test(domain) && !/(^|\.)resend\.dev$/i.test(domain);
+}
+
+/** Ist genau ein Mailweg vollständig und widerspruchsfrei eingerichtet? (nur ja/nein, nie ein Wert) */
+export function mailwegKonfiguriert(env = process.env) {
+  const smtp = smtpStatus(env);
+  if (smtp === "konfiguriert") return true;
+  if (smtp !== "aus") return false;
+  return !!String(env.RESEND_API_KEY ?? "").trim() && resendAbsenderGueltig(env.CENTRIC_ABSENDER);
+}
+
+/** Liest Retry-After (nur positive ganze Sekunden); übergroße Ziffernfolgen (> MAX_SAFE_INTEGER) werden auf `maxSekunden` gedeckelt. */
+export function retryAfterSekunden(headerWert, maxSekunden = 3600) {
+  if (typeof headerWert !== "string") return undefined;
+  const s = headerWert.trim();
+  if (!/^\d+$/.test(s)) return undefined;
+  const n = Number(s);
+  if (n <= 0) return undefined;
+  const deckel = Number.isInteger(maxSekunden) && maxSekunden > 0 ? maxSekunden : 3600;
+  return Number.isSafeInteger(n) ? Math.min(n, deckel) : deckel;
+}
 
 /** Frist für eine Anfrage an den Mailanbieter (Nachtrag 2, F2). Gilt für
     jeden Anbieter-Weg dieser Datei; ein späterer Adapter übernimmt sie. */
@@ -41,7 +82,16 @@ export const MAIL_FRIST_MS = 15_000;
  * @param {string} an
  * @param {string} betreff
  * @param {string} text
- * @param {{idempotenz?: string, dringend?: boolean}} [opt]
+ * @param {{
+ *   idempotenz?: string,
+ *   dringend?: boolean,
+ *   html?: string | null,
+ *   htmlErzeugen?: () => { html?: string | null, inlineBilder?: any[] },
+ *   inlineBilder?: Array<{ cid: string, contentType: string, dateiname: string, daten: Buffer | Uint8Array }>,
+ *   anhaenge?: Array<{ contentType: string, dateiname: string, daten?: Buffer | Uint8Array, inhaltBase64?: string }>,
+ *   replyTo?: string,
+ *   autoSubmitted?: "auto-generated" | "auto-replied" | "no" | false,
+ * }} [opt]
  * @returns {Promise<{ok: boolean, trocken?: boolean, id?: string, fehler?: string,
  *                    klasse?: string, ursache?: string, status?: number, an?: string, betreff?: string}>}
  */
@@ -53,13 +103,75 @@ export async function sendeMail(an, betreff, text, opt = {}) {
   const smtp = smtpKonfig();
   if (smtp.zustand === "fehler") return { ok: false, fehler: smtp.fehler, klasse: "konfiguration" };
   if (smtp.zustand === "smtp") return sendeSmtp(an, betreff, text, opt, { konfig: smtp, frist: MAIL_FRIST_MS });
-  const schluessel = process.env.RESEND_API_KEY;
-  const absender = process.env.CENTRIC_ABSENDER || "CENTRIC <kein-absender@example.invalid>";
+  if (typeof an !== "string" || /[\r\n\0]/.test(an))
+    return { ok: false, fehler: "Empfängeradresse enthält unzulässige Steuerzeichen.", klasse: "dauerhaft", ursache: "empfaenger" };
+  if (typeof betreff !== "string" || /[\r\n\0]/.test(betreff))
+    return { ok: false, fehler: "Betreff enthält unzulässige Zeilenumbrüche.", klasse: "dauerhaft" };
+  let autoSubmittedWert = "auto-generated";
+  if (opt && (opt.autoSubmitted === false || opt.autoSubmitted === "no")) {
+    autoSubmittedWert = null;
+  } else if (opt && opt.autoSubmitted !== undefined && opt.autoSubmitted !== "auto-generated") {
+    if (opt.autoSubmitted === "auto-replied") autoSubmittedWert = "auto-replied";
+    else return { ok: false, fehler: "Auto-Submitted-Kopfzeile ungültig.", klasse: "dauerhaft" };
+  }
+  let erw;
+  try {
+    erw = validiereMailErweiterungen(opt);
+  } catch (e) {
+    return { ok: false, fehler: String((e && e.message) || e).slice(0, 200), klasse: "dauerhaft" };
+  }
+  let htmlSauber = typeof opt?.html === "string" && opt.html.trim() && !opt.html.includes("\0") ? opt.html : undefined;
+  let inlineSauber = erw.inlineBilder;
+  if (typeof opt?.htmlErzeugen === "function") {
+    try {
+      const erg = opt.htmlErzeugen();
+      if (erg && typeof erg.html === "string" && erg.html.trim() && !erg.html.includes("\0")) {
+        htmlSauber = erg.html;
+        if (Array.isArray(erg.inlineBilder)) {
+          inlineSauber = validiereMailErweiterungen({ inlineBilder: erg.inlineBilder }).inlineBilder;
+        }
+      } else {
+        htmlSauber = undefined;
+        inlineSauber = [];
+      }
+    } catch {
+      htmlSauber = undefined;
+      inlineSauber = [];
+    }
+  }
+  if (htmlSauber === undefined && inlineSauber.length > 0) {
+    return { ok: false, fehler: "inlineBilder erfordern einen HTML-Inhalt.", klasse: "dauerhaft" };
+  }
+  const schluessel = String(process.env.RESEND_API_KEY ?? "").trim();
+  const absender = String(process.env.CENTRIC_ABSENDER ?? "").trim() || "CENTRIC <kein-absender@example.invalid>";
   if (!schluessel) {
     // Trockenlauf: nichts geht hinaus, aber der Ablauf ist prüfbar
     return { ok: true, trocken: true, an, betreff };
   }
   try {
+    const anhangPayload = [
+      ...inlineSauber.map((b) => ({
+        filename: b.dateiname,
+        content: b.daten.toString("base64"),
+        content_type: b.contentType,
+        content_id: b.cid,
+      })),
+      ...erw.anhaenge.map((a) => ({
+        filename: a.dateiname,
+        content: a.daten.toString("base64"),
+        content_type: a.contentType,
+      })),
+    ];
+    const rumpf = {
+      from: absender,
+      to: [an],
+      subject: betreff,
+      text,
+      ...(htmlSauber !== undefined ? { html: htmlSauber } : {}),
+      ...(erw.replyTo ? { reply_to: erw.replyTo.adresse } : {}),
+      ...(autoSubmittedWert ? { headers: { "Auto-Submitted": autoSubmittedWert } } : {}),
+      ...(anhangPayload.length > 0 ? { attachments: anhangPayload } : {}),
+    };
     const a = await fetch("https://api.resend.com/emails", {
       method: "POST",
       /* Nachtrag 2 (F2): Ein hängender Anbieter bricht nach MAIL_FRIST_MS ab
@@ -67,14 +179,24 @@ export async function sendeMail(an, betreff, text, opt = {}) {
       signal: AbortSignal.timeout(MAIL_FRIST_MS),
       headers: { authorization: `Bearer ${schluessel}`, "content-type": "application/json",
         ...(opt.idempotenz ? { "idempotency-key": String(opt.idempotenz).slice(0, 256) } : {}) },
-      body: JSON.stringify({ from: absender, to: [an], subject: betreff, text }),
+      body: JSON.stringify(rumpf),
     });
     if (!a.ok) {
       const fehler = await a.text();
       let rumpf = null;
       try { rumpf = JSON.parse(fehler); } catch { /* kein JSON: nur der Status zählt */ }
       const { klasse, ursache } = mailFehler(a.status, rumpf);
-      return { ok: false, fehler: fehler.slice(0, 200), status: a.status, klasse, ...(ursache ? { ursache } : {}) };
+      const retryAfterS = (a.status === 429 || a.status === 503)
+        ? retryAfterSekunden(a.headers?.get?.("retry-after"))
+        : undefined;
+      return {
+        ok: false,
+        fehler: fehler.slice(0, 512).replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[adresse]").slice(0, 200),
+        status: a.status,
+        klasse,
+        ...(ursache ? { ursache } : {}),
+        ...(retryAfterS !== undefined ? { retryAfterS } : {}),
+      };
     }
     const d = await a.json();
     return { ok: true, id: d.id };
@@ -158,6 +280,6 @@ export const anwendungsAdresse = () =>
  */
 export const pruefLinkErlaubt = () =>
   !istProduktion()
-  && !process.env.RESEND_API_KEY
+  && !String(process.env.RESEND_API_KEY ?? "").trim()
   && !smtpGewaehlt() /* ein gewählter echter Versandweg schließt den Prüflink aus, auch fehlerhaft */
   && process.env.CENTRIC_PRUEFLINK === "ja";

@@ -25,23 +25,42 @@ export const VISUELL_THEMEN = Object.freeze([
  *  Wochen steht im Monatsplan (Wochenspalten); Abwesenheiten stehen in den Anträgen (Urlaub, Krank, Tausch). */
 export const VISUELL_ANSICHTEN = Object.freeze([
   Object.freeze(["dienstplan", "leitung", "Monatsplan", "Planen"]),
-  Object.freeze(["mitarbeiter", "leitung", "Personal", "Wer mitfährt"]),
-  Object.freeze(["abwesenheiten", "leitung", "Anträge", "Zu entscheiden"]),
+  Object.freeze(["mitarbeiter", "leitung", "Personal", "Team"]),
+  Object.freeze(["abwesenheiten", "leitung", "Anträge", "Entscheiden"]),
   Object.freeze(["einstellungen", "leitung", "Einstellungen", "Verwaltung"]),
 ]);
 
 /** Beschäftigte im Schichtdienst sehen am Telefon wie am Rechner die Telefonschale (App.jsx zeigeMobil): vier Reiter statt
- *  Navigation in Bereichen. [Fläche, Reiter] — Reiter = Beschriftung in M_TABS (src/ansichten/mobil.jsx): Dienstplan (Mein Plan),
+ *  Navigation in Bereichen. [Fläche, Reiter] — Reiter = Beschriftung in M_TABS (src/ansichten/mobil.jsx): Dienstplan (Plan, für Bildschirmleser „Mein Plan“),
  *  Abwesenheiten und Anträge (Anliegen), Profil und Einstellungen (Mehr). 1024 px = Umbruch der Seitenleiste (UMBRUCH.seitenleiste). */
 export const VISUELL_BESCHAEFTIGTE_ANSICHTEN = Object.freeze([
   Object.freeze(["beschaeftigte-heute", "Heute"]),
-  Object.freeze(["beschaeftigte-plan", "Mein Plan"]),
+  Object.freeze(["beschaeftigte-plan", "Mein Plan"]), /* zugänglicher Name des Reiters (sichtbar „Plan“, d70f2496) */
   Object.freeze(["beschaeftigte-anliegen", "Anliegen"]),
   Object.freeze(["beschaeftigte-mehr", "Mehr"]),
 ]);
 export const VISUELL_BESCHAEFTIGTE_BREITEN = Object.freeze([
   VISUELL_BREITEN[0],
   Object.freeze({ id: "tablet-1024", w: 1024, h: 768 }),
+]);
+
+/** V4-4d: Die Leitung zusätzlich bei 1024 px (bis dort Menütaste mit Schublade statt Kopfzeile). */
+export const VISUELL_LEITUNG_BREITEN = Object.freeze([
+  VISUELL_BREITEN[0],
+  VISUELL_BESCHAEFTIGTE_BREITEN[1],
+  VISUELL_BREITEN[1],
+]);
+
+/** V4-4d: Rechneransicht der Beschäftigten (Umschalter „Rechneransicht“ unter „Mehr“, zurück über „Telefonansicht“ in der
+ *  Kopfzeile), nur 1280 px, im selben Lauf wie die Telefonschale. [Fläche, Ansicht, Bereich] wie in BEREICHE; nur Ansichten,
+ *  die die Rolle ohnehin hat. */
+export const VISUELL_RECHNER_BREITE = VISUELL_BREITEN[1];
+export const VISUELL_RECHNER_ANSICHTEN = Object.freeze([
+  Object.freeze(["rechner-start", "Start", "Heute"]),
+  Object.freeze(["rechner-meine", "Meine Schichten", "Heute"]),
+  Object.freeze(["rechner-boerse", "Tauschbörse", "Entscheiden"]),
+  Object.freeze(["rechner-wuensche", "Wunschdienste", "Entscheiden"]),
+  Object.freeze(["rechner-einstellungen", "Einstellungen", "Verwaltung"]),
 ]);
 
 /** Pakete sind eine Ansicht der Betreiberrolle (NAV_BETREIBER). */
@@ -95,6 +114,9 @@ export function layoutMessen() {
     const cs = getComputedStyle(e);
     if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
     const r = e.getBoundingClientRect();
+    /* Nur für Bildschirmleser (.nurLeser, src/App.jsx): 1×1 px und weggeschnitten. Absichtlich unsichtbar, kein Layoutfehler;
+       seit 4f142b3a liegt so ein Vorsatz („Mein “) in den Telefonreitern (.m-tabs *). */
+    if (r.width <= 1 && r.height <= 1 && (String(cs.clip).startsWith("rect(0") || String(cs.clipPath).startsWith("inset(50%"))) return false;
     return r.width > 0 && r.height > 0;
   };
   /* Ein Vorfahr, der waagerecht blättert, ist die beabsichtigte Lösung für breite Inhalte (Plantabelle). */

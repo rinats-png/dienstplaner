@@ -17,6 +17,8 @@
 # Hier nur als Kommentar, damit die Entscheidung dokumentiert ist:
 #
 #   {
+#       # Admin-API im Betrieb deaktivieren, sofern nicht lokal benötigt:
+#       admin off
 #       servers {
 #           # KEIN trusted_proxies.
 #           #
@@ -39,6 +41,11 @@ app.centric-dienstplanung.de {
 
 	encode zstd gzip
 
+	# Maximale Anfragegröße analog server.mjs (RUMPF_HOECHST = 16 MB).
+	request_body {
+		max_size 16MB
+	}
+
 	# Sicherheitsköpfe. Der Anwendungsserver setzt sie bereits auf jede
 	# Antwort (server.mjs, SICHERHEIT) — einschließlich einer CSP, die nur
 	# er kennt. Caddy ergänzt nur, was fehlt (`?`), damit kein Kopf doppelt
@@ -51,7 +58,10 @@ app.centric-dienstplanung.de {
 		?X-Frame-Options "SAMEORIGIN"
 		?Referrer-Policy "strict-origin-when-cross-origin"
 		?Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
+		?Cross-Origin-Opener-Policy "same-origin"
+		?Cross-Origin-Resource-Policy "same-origin"
 		-Server
+		-Via
 		-X-Powered-By
 	}
 
@@ -94,25 +104,51 @@ app.centric-dienstplanung.de {
 	#z	respond @ohne_zugang "Zugang erforderlich" 403
 	# -----------------------------------------------------------------
 
-	reverse_proxy centric-dp-web:3000 {
-		# Zugangsbeschränkung (oben): der Kopf geht nicht an die Anwendung.
-		#z	header_up -X-Centric-Zugang
+	# Aktive KI-Antwortrouten (POST; Gateway deadlineMs = 120s + 10s Puffer):
+	# Nur diese Pfade erhalten response_header_timeout 130s; alle übrigen
+	# Routen (inkl. /status-Endpunkte und Nicht-KI-API) bleiben bei 60s.
+	@ki_routen {
+		method POST
+		path /api/erklaerer /api/ausfallvorschlag /api/leitstand-hinweise /api/nachrichtenwerkstatt /api/fragendaten /api/altplan-vorschau /api/schichtmodell-analyse /api/hilfe/frage /api/personalansatz /api/planvorschlag-erklaerung /api/planaenderungen /api/regel-uebersetzen /api/regel-konflikte /api/gutachten
+	}
 
-		# X-Forwarded-For ausdrücklich überschreiben: genau eine Adresse,
-		# die des unmittelbaren Gegenübers von Caddy. {remote_host} hängt
-		# nicht an trusted_proxies — selbst wenn dort später etwas
-		# eingetragen wird, kann ein Client über diesen Kopf keine fremde
-		# Adresse unterschieben. Der Anwendungsserver nimmt den ersten
-		# Eintrag (server/lib/schutz.mjs, herkunft()) — hier ist es der
-		# einzige.
-		header_up X-Forwarded-For {remote_host}
-		header_up X-Forwarded-Proto {scheme}
-		header_up X-Forwarded-Host {host}
+	handle @ki_routen {
+		reverse_proxy centric-dp-web:3000 {
+			# Zugangsbeschränkung (oben): der Kopf geht nicht an die Anwendung.
+			#z	header_up -X-Centric-Zugang
 
-		# Ein hängender Upstream soll nicht Verbindungen ansammeln.
-		transport http {
-			dial_timeout 5s
-			response_header_timeout 60s
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 130s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy centric-dp-web:3000 {
+			# Zugangsbeschränkung (oben): der Kopf geht nicht an die Anwendung.
+			#z	header_up -X-Centric-Zugang
+
+			# X-Forwarded-For ausdrücklich überschreiben: genau eine Adresse,
+			# die des unmittelbaren Gegenübers von Caddy. {remote_host} hängt
+			# nicht an trusted_proxies — selbst wenn dort später etwas
+			# eingetragen wird, kann ein Client über diesen Kopf keine fremde
+			# Adresse unterschieben. Der Anwendungsserver nimmt den ersten
+			# Eintrag (server/lib/schutz.mjs, herkunft()) — hier ist es der
+			# einzige.
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+
+			# Ein hängender Upstream soll nicht Verbindungen ansammeln.
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 60s
+			}
 		}
 	}
 

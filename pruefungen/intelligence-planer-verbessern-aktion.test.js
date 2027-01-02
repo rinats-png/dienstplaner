@@ -37,6 +37,8 @@ vi.mock("../server/lib/engine/planer-verbessern.mjs", async (original) => {
       const r = o.planVerbessern(...a);
       return typeof globalThis.__verbErsatz === "function" ? globalThis.__verbErsatz(r, ...a) : r; },
     verbesserungNachrechnen: (...a) => { globalThis.__nachLaeufe = (globalThis.__nachLaeufe || 0) + 1; globalThis.__nachArgs = a[2];
+      /* Nur Test 9: Die erste Nachprüfung dauert spürbar (Wartezeit der Hauptschleife), damit die zweite Anfrage sicher in ihr Fenster fällt; auf schnellen Maschinen war sie sonst vorbei, bevor die zweite begann. */
+      if (globalThis.__verbDauer) { const bis = performance.now() + globalThis.__verbDauer; while (performance.now() < bis) { /* wartet */ } }
       return o.verbesserungNachrechnen(...a); } };
 });
 
@@ -79,6 +81,8 @@ afterEach(() => {
   S.A._pruefhaken.vorSchreiben = null;
   S.A._pruefhaken.nachlesen = null;
   S.V._pruefhaken.hoechst = null;
+  S.V._pruefhaken.dauerMs = null;
+  S.V._pruefhaken.vorLesen = null;
   globalThis.__verbErsatz = undefined;
   vi.setSystemTime(new Date(T0));
   frei(false);
@@ -181,7 +185,7 @@ describe("0. Grundlage", { timeout: 300000 }, () => {
     expect(v.vorschlag).toMatch(/^vv-[0-9a-f]{32}$/);
     expect(v.aenderungen.map((a) => [a.index, a.typ, a.datum, a.dienstId, a.vonPersonId, a.grund])).toEqual([
       [0, "ersetzen", "2026-12-10", "F", P(0), "ruhezeit"], [1, "ersetzen", "2026-12-11", "F", P(1), "ruhezeit"]]);
-    expect(v).toMatchObject({ ym: YM, variante: "standard", mitteilungen: { versandt: false }, konflikteAbgeschnitten: 0, ungeprueft: 0 });
+    expect(v).toMatchObject({ ym: YM, variante: "standard", ziel: "plan", mitteilungen: { versandt: false }, konflikteAbgeschnitten: 0, ungeprueft: 0 });
     expect(v.nichtBewertet).toEqual(expect.arrayContaining(["ausgleichszeitraum", "wunsch"]));
     expect(typeof v.aufwand.ausgeschoepft).toBe("boolean");
     expect(NAMEN.test(JSON.stringify(v))).toBe(false);
@@ -336,11 +340,11 @@ describe("4. Übernahme: Teilmenge, Neuprüfung am Server, Atomarität", { timeo
     const vor = await gespeichert(r.name);
     const vorher = await abdruck(r.name);
     const p = await uebernehmen(v.vorschlag, [1], r.t.LT, false);
-    expect(p, JSON.stringify(p)).toMatchObject({ status: 200, geprueft: true, geschrieben: false, anzahl: 1, nichtGewaehlt: 1 });
+    expect(p, JSON.stringify(p)).toMatchObject({ status: 200, geprueft: true, geschrieben: false, anzahl: 1, nichtGewaehlt: 1, ziel: "plan" });
     expect(await abdruck(r.name)).toBe(vorher);
     const k0 = nachLaeufe();
     const u = await uebernehmen(v.vorschlag, [1], r.t.LT);
-    expect(u, JSON.stringify(u)).toMatchObject({ status: 200, geschrieben: true, anzahl: 1, nichtGewaehlt: 1, rueckgaengigBis: "2027-01-07", rueckgaengigVerdraengt: 0,
+    expect(u, JSON.stringify(u)).toMatchObject({ status: 200, geschrieben: true, anzahl: 1, nichtGewaehlt: 1, ziel: "plan", rueckgaengigBis: "2027-01-07", rueckgaengigVerdraengt: 0,
       mitteilungen: { versandt: false, planFreigegeben: false } });
     expect(nachLaeufe()).toBe(k0 + 1);
     expect(globalThis.__nachArgs.map((x) => x.datum)).toEqual(["2026-12-11"]);
@@ -849,5 +853,348 @@ describe("7. Kalender", { timeout: 300000 }, () => {
       expect((await zuruecknehmen(u.uebernahme, r.t.LT)).status).toBe(200);
       expect((await gespeichert(r.name)).abweichungen).toEqual({ [`${P(0)}|${s}`]: "S", [`${P(0)}|${f}`]: "F" });
     }
+  });
+});
+
+describe("9. Tauschen und Verschieben: erst die ausdrückliche Übernahme schreibt, die Rücknahme stellt den Ausgangsstand her", { timeout: 300000 }, () => {
+  const fuell = (tag, wer, dienst) => Object.fromEntries(wer.map((i) => [`${P(i)}|${tag}`, dienst]));
+  /* Auch die Stabspersonen sind an dem Tag eingeteilt: kein Ersetzen möglich. */
+  const stab = (tag) => Object.fromEntries(STAB.map(([pid]) => [`${pid}|${tag}`, "F"]));
+  const fall = async (ab, f = () => {}) => {
+    const g = bestandFuer("m1", { ab, maxFolge: 0 });
+    f(g.mandanten[0]);
+    const r = await raum({ bestand: g });
+    frei(true);
+    return r;
+  };
+  const hinUndZurueck = async (r, erwartet, nachher) => {
+    const vorher = (await gespeichert(r.name)).abweichungen;
+    const v = await liste(r);
+    expect(v.status, JSON.stringify(v).slice(0, 600)).toBe(201);
+    expect(v.aenderungen.map((a) => a.typ)).toEqual([erwartet]);
+    expect((await gespeichert(r.name)).abweichungen).toEqual(vorher);
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    expect(u.status, JSON.stringify(u).slice(0, 600)).toBe(200);
+    const stand = (await gespeichert(r.name)).abweichungen;
+    for (const [k, w] of Object.entries(nachher)) expect(stand[k], k).toBe(w);
+    const z = await zuruecknehmen(u.uebernahme, r.t.LT);
+    expect(z.status, JSON.stringify(z).slice(0, 600)).toBe(200);
+    expect(z.warnung.befunde).not.toBeNull();
+    expect((await gespeichert(r.name)).abweichungen).toEqual(vorher);
+  };
+  it("Tausch", async () => {
+    const r = await fall({ [`${P(0)}|2026-12-09`]: "S", [`${P(0)}|2026-12-10`]: "F", [`${P(1)}|2026-12-10`]: "N", ...fuell("2026-12-10", [2, 3, 4], "F"), ...stab("2026-12-10") });
+    await hinUndZurueck(r, "tauschen", { [`${P(0)}|2026-12-10`]: "N", [`${P(1)}|2026-12-10`]: "F" });
+  });
+  it("Verschieben", async () => {
+    const r = await fall({ [`${P(0)}|2026-12-08`]: "S", ...fuell("2026-12-09", [0, 1, 2, 3, 4], "F"), ...stab("2026-12-09") },
+      (m) => { m.dienstarten.find((d) => d.id === "F").mindest = { mo_do: 1, fr: 1, sa: 0, so: 0 }; });
+    await hinUndZurueck(r, "verschieben", { [`${P(0)}|2026-12-09`]: "-", [`${P(0)}|2026-12-10`]: "F" });
+  });
+});
+
+describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt wiederholt", () => {
+  const pruefe = (vorschlag, auswahl, token) => uebernehmen(vorschlag, auswahl, token, false);
+  it("parallele reine Prüfungen desselben Raums: eine rechnet, die andere ist `pruefung-kurz-warten`", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = nachLaeufe();
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.V._pruefhaken.vorLesen = async () => { S.V._pruefhaken.vorLesen = null; drin(); await halt; };
+    const aP = pruefe(v.vorschlag, [0], r.t.LT);
+    let b;
+    try {
+      await angekommen;
+      b = await pruefe(v.vorschlag, [1], r.t.LT);
+    } finally { weiter(); }
+    const a = await aP;
+    expect([a.status, b.status].sort()).toEqual([200, 429]);
+    expect((a.status === 429 ? a : b).code).toBe("pruefung-kurz-warten");
+    expect(nachLaeufe()).toBe(n0 + 1);
+  });
+  it("dieselbe reine Prüfung wird nicht neu gerechnet; eine andere Auswahl und die Bestätigung schon", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = nachLaeufe();
+    const a = await pruefe(v.vorschlag, [0, 1], r.t.LT);
+    const b = await pruefe(v.vorschlag, [1, 0], r.t.LT);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(b.wirkung).toEqual(a.wirkung);
+    expect(nachLaeufe()).toBe(n0 + 1);
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+    expect(nachLaeufe()).toBe(n0 + 2);
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+    expect(nachLaeufe()).toBe(n0 + 3);
+  });
+  it("Bestätigung ohne das Nicht-Bewertete: abgewiesen, ohne zu rechnen", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = nachLaeufe();
+    const x = await post("uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true }, r.t.LT);
+    expect(x.code).toBe("bestaetigung-fehlt");
+    expect(nachLaeufe()).toBe(n0);
+  });
+  it("nach langer Rechnung: Pause für weitere Prüfungen, die Bestätigung der geprüften Auswahl wartet nicht", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+    const n0 = nachLaeufe(), vorher = await abdruck(r.name);
+    expect((await pruefe(v.vorschlag, [1], r.t.LT)).code).toBe("pruefung-kurz-warten");
+    expect((await uebernehmen(v.vorschlag, [1], r.t.LT)).code).toBe("pruefung-kurz-warten");
+    expect([nachLaeufe(), await abdruck(r.name)]).toEqual([n0, vorher]);
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);   // eben gerechnet: ohne neue Rechnung
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+  });
+  it("die Pause endet; eine kurze Rechnung setzt keine", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    S.V._pruefhaken.dauerMs = 100;
+    for (const i of [0, 1, 0]) expect((await pruefe(v.vorschlag, [i], r.t.LT)).status).toBe(200);
+    S.V._pruefhaken.dauerMs = 250;
+    expect((await pruefe(v.vorschlag, [0, 1], r.t.LT)).status).toBe(200);
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).code).toBe("pruefung-kurz-warten");
+    await new Promise((f) => setTimeout(f, 1100)); // zeit-ok: die Pause läuft an der echten Uhr (performance.now), vier mal 250 ms
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+  });
+  it("Rücknahme: die reine Prüfung läuft nicht parallel und pausiert, die bestätigte Rücknahme nie", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const u = await uebernehmen(v.vorschlag, [0, 1], r.t.LT);
+    const zurueck = (bestaetigt) => post("rueckgaengig", { uebernahme: u.uebernahme, ...(bestaetigt ? { bestaetigt: true } : {}) }, r.t.LT);
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.V._pruefhaken.vorLesen = async () => { S.V._pruefhaken.vorLesen = null; drin(); await halt; };
+    const aP = zurueck(false);
+    let b;
+    try {
+      await angekommen;
+      b = await zurueck(false);
+    } finally { weiter(); }
+    const a = await aP;
+    expect([a.status, b.status].sort()).toEqual([200, 429]);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await zurueck(false)).status).toBe(200);
+    expect((await zurueck(false)).code).toBe("pruefung-kurz-warten");
+    expect((await zurueck(true)).status).toBe(200);
+  });
+});
+
+describe("10. Abweisung durch Laufmarke oder Pause: die Meldung nennt die kurze Wartezeit", () => {
+  it("Laufmarke und Pause (Übernahme und Rücknahme) melden denselben Text; er nennt keine Minuten", async () => {
+    const { planerWegFehler, VORSCHLAG_FEHLER } = await import("../src/lib/planer-oberflaeche.js");
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const pruefe = (auswahl) => uebernehmen(v.vorschlag, auswahl, r.t.LT, false);
+    let weiter, drin;
+    const halt = new Promise((f) => { weiter = f; });
+    const angekommen = new Promise((f) => { drin = f; });
+    S.V._pruefhaken.vorLesen = async () => { S.V._pruefhaken.vorLesen = null; drin(); await halt; };
+    const aP = pruefe([0]);
+    let b;
+    try {
+      await angekommen;
+      b = await pruefe([1]);
+    } finally { weiter(); }
+    const marke = [await aP, b].find((x) => x.status === 429);
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    const zurueck = () => post("rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await zurueck()).status).toBe(200);
+    const pause = await zurueck();
+    for (const x of [marke, pause]) {
+      expect(x).toMatchObject({ status: 429, code: "pruefung-kurz-warten" });
+      const text = planerWegFehler(x.status, x).text;
+      expect(text).toBe(VORSCHLAG_FEHLER["pruefung-kurz-warten"]);
+      expect(text).toContain("kurz warten");
+      expect(text).not.toMatch(/Minute/);
+    }
+    /* Der gemeinsam genutzte Text der vollen Warteschlange bleibt. */
+    expect(VORSCHLAG_FEHLER["planer-ausgelastet"]).toContain("in einigen Minuten");
+  });
+});
+
+describe("10. Tauschen und Verschieben: Rechte, Parallelität, Freigabe, Warnung der Rücknahme, Nachvollziehbarkeit", { timeout: 300000 }, () => {
+  const fuell = (tag, wer, dienst) => Object.fromEntries(wer.map((i) => [`${P(i)}|${tag}`, dienst]));
+  const stab = (tag) => Object.fromEntries(STAB.map(([pid]) => [`${pid}|${tag}`, "F"]));
+  const tauschRaum = async () => {
+    const r = await raum({ bestand: bestandFuer("m1", { maxFolge: 0,
+      ab: { [`${P(0)}|2026-12-09`]: "S", [`${P(0)}|2026-12-10`]: "F", [`${P(1)}|2026-12-10`]: "N", ...fuell("2026-12-10", [2, 3, 4], "F"), ...stab("2026-12-10") } }) });
+    frei(true);
+    return r;
+  };
+  const schiebeRaum = async () => {
+    const g = bestandFuer("m1", { maxFolge: 0, ab: { [`${P(0)}|2026-12-08`]: "S", ...fuell("2026-12-09", [0, 1, 2, 3, 4], "F"), ...stab("2026-12-09") } });
+    g.mandanten[0].dienstarten.find((d) => d.id === "F").mindest = { mo_do: 1, fr: 1, sa: 0, so: 0 };
+    const r = await raum({ bestand: g });
+    frei(true);
+    return r;
+  };
+  const fertig = async (r) => { const v = await liste(r); expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201); return v; };
+
+  it("Rechte: nur Leitung und Planung übernehmen und nehmen zurück; alle anderen werden abgewiesen, nichts geschrieben", async () => {
+    for (const bau of [tauschRaum, schiebeRaum]) {
+      const r = await bau();
+      const v = await fertig(r);
+      const vorher = await abdruck(r.name);
+      for (const k of ["SV", "MA", "BR", "KD", "DLT", "DPL"]) {
+        expect((await liste(r, r.t[k])).status, `Liste ${k}`).toBe(403);
+        expect((await uebernehmen(v.vorschlag, [0], r.t[k])).status, `Übernahme ${k}`).toBe(403);
+        expect((await zuruecknehmen(`pu-${"0".repeat(32)}`, r.t[k])).status, `Rücknahme ${k}`).toBe(403);
+      }
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+
+  it("Parallele Änderung zwischen Liste und Übernahme: Liste veraltet, nichts geschrieben", async () => {
+    for (const [bau, person, tag] of [[tauschRaum, P(1), "2026-12-10"], [schiebeRaum, P(0), "2026-12-09"]]) {
+      const r = await bau();
+      const v = await fertig(r);
+      await aendern(r.name, (m) => { m.abweichungen[`${person}|${tag}`] = "-"; });
+      const vorher = await abdruck(r.name);
+      const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+      expect([u.status, u.code]).toEqual([409, "seit-vorschlag-geaendert"]);
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+
+  it("Gleichzeitige Übernahme derselben Liste durch zwei Anfragen: genau eine schreibt", async () => {
+    const r = await tauschRaum();
+    const v = await fertig(r);
+    const [a, b] = await Promise.all([uebernehmen(v.vorschlag, [0], r.t.LT), uebernehmen(v.vorschlag, [0], r.t.LT)]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const m = await gespeichert(r.name);
+    expect([m.abweichungen[`${P(0)}|2026-12-10`], m.abweichungen[`${P(1)}|2026-12-10`]]).toEqual(["N", "F"]);
+    expect(m.aenderungen.filter((x) => x.quelle === "planer-verbessern")).toHaveLength(2);
+  });
+
+  it("Veröffentlichter Monat: keine Übernahme und keine Rücknahme, nichts geschrieben", async () => {
+    for (const bau of [tauschRaum, schiebeRaum]) {
+      const r = await bau();
+      const v = await fertig(r);
+      const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+      expect(u.status).toBe(200);
+      await aendern(r.name, (m) => { m.freigaben = { [YM]: { am: T0, vonRolle: "leitung" } }; });
+      const vorher = await abdruck(r.name);
+      const z = await zuruecknehmen(u.uebernahme, r.t.LT);
+      expect([z.status, z.code]).toEqual([409, "monat-veroeffentlicht"]);
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+
+  it("Verschieben, Rücknahme: die Warnung nennt die Lücke am Zieltag, die dadurch wieder entsteht; Protokoll ohne Person und Tag", async () => {
+    const r = await schiebeRaum();
+    const v = await fertig(r);
+    const [a] = v.aenderungen;
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    expect(u.status).toBe(200);
+    const l = await anfrage("/api/planer-verbessern-rueckgaengig-liste", { methode: "POST", token: r.t.LT, rumpf: { ym: YM } });
+    expect(l.eintraege).toMatchObject([{ uebernahme: u.uebernahme, anzahl: 1, gesperrt: null }]);
+    for (const bestaetigt of [false, true]) {
+      const z = await zuruecknehmen(u.uebernahme, r.t.LT, bestaetigt);
+      expect(z.status, JSON.stringify(z).slice(0, 400)).toBe(200);
+      expect(z.warnung.unterbesetzt, `bestätigt: ${bestaetigt}`).toEqual([{ datum: a.zielDatum, dienstId: "F", fehlt: 1, qualFehlt: false }]);
+    }
+    const protokoll = (await gespeichert(r.name)).einstellungen.modulprotokoll.filter((e) => e.modul === "planer");
+    expect(protokoll.map((e) => [e.anzahl, e.von])).toEqual([[1, "zl1"], [1, "zl1"]]);
+    expect(protokoll.map((e) => e.art)).toHaveLength(2);
+    expect(JSON.stringify(protokoll)).not.toContain(P(0));
+  });
+});
+
+describe("11. Protokoll: der Ausgang der Berechnung ist je Zustand unterscheidbar", () => {
+  const zeilen = async () => { const { spurLesen } = await import("../server/lib/schutz.mjs"); return (await spurLesen(1)).filter((z) => String(z.zusatz).startsWith("Verbessern Ergebnis: ")); };
+  /** Zeilen, die durch `f` hinzukommen (die Zeile entsteht beim Ende des Auftrags, ohne dass die Antwort auf sie wartet). */
+  const neue = async (f) => {
+    const vorher = (await zeilen()).length;
+    await f();
+    for (let i = 0; i < 200; i++) { const z = await zeilen(); if (z.length > vorher) { z.sort((a, b) => a.zeit.localeCompare(b.zeit)); return z.slice(vorher); }
+      await new Promise((r) => setTimeout(r, 10)); } // zeit-ok: Warten auf das Schreiben der Protokollzeile (echte Platte)
+    return [];
+  };
+  const eintrag = (z) => z.map((x) => [x.ausgang, x.zusatz]);
+  it("gefunden, blockiert, nicht durchgeführt — ohne Personen und Tage", async () => {
+    vi.setSystemTime(new Date(Date.parse(T0) + 60_000));
+    const r = await raum();
+    frei(true);
+    const a = await neue(() => liste(r));
+    expect(eintrag(a)).toEqual([["erfolg", "Verbessern Ergebnis: gefunden, 2 Änderungen"]]);
+    await aendern(r.name, (m) => { for (const k of ["2026-12-09", "2026-12-10"]) m.angeheftet[`${P(0)}|${k}`] = { am: T0, vonRolle: "leitung" };
+      for (const k of ["2026-12-10", "2026-12-11"]) m.angeheftet[`${P(1)}|${k}`] = { am: T0, vonRolle: "leitung" }; });
+    let v;
+    vi.setSystemTime(new Date(Date.parse(T0) + 120_000));
+    const b = await neue(async () => { v = await liste(r); });
+    expect(v).toMatchObject({ status: 200, ergebnisArt: "blockiert", aenderungen: [] });
+    expect(eintrag(b)).toEqual([["erfolg", `Verbessern Ergebnis: blockiert (${v.blockiert} von ${v.konflikte} Konflikten)`]]);
+    vi.setSystemTime(new Date(Date.parse(T0) + 180_000));
+    globalThis.__verbErsatz = () => ({ ok: false, grund: "aufwand" });
+    const c = await neue(() => liste(r));
+    expect(eintrag(c)).toEqual([["abgewiesen", "Verbessern Ergebnis: nicht durchgeführt (aufwand-erschoepft)"]]);
+    for (const z of [...a, ...b, ...c]) expect(z.zusatz).not.toMatch(/tp-\d|\d{4}-\d{2}-\d{2}|Zuname/);
+  });
+});
+
+describe("12. Wiederverwendete Prüfung nur auf demselben gespeicherten Stand; Pause nach fehlgeschlagener Bestätigung", { timeout: 300000 }, () => {
+  const pruefe = (v, r) => uebernehmen(v.vorschlag, [0], r.t.LT, false);
+  const bestaetige = (v, r) => uebernehmen(v.vorschlag, [0], r.t.LT);
+  /* Ruhezeitkonflikt auf einem Sonntag (13.12.): ob die Ersatzperson ihn übernehmen darf, hängt am ganzen Kalenderjahr (§ 11 Abs. 1),
+     also an Tagen außerhalb des Fensters, an das die Liste gebunden ist (Monat ± 31 Tage). */
+  const sonntagsRaum = async () => {
+    const r = await raum({ ab: { [`${P(0)}|2026-12-12`]: "S", [`${P(0)}|2026-12-13`]: "F" } });
+    frei(true);
+    const v = await liste(r);
+    expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201);
+    return { r, v, q: v.aenderungen[0].nachPersonId };
+  };
+  /* 43 Sonntage von Januar bis Oktober: danach bleiben keine 15 freien Sonntage. */
+  const SONNTAGE = Array.from({ length: 43 }, (_, i) => new Date(Date.UTC(2026, 0, 4 + 7 * i)).toISOString().slice(0, 10));
+  const belegen = (r, q) => aendern(r.name, (m) => { for (const d of SONNTAGE) m.abweichungen[`${q}|${d}`] = "F"; });
+  const raeumen = (r, q) => aendern(r.name, (m) => { for (const d of SONNTAGE) delete m.abweichungen[`${q}|${d}`]; });
+  const schreibfehler = async (f) => { S.A._pruefhaken.ablage = kaputtAb(1); try { return await f(); } finally { S.A._pruefhaken.ablage = null; } };
+
+  it("eine bestandene Prüfung gilt nicht weiter, wenn sich außerhalb des Fensters etwas geändert hat", async () => {
+    const { r, v, q } = await sonntagsRaum();
+    expect((await pruefe(v, r)).status).toBe(200);
+    await belegen(r, q);
+    expect(await pruefe(v, r)).toMatchObject({ status: 422, code: "verbesserung-abgelehnt" });
+  });
+  it("eine Ablehnung bleibt nicht stehen, wenn ihr Grund außerhalb des Fensters wieder weg ist", async () => {
+    const { r, v, q } = await sonntagsRaum();
+    await belegen(r, q);
+    expect(await pruefe(v, r)).toMatchObject({ status: 422, code: "verbesserung-abgelehnt" });
+    await raeumen(r, q);
+    expect((await bestaetige(v, r)).status).toBe(200);
+  });
+  it("nach fehlgeschlagenem Schreiben geht die Bestätigung auf demselben Stand trotz Pause, ohne neue Rechnung", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await pruefe(v, r)).status).toBe(200);
+    expect(await schreibfehler(() => bestaetige(v, r))).toMatchObject({ status: 503, code: "schreiben-fehlgeschlagen" });
+    const n0 = nachLaeufe();
+    expect((await pruefe(v, r)).status).toBe(200);
+    expect((await bestaetige(v, r)).status).toBe(200);
+    expect(nachLaeufe()).toBe(n0);
+  });
+  it("hat sich der Stand seit dem fehlgeschlagenen Schreiben geändert, gilt die Pause weiter", async () => {
+    const { r, v, q } = await sonntagsRaum();
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await pruefe(v, r)).status).toBe(200);
+    expect((await schreibfehler(() => bestaetige(v, r))).status).toBe(503);
+    await belegen(r, q);
+    const n0 = nachLaeufe();
+    expect((await bestaetige(v, r)).code).toBe("pruefung-kurz-warten");
+    expect(nachLaeufe()).toBe(n0);
   });
 });

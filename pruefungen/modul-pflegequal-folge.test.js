@@ -17,12 +17,12 @@
        oder fehlt — nur für neue oder geänderte Einträge; Altbestand bleibt
        speicherbar (keine Migration).
 
-   Das Modul bleibt „geplant“ (Registry unverändert); geschrieben wird im
+   Das Modul steht seit 2026-12-02 auf „vorlaeufig“; „geplant“ wird über eine Registry-Kopie (GEPLANT) geprüft; geschrieben wird im
    Prüfmodus „vorlaeufig“ (nur Test) und gegen die echte Registry.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { pflegeVerteilung, pflegeQualAenderung, pruefePflegeNiveaus, istBetreuungsQualifikation } from "../server/lib/modul-pflegequal.mjs";
-import { modulVon, gleich } from "../server/lib/branchenmodule.mjs";
+import { modulVon, gleich, BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PflegeVerteilung } from "../src/module/pflegequal.jsx";
@@ -35,6 +35,7 @@ afterAll(() => { vi.useRealTimers(); });
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const V = (m, personen) => pflegeVerteilung(m, personen, { qualGueltig: () => true, heute: "2026-11-06" });
 const LISTE = vorlaeufigListe("pflegequal");
+const GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));   // Fixture: fail-closed-Pfad (WIRKSAME_STATUS) bleibt ein echter Codepfad
 const abgewiesen = (r) => !!r && typeof r.verweigert === "string";
 
 /* ------------------------------------------------------------------ A-1 */
@@ -156,11 +157,11 @@ function betrieb(niveaus, { aktiv = true } = {}) {
   return g;
 }
 
-describe("A-2: echter Schreibweg bei Registry „geplant“ (Modul wirkt nicht)", () => {
-  it("Registry unverändert: pflegequal „geplant“", () => {
-    expect(modulVon("pflegequal").status).toBe("geplant");
+describe("A-2: echter Schreibweg bei Status „geplant“ oder Modul aus (Modul wirkt nicht)", () => {
+  it("Registry: pflegequal „vorlaeufig“ (Live-Aktivierung 2026-12-02)", () => {
+    expect(modulVon("pflegequal").status).toBe("vorlaeufig");
   });
-  for (const [titel, opt, aktiv] of [["Registry echt (geplant)", {}, true], ["Modul aus (Prüfmodus)", { liste: LISTE }, false]]) {
+  for (const [titel, opt, aktiv] of [["Status geplant (Fixture), Modul an", { liste: GEPLANT }, true], ["Modul aus (Prüfmodus)", { liste: LISTE }, false], ["Modul aus (Registry echt)", {}, false]]) {
     it(`${titel}: Tippfehler-Korrektur der Betreuungsqualifikation im Altniveau gespeichert, Niveaus byte-gleich`, () => {
       const g = betrieb([N_FK, ALT], { aktiv });
       const res = schreibeAls(g, "LT", (m) => { m.qualifikationen = aendere(m.qualifikationen, "bk", { name: "Betreuungskraft § 43b SGB XI" }); }, opt);
@@ -289,19 +290,27 @@ describe("AU-3: Vergleich unabhängig von der Schlüsselreihenfolge (Altbestand 
     expect(abgewiesen(nein)).toBe(true);
     expect(nein.verweigert).toMatch(/fachkraft ist true oder false/);
   });
-  it("echter Schreibweg (Registry „geplant“): gespeicherte Niveaus nur umsortiert gesendet — keine Abweisung „wirkt nicht“; geändert — abgewiesen", () => {
-    expect(modulVon("pflegequal").status).toBe("geplant");
+  it("echter Schreibweg (Status „geplant“, Fixture): gespeicherte Niveaus nur umsortiert gesendet — keine Abweisung „wirkt nicht“; geändert — abgewiesen", () => {
+    const g = betrieb([N_FK, ALT]);
+    const opt = { liste: GEPLANT };
+    const r = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map(umgedreht); m.einstellungen = { ...m.einstellungen, ruhezeit: 12 }; }, opt);
+    expect(abgewiesen(r), r && r.verweigert).toBe(false);
+    expect(r.mandanten[0].einstellungen.ruhezeit).toBe(12);
+    const nein = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map((n) => (n.id === "n-fk" ? { ...n, name: "FK" } : n)); }, opt);
+    expect(abgewiesen(nein)).toBe(true);
+    expect(nein.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
+  });
+  it("echter Schreibweg (Registry „vorlaeufig“, Modul an): gespeicherte Niveaus nur umsortiert gesendet — gespeichert; inhaltlich geändert — abgewiesen", () => {
     const g = betrieb([N_FK, ALT]);
     const r = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map(umgedreht); m.einstellungen = { ...m.einstellungen, ruhezeit: 12 }; });
     expect(abgewiesen(r), r && r.verweigert).toBe(false);
     expect(r.mandanten[0].einstellungen.ruhezeit).toBe(12);
-    const nein = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map((n) => (n.id === "n-fk" ? { ...n, name: "FK" } : n)); });
+    const nein = schreibeAls(g, "LT", (m) => { m.pflegeNiveaus = m.pflegeNiveaus.map((n) => (n.id === ALT.id ? { ...n, versorgung: "ambulant" } : n)); });
     expect(abgewiesen(nein)).toBe(true);
-    expect(nein.verweigert).toMatch(/wirkt in diesem Betrieb nicht/);
   });
 });
 
-/* ------------------------------------------------------------------ HI-1 (Review #491) — OFFEN */
+/* ------------------------------------------------------------------ HI-1 (Review #491) — seit W205 erledigt (Nachtrag pruefungen/w205-nachtrag.mjs) */
 /* src/module/pflegequal.jsx nutzt `niveau` als React-Key. Die Datei ist byte-gepinnt (V4-3b, pruefungen/v4-3b-branchenmodule.test.js:
    Rückrechnung auf den Basis-Quelltext), daher hier nicht geändert. Belegt wird der Befund auf Datenebene: zwei Hinweise
    mit demselben Niveau; beide werden gerendert (kein Hinweis verschluckt). Fix (Key `${niveau}-${art||"fehl"}`) erst mit
@@ -320,8 +329,8 @@ describe("HI-1 (offen, Datei gepinnt): ein Niveau mit beiden Hinweisarten", () =
     const el = PflegeVerteilung({ m, personenImDienst: [], qualGueltig: () => true, heute: "2026-11-06" });
     const kinder = [el.props.children].flat(3).filter((k) => k && k.props && k.props.role === "note");
     expect(kinder).toHaveLength(2);
-    /* Stolperdraht: wird der Key berichtigt, schlägt diese Zeile an — dann hier auf eindeutige Keys umstellen. */
-    expect(new Set(kinder.map((k) => k.key)).size).toBe(1);
+    /* W205: HI-1 berichtigt (Key aus Niveau und Art) — die Keys sind eindeutig. */
+    expect(new Set(kinder.map((k) => k.key)).size).toBe(2);
     const html = renderToStaticMarkup(h(PflegeVerteilung, { m, personenImDienst: [], qualGueltig: () => true, heute: "2026-11-06" }));
     expect(html.match(/role="note"/g)).toHaveLength(2);
   });

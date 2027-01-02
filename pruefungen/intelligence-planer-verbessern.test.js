@@ -18,7 +18,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { planVerbessern, verbesserungAbgleich, verbesserungNachrechnen, verbessernNeueBefunde, WARNUNG_GRENZE, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
+import { planVerbessern, verbesserungAbgleich, verbesserungNachrechnen, verbessernNeueBefunde, entfernenVorgaben, WARNUNG_GRENZE, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
   VERBESSERN_TYPEN } from "../server/lib/engine/planer-verbessern.mjs";
 import { PLANER_AN, PLANER_GRENZE } from "../server/lib/engine/planer.mjs";
 import { PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
@@ -57,7 +57,7 @@ const befundeAm = (m, d, heute) => mitTagesdatum(heute, () => pruefen(m, d, d).f
 
 /** Alle Schlüssel eines Werts (rekursiv). */
 const schluessel = (x, s = new Set()) => { if (Array.isArray(x)) x.forEach((y) => schluessel(y, s)); else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) { s.add(k); schluessel(v, s); } return s; };
-const ERLAUBT = new Set([...VERBESSERN_SCHLUESSEL.ergebnis, ...VERBESSERN_SCHLUESSEL.aenderung, ...VERBESSERN_SCHLUESSEL.wirkung, ...VERBESSERN_SCHLUESSEL.aufwand,
+const ERLAUBT = new Set([...VERBESSERN_SCHLUESSEL.ergebnis, ...VERBESSERN_SCHLUESSEL.aenderung, ...VERBESSERN_SCHLUESSEL.wirkung, ...Object.values(VERBESSERN_SCHLUESSEL.zusatz).flat(), ...VERBESSERN_SCHLUESSEL.aufwand,
   ...VERBESSERN_SCHLUESSEL.planbefund, ...VERBESSERN_RANGFOLGE]);
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 /** Datenschutz-Prüfung eines Ergebnisses: Positivliste, Werte nur Zahl/Wahrheitswert/Kennung/null, Personenkennungen nur in den zwei Feldern. */
@@ -81,14 +81,14 @@ function datenschutz(r, m) {
 
 /* ------------------------------------------------------------------------ */
 describe("Schalter und Grenzen unverändert", () => {
-  it("PLANER_AN und PLANER_AGGREGATE_AN sind AN (Betreiberauftrag 30.11.2026); Grenzen = Planer (40 Mio, 1 Mio, 372 Tage); nur Ersetzen", () => {
+  it("PLANER_AN und PLANER_AGGREGATE_AN sind AN (Betreiberauftrag 30.11.2026); Grenzen = Planer (40 Mio, 1 Mio, 372 Tage); Ersetzen, Tauschen, Verschieben", () => {
     expect(PLANER_AN).toBe(true);
     expect(PLANER_AGGREGATE_AN).toBe(true);
     expect(PLANBEFUND_GRENZE).toBe(40000000);
     expect(VERBESSERN_GRENZE.planbefund).toBe(PLANBEFUND_GRENZE);
     expect(VERBESSERN_GRENZE.aufwand).toBe(PLANER_GRENZE.aufwand);
     expect(AGGREGAT_GRENZE.fensterTage).toBe(372);
-    expect([...VERBESSERN_TYPEN]).toEqual(["ersetzen"]);
+    expect([...VERBESSERN_TYPEN]).toEqual(["ersetzen", "tauschen", "verschieben"]);
     expect([...VERBESSERN_RANGFOLGE]).toEqual(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung"]);
   });
 });
@@ -519,9 +519,55 @@ describe("A1: Vorgaben der entfernten Person", () => {
     expect(rs.aenderungen).toHaveLength(1);
     expect(rs.aenderungen[0].wirkung.nachher.soll).toBeNull();
     expect(rs.nichtBewertet).toContain("soll");
-    /* Blockregel (Muss): ebenfalls fail closed. */
+    /* Blockregel (Muss): ungültige/fehlende wochentage bleiben fail closed. */
     const block = { ...m, vorgaben: [{ ...Z("v-blk", "F", "muss", "mindestens", 0), regelart: "blockregel", parameter: {} }] };
     expect(lauf(block, "2026-12", "2026-12-01").aenderungen).toEqual([]);
+  });
+
+  it("WP-I9 Blockregel: Tage außerhalb gültiger wochentage frei, Blocktage und ungültige Parameter fail closed", () => {
+    const blkV = (wochentage, geltung = { art: "betrieb" }) => ({
+      ...Z("v-we", "F", "muss", "mindestens", 0),
+      regelart: "blockregel",
+      parameter: { wochentage },
+      geltung,
+    });
+    /* 2026-12-10 ist Donnerstag (dow=3) — außerhalb [5, 6] (Sa/So). */
+    const mDo = betrieb();
+    ruhezeit(mDo, 0, "2026-12-10");
+    const weDo = { ...mDo, vorgaben: [blkV([5, 6])] };
+    const rDo = lauf(weDo, "2026-12", "2026-12-01");
+    expect(rDo.aenderungen).toHaveLength(1);
+    expect(verbesserungAbgleich(weDo, "2026-12", rDo, { heute: "2026-12-01" })).toEqual({ ok: true });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-12-10")).toEqual({ muss: false, soll: false });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-12-12")).toEqual({ muss: true, soll: false });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-12-13")).toEqual({ muss: true, soll: false });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-13-45")).toEqual({ muss: true, soll: false });
+
+    /* 2026-12-12 ist Samstag (dow=5) — innerhalb [5, 6] ⇒ fail closed. */
+    const mSa = betrieb();
+    ruhezeit(mSa, 0, "2026-12-12");
+    const weSa = { ...mSa, vorgaben: [blkV([5, 6])] };
+    expect(lauf(weSa, "2026-12", "2026-12-01")).toMatchObject({ ok: true, aenderungen: [], blockiert: 1, unveraendert: 1 });
+
+    /* Ungültige wochentage bleiben immer fail closed (auch an Donnerstag). */
+    for (const schlecht of [[], [5], [5, 5], [5, 7], ["5", "6"], null]) {
+      const mBad = { ...mDo, vorgaben: [blkV(schlecht)] };
+      expect(lauf(mBad, "2026-12", "2026-12-01").aenderungen, JSON.stringify(schlecht)).toEqual([]);
+    }
+
+    /* Rücknahme-Warnung: Freiwerden am Donnerstag unter Sa/So-Blockregel nicht pauschal nichtBewertbar; am Samstag schon. */
+    const nur3 = { art: "personen", personen: ["tp-1003"] };
+    const wDo = betrieb(); setze(wDo, 3, "2026-12-10", "F"); setze(wDo, 0, "2026-12-10", "-");
+    const wDoVor = kopie(wDo); wDoVor.abweichungen["tp-1003|2026-12-10"] = "-"; wDoVor.abweichungen["tp-1000|2026-12-10"] = "F";
+    const wDoRes = verbessernNeueBefunde({ ...wDo, vorgaben: [blkV([5, 6], nur3)] }, { ...wDoVor, vorgaben: [blkV([5, 6], nur3)] },
+      [{ datum: "2026-12-10", dienstId: "F", wiederPersonId: "tp-1000", freiPersonId: "tp-1003" }], { heute: "2026-11-27" });
+    expect(wDoRes.nichtBewertbar).toBe(0);
+
+    const wSa = betrieb(); setze(wSa, 3, "2026-12-12", "F"); setze(wSa, 0, "2026-12-12", "-");
+    const wSaVor = kopie(wSa); wSaVor.abweichungen["tp-1003|2026-12-12"] = "-"; wSaVor.abweichungen["tp-1000|2026-12-12"] = "F";
+    const wSaRes = verbessernNeueBefunde({ ...wSa, vorgaben: [blkV([5, 6], nur3)] }, { ...wSaVor, vorgaben: [blkV([5, 6], nur3)] },
+      [{ datum: "2026-12-12", dienstId: "F", wiederPersonId: "tp-1000", freiPersonId: "tp-1003" }], { heute: "2026-11-27" });
+    expect(wSaRes.nichtBewertbar).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -625,7 +671,7 @@ describe("B3: Auslöser im selben Prüfzeitraum", () => {
 });
 
 describe("B5: jede Schutzschicht mit eigenem Fall", () => {
-  it("(a) Posten, den der Pool auffüllt: Ersetzen wird abgelehnt (Nachprüfung: Bestandspersonen); handgebaute Änderung im Abgleich ebenso", () => {
+  it("(a) Posten, den der Pool auffüllt: Ersetzen geht, wenn sich außer von und nach niemand ändert", () => {
     const m = betrieb(6);
     m.einstellungen.maxFolge = 40;
     m.einheiten.push({ ...m.einheiten[0], id: "e2", name: "Wohnbereich 2" });
@@ -634,10 +680,8 @@ describe("B5: jede Schutzschicht mit eigenem Fall", () => {
     for (const i of [4, 5]) { m.personen[i].zugehoerigkeit = [{ einheitId: "e2", ab: "2020-01-01" }]; for (const d of tageVon("2026-12-01", "2026-12-31")) setze(m, i, d, "-"); }
     setze(m, 0, "2026-12-09", "S"); setze(m, 0, "2026-12-10", "P");
     const r = lauf(m, "2026-12", "2026-12-01");
-    expect(r).toMatchObject({ ok: true, aenderungen: [], konflikte: 1, unveraendert: 1 });
-    const hand = { ...r, aenderungen: [{ typ: "ersetzen", datum: "2026-12-10", dienstId: "P", vonPersonId: "tp-1000", nachPersonId: "tp-1004", grund: "ruhezeit",
-      wirkung: { vorher: { gesetz: 1, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: null }, nachher: { gesetz: 0, qualifikation: 0, besetzung: 0, muss: 0, soll: 0, verteilung: null } } }] };
-    expect(verbesserungAbgleich(m, "2026-12", hand, { heute: "2026-12-01" })).toMatchObject({ ok: false, pruefung: "nachpruefung" });
+    expect(r.aenderungen.map((x) => [x.typ, x.dienstId, x.vonPersonId, x.nachPersonId])).toEqual([["ersetzen", "P", "tp-1000", "tp-1005"]]);
+    expect(verbesserungAbgleich(m, "2026-12", r, { heute: "2026-12-01" })).toEqual({ ok: true });
   });
   it("(b) nur die Umgebungsprüfung greift: Ersatz bringt die eine Qualifikation und nimmt die andere", () => {
     const m = betrieb(3);
@@ -666,7 +710,8 @@ describe("B5: jede Schutzschicht mit eigenem Fall", () => {
     ruhezeit(m, 0, d);
     setze(m, 2, d, "N");
     const r = lauf(m, "2026-11", "2026-11-01");
-    expect(r).toMatchObject({ ok: true, aenderungen: [], konflikte: 1, unveraendert: 1 });
+    /* Ersetzen bleibt abgelehnt; der Tausch am selben Tag ändert keinen freien Tag und ist zulässig. */
+    expect(r.aenderungen.map((a) => [a.typ, a.nachPersonId])).toEqual([["tauschen", "tp-1002"]]);
     /* Mit einem anderen freien Werktag für den Feiertag: Ersatz zulässig. */
     delete m.abweichungen["tp-1001|2026-10-14"];
     expect(lauf(m, "2026-11", "2026-11-01").aenderungen.map((a) => a.nachPersonId)).toEqual(["tp-1001"]);
@@ -839,5 +884,278 @@ describe("PR-B: Warnung — Delta-Review #623 (Ersatzruhe außerhalb der Umgebun
     const g = verbessernNeueBefunde(gross, gross, [paar("2026-12-10", "F", 0, 3)], { heute: "2026-11-27" });
     expect(g).toBeNull();
     expect(verbessernNeueBefunde(m, n, [paar("2026-12-10", "F", 0, 3)], { heute: "2026-11-27" })).not.toBeNull();
+  });
+});
+
+describe("A1: Eingrenzung je Musterart — Entfernen kann das Muster nur über „frei“ oder lange Freiphasen verletzen", () => {
+  const muster = (parameter) => ({ ...Z("v-mus", "F", "muss", "hoechstens", 0), regelart: "musterregel", parameter });
+  const mitMuster = (parameter, extra = (x) => x) => {
+    const m = betrieb();
+    ruhezeit(m, 0, "2026-12-10");
+    return lauf(extra({ ...m, vorgaben: [muster(parameter)] }), "2026-12", "2026-12-01").aenderungen.length;
+  };
+
+  it("verbotene Folge, höchstens in Folge (höchstens 1 freier Tag danach) und Montag frei mit Diensten sperren nicht", () => {
+    for (const p of [{ art: "verbotenFolge", von: ["N"], dann: ["F"] }, { art: "hoechstensFolge", klassen: ["N"], max: 3 },
+      { art: "hoechstensFolge", klassen: ["N"], max: 3, danachFrei: 1 }, { art: "montagFrei", klassen: ["N"] }])
+      expect(mitMuster(p), JSON.stringify(p)).toBe(1);
+  });
+
+  it("fail closed: „frei“ im Muster, mindestens 2 freie Tage danach, eigene Freiklasse, unbekannte Form, Dienstart „Frei“", () => {
+    for (const p of [{ art: "verbotenFolge", von: ["frei"], dann: ["F"] }, { art: "verbotenFolge", von: ["N"], dann: ["Frei "] },
+      { art: "hoechstensFolge", klassen: ["N"], max: 3, danachFrei: 2 }, { art: "hoechstensFolge", klassen: ["frei"], max: 3 },
+      { art: "hoechstensFolge", klassen: ["N"], max: 3, frei: "X" }, { art: "montagFrei", klassen: ["N"], frei: "X" },
+      { art: "verbotenFolge", von: ["N"] }, { art: "unbekannt", klassen: ["N"] }])
+      expect(mitMuster(p), JSON.stringify(p)).toBe(0);
+    expect(mitMuster({ art: "verbotenFolge", von: ["N"], dann: ["F"] },
+      (x) => ({ ...x, dienstarten: [...x.dienstarten, { ...x.dienstarten[0], id: "da-frei", kurz: "X9", name: "Frei", mindest: undefined }] }))).toBe(0);
+  });
+});
+
+describe("TV: Tauschen und Verschieben (nur wo kein Ersetzen geht)", () => {
+  /** Zwei Personen, beide am Tag eingeteilt: kein Ersetzen möglich. */
+  const tausch = () => { const m = betrieb(2); ruhezeit(m, 0, "2026-12-09"); setze(m, 1, "2026-12-09", "N"); return m; };
+  /** F braucht werktags eine Person; am 09.12. sind zwei da, an den anderen Tagen der Woche niemand. */
+  const schiebe = () => {
+    const m = betrieb(2);
+    m.dienstarten[0].mindest = { mo_do: 1, fr: 1, sa: 0, so: 0 };
+    ruhezeit(m, 0, "2026-12-09"); setze(m, 1, "2026-12-09", "F");
+    return m;
+  };
+  it("Tausch: beide Dienste wechseln, nichts geschrieben, Abgleich und Nachrechnung bestätigen; verfälscht wird abgelehnt", () => {
+    const m = deepFreeze(tausch());
+    const r = lauf(m, "2026-12", "2026-12-01");
+    expect(r.aenderungen.map((a) => [a.typ, a.datum, a.dienstId, a.gegenDienstId, a.vonPersonId, a.nachPersonId]))
+      .toEqual([["tauschen", "2026-12-09", "F", "N", "tp-1000", "tp-1001"]]);
+    expect(r).toMatchObject({ konflikte: 1, unveraendert: 0 });
+    datenschutz(r, m);
+    expect(verbesserungAbgleich(m, "2026-12", r, { heute: "2026-12-01" })).toEqual({ ok: true });
+    const { wirkung: _w, ...ohne } = r.aenderungen[0];
+    expect(verbesserungNachrechnen(m, "2026-12", [ohne], { heute: "2026-12-01" })).toMatchObject({ ok: true });
+    for (const [aend, pruefung] of [[{ gegenDienstId: "S" }, "vorwert"], [{ gegenDienstId: "F" }, "kennung"], [{ nachPersonId: "tp-1000" }, "kennung"], [{ typ: "ersetzen" }, "form"]])
+      expect(verbesserungNachrechnen(m, "2026-12", [{ ...ohne, ...aend }], { heute: "2026-12-01" }), JSON.stringify(aend)).toMatchObject({ ok: false, pruefung });
+  });
+  it("Tausch: angeheftete Gegenseite sperrt", () => {
+    const m = tausch();
+    anheften(m, 1, "2026-12-09");
+    expect(lauf(m, "2026-12", "2026-12-01").aenderungen).toEqual([]);
+  });
+  it("Verschieben: nur vom überbesetzten Tag auf eine offene Stelle derselben Woche; ohne Überbesetzung oder ohne Bedarf nie", () => {
+    const m = schiebe();
+    const r = lauf(m, "2026-12", "2026-12-01");
+    expect(r.aenderungen.map((a) => [a.typ, a.datum, a.zielDatum, a.vonPersonId, a.nachPersonId])).toEqual([["verschieben", "2026-12-09", "2026-12-10", "tp-1000", "tp-1000"]]);
+    datenschutz(r, m);
+    expect(verbesserungAbgleich(m, "2026-12", r, { heute: "2026-12-01" })).toEqual({ ok: true });
+    const { wirkung: _w, ...ohne } = r.aenderungen[0];
+    expect(verbesserungNachrechnen(m, "2026-12", [{ ...ohne, zielDatum: "2026-12-16" }], { heute: "2026-12-01" })).toMatchObject({ ok: false, pruefung: "tag" });
+    const knapp = schiebe();
+    delete knapp.abweichungen["tp-1001|2026-12-09"];
+    expect(lauf(knapp, "2026-12", "2026-12-01").aenderungen.filter((a) => a.typ === "verschieben")).toEqual([]);
+    expect(verbesserungNachrechnen(knapp, "2026-12", [ohne], { heute: "2026-12-01" })).toMatchObject({ ok: false });
+    const ohneBedarf = schiebe();
+    ohneBedarf.dienstarten[0].mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 };
+    expect(lauf(ohneBedarf, "2026-12", "2026-12-01").aenderungen).toEqual([]);
+  });
+});
+
+describe("ID 20.01: partitionierter Abgleich & Nachrechnung bei 400 MA mit kosten <= 1 Mio.", () => {
+  const TAEGLICH = (n) => ({ mo_do: n, fr: n, sa: n, so: n });
+  function betrieb400Entkoppelt() {
+    const m = baueLeerenBetrieb({ name: "Testbetrieb 400 Partition", branche: "pflege", email: "test@example.org", land: "HE", raum: "r-test" }).mandanten[0];
+    m.einstellungen = { ...m.einstellungen, ruhezeit: 11, maxFolge: 5, maxNachtFolge: 3 };
+    m.qualifikationen.push({ id: "qt", name: "Testqualifikation", kurz: "TQ", ebene: "betrieb", bezug: "person", gueltigMonate: null, nachweisPflicht: false, fachkraft: false });
+    m.einheiten = [0, 1, 2, 3].map((u) => ({ id: `e-${u}`, name: `Station ${u}` }));
+    m.dienstarten = [
+      { ...m.dienstarten[0], id: "F", name: "Fruehdienst", kurz: "F", start: "06:00", ende: "14:00", dauer: 8, pause: 30, mindest: TAEGLICH(4), mindestQual: { qt: 4 } },
+      { ...m.dienstarten[1], id: "S", name: "Spaetdienst", kurz: "S", start: "14:00", ende: "22:00", dauer: 8, pause: 30, mindest: TAEGLICH(0), mindestQual: {} },
+    ];
+    m.personen = [];
+    for (let u = 0; u < 4; u++) {
+      for (let i = 0; i < 100; i++) {
+        m.personen.push({
+          id: `u${u}-p${String(i).padStart(2, "0")}`,
+          vorname: "Testvorname",
+          nachname: NACHNAMEN[(u + i) % NACHNAMEN.length],
+          geburtstag: "1985-05-05",
+          eintritt: "2020-01-01",
+          bereich: `e-${u}`,
+          zugehoerigkeit: [{ einheitId: `e-${u}`, ab: "2020-01-01" }],
+          wochenstunden: 40,
+          status: "aktiv",
+          imSchichtdienst: true,
+          qualifikationen: i < 20 ? ["qt"] : [],
+        });
+      }
+    }
+    // Am 2026-12-31 (einziger offener Tag nach heute=2026-12-30):
+    // Einheit 0 hat nur eine nicht qualifizierte Person auf F (partitioniert: qualifikation-Konflikt auf qt>=1).
+    // Einheiten 1..3 haben zusammen 4 qt-qualifizierte Personen auf F (global: mindestQual.qt=4 bereits erfuellt!).
+    m.abweichungen["u0-p50|2026-12-31"] = "F";
+    m.abweichungen["u1-p00|2026-12-31"] = "F";
+    m.abweichungen["u1-p01|2026-12-31"] = "F";
+    m.abweichungen["u2-p00|2026-12-31"] = "F";
+    m.abweichungen["u3-p00|2026-12-31"] = "F";
+    return m;
+  }
+
+  it("akzeptiert partitionierte 400-MA-Ergebnisse (global mindest/mindestQual, kosten <= 1 Mio.) in planVerbessern, Abgleich und Nachrechnung; Faelschungen fail-closed", () => {
+    const m = deepFreeze(betrieb400Entkoppelt());
+    const r = /** @type {any} */ (planVerbessern(m, "2026-12", { heute: "2026-12-30" }));
+    expect(r.ok).toBe(true);
+    expect(r.partition).toEqual({ art: "einheiten", teile: 4, personen: 400 });
+    expect(r.aenderungen.length).toBeGreaterThanOrEqual(1);
+    expect(r.aenderungen.some((a) => a.grund === "qualifikation" && a.vonPersonId === "u0-p50" && a.nachPersonId.startsWith("u0-"))).toBe(true);
+    expect(r.aufwand.verbraucht).toBeLessThanOrEqual(r.aufwand.grenze);
+    // Gegenprobe: monolithische Schlussprüfungskosten (P=400, staende=1, maxFolge=5) bleiben unter VERBESSERN_GRENZE.aufwand (1 Mio.).
+    expect(4 * 400 * (31 + 2 * (7 + 7) + 12 + 2 * (31 + 2 * 56)) + r.aenderungen.length * (4 * 400 + 1 + 2 * 5)).toBeLessThanOrEqual(VERBESSERN_GRENZE.aufwand);
+
+    expect(verbesserungAbgleich(m, "2026-12", r, { heute: "2026-12-30" })).toEqual({ ok: true });
+
+    const ohneWirkung = r.aenderungen.map(({ wirkung: _w, ...x }) => x);
+    const nr = /** @type {any} */ (verbesserungNachrechnen(m, "2026-12", ohneWirkung, { heute: "2026-12-30" }));
+    expect(nr.ok).toBe(true);
+    expect(nr.wirkung.vorher.qualifikation).toBeGreaterThan(nr.wirkung.nachher.qualifikation);
+
+    // Negativfaelle (fail closed):
+    // (1a) Ohne partition-Feld mit Partitions-Aufwandsgrenze (4 Mio.) schlaegt die Formpruefung fail-closed fehl.
+    const { partition: _p, ...ohnePart } = r;
+    expect(verbesserungAbgleich(m, "2026-12", ohnePart, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "form",
+    });
+    // (1b) Ohne partition-Feld mit gueltiger monolithischer Aufwandsform bleibt der Abgleich monolithisch und weist den Ausloeser ab.
+    const ohnePartMono = {
+      ...ohnePart,
+      aufwand: {
+        ...ohnePart.aufwand,
+        grenze: VERBESSERN_GRENZE.aufwand,
+        verbraucht: Math.min(ohnePart.aufwand.verbraucht, VERBESSERN_GRENZE.aufwand),
+        planbefund: {
+          ...ohnePart.aufwand.planbefund,
+          grenze: VERBESSERN_GRENZE.planbefund,
+          verbraucht: Math.min(ohnePart.aufwand.planbefund.verbraucht, VERBESSERN_GRENZE.planbefund),
+        },
+      },
+    };
+    expect(verbesserungAbgleich(m, "2026-12", ohnePartMono, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "ausloeser",
+    });
+    // (2) Manipulierte partition-Teilezahl wird abgewiesen.
+    expect(verbesserungAbgleich(m, "2026-12", { ...r, partition: { ...r.partition, teile: 2 } }, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+    // (3) Einheitenuebergreifender Ersatz wird in der Nachrechnung abgewiesen.
+    expect(verbesserungNachrechnen(m, "2026-12", [{ ...ohneWirkung[0], nachPersonId: "u1-p05" }], { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+    // (4) Unqualifizierter Ersatz innerhalb derselben Einheit behebt den Konflikt nicht (fail closed).
+    expect(verbesserungNachrechnen(m, "2026-12", [{ ...ohneWirkung[0], nachPersonId: "u0-p60" }], { heute: "2026-12-30" })).toMatchObject({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+    });
+    // (5) Einheitenuebergreifender Ersatz mit gueltigem partition-Objekt wird in verbesserungAbgleich abgewiesen (bestand).
+    expect(verbesserungAbgleich(m, "2026-12", { ...r, aenderungen: [{ ...r.aenderungen[0], nachPersonId: "u1-p05" }] }, { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "bestand",
+    });
+  });
+
+  it("summiert wirkung ueber mehrere Einheiten in verbesserungNachrechnen und bricht bei einem Teilfehler atomar ab", () => {
+    const m = betrieb400Entkoppelt();
+    // Zusaetzlicher Ruhezeitkonflikt in Einheit 2 (S am 2026-12-30, F am 2026-12-31) bei u2-p40; Ersatz u2-p41 ist frei.
+    m.abweichungen["u2-p40|2026-12-30"] = "S";
+    m.abweichungen["u2-p40|2026-12-31"] = "F";
+    const mf = deepFreeze(m);
+    const r = /** @type {any} */ (planVerbessern(mf, "2026-12", { heute: "2026-12-30" }));
+    expect(r.ok).toBe(true);
+    expect(r.partition).toEqual({ art: "einheiten", teile: 4, personen: 400 });
+    const c0 = r.aenderungen.find((a) => a.vonPersonId === "u0-p50");
+    const c2 = r.aenderungen.find((a) => a.vonPersonId === "u2-p40");
+    expect(c0).toMatchObject({ grund: "qualifikation" });
+    expect(c2).toMatchObject({ grund: "ruhezeit" });
+    const ohneW = [c0, c2].map(({ wirkung: _w, ...x }) => x);
+
+    const nr = /** @type {any} */ (verbesserungNachrechnen(mf, "2026-12", ohneW, { heute: "2026-12-30" }));
+    expect(nr.ok).toBe(true);
+    for (const stufe of ["gesetz", "qualifikation", "besetzung", "muss"]) {
+      expect(nr.wirkung.vorher[stufe], `vorher.${stufe}`).toBe(c0.wirkung.vorher[stufe] + c2.wirkung.vorher[stufe]);
+      expect(nr.wirkung.nachher[stufe], `nachher.${stufe}`).toBe(c0.wirkung.nachher[stufe] + c2.wirkung.nachher[stufe]);
+    }
+    expect(nr.wirkung.vorher.gesetz - nr.wirkung.nachher.gesetz).toBe(1);
+    expect(nr.wirkung.vorher.qualifikation - nr.wirkung.nachher.qualifikation).toBe(1);
+
+    // Ein fehlerhafter Eintrag in Einheit 2 fuehrt zum atomaren Abbruch des gesamten Batches.
+    const nrFail = verbesserungNachrechnen(mf, "2026-12", [ohneW[0], { ...ohneW[1], dienstId: "S" }], { heute: "2026-12-30" });
+    expect(nrFail).toMatchObject({ ok: false, grund: "ergebnis_passt_nicht" });
+  });
+
+  it("begrenzt P*nTage, dienstarten*nTage und partition.personen fail-closed (aufwand / form)", () => {
+    const baueGross = (einheiten, jeEinheit, extraDienste = 0) => {
+      const m = baueLeerenBetrieb({ name: "Testbetrieb Grossgrenze", branche: "pflege", email: "test@example.org", land: "HE", raum: "r-test" }).mandanten[0];
+      m.einstellungen = { ...m.einstellungen, ruhezeit: 11, maxFolge: 5, maxNachtFolge: 3 };
+      m.einheiten = Array.from({ length: einheiten }, (_, u) => ({ id: `e-${u}`, name: `Station ${u}` }));
+      const basisDienst = { ...m.dienstarten[0], id: "F", name: "Fruehdienst", kurz: "F", start: "06:00", ende: "14:00", dauer: 8, pause: 30, mindest: TAEGLICH(0), mindestQual: {} };
+      m.dienstarten = [
+        basisDienst,
+        { ...m.dienstarten[1], id: "S", name: "Spaetdienst", kurz: "S", start: "14:00", ende: "22:00", dauer: 8, pause: 30, mindest: TAEGLICH(0), mindestQual: {} },
+        ...Array.from({ length: extraDienste }, (_, k) => ({ ...basisDienst, id: `D${k}`, name: `D${k}`, kurz: `D${k}` })),
+      ];
+      m.personen = [];
+      for (let u = 0; u < einheiten; u++) {
+        for (let i = 0; i < jeEinheit; i++) {
+          m.personen.push({
+            id: `g${u}-p${String(i).padStart(2, "0")}`,
+            vorname: "Testvorname",
+            nachname: NACHNAMEN[(u + i) % NACHNAMEN.length],
+            geburtstag: "1985-05-05",
+            eintritt: "2020-01-01",
+            bereich: `e-${u}`,
+            zugehoerigkeit: [{ einheitId: `e-${u}`, ab: "2020-01-01" }],
+            wochenstunden: 40,
+            status: "aktiv",
+            imSchichtdienst: true,
+            qualifikationen: [],
+          });
+        }
+      }
+      return m;
+    };
+    const aenderung = (von, nach) => ({ typ: "ersetzen", datum: "2026-12-31", dienstId: "F", vonPersonId: von, nachPersonId: nach, grund: "ruhezeit" });
+    const dummyErgebnis = (teile, personen) => ({
+      ok: true, ym: "2026-12", startwert: 1, monatFreigegeben: false, aenderungen: [],
+      konflikte: 0, konflikteAbgeschnitten: 0, unveraendert: 0, mitgeloest: 0, ungeprueft: 0, angeheftet: 0,
+      blockiert: 0, ohneZulaessige: 0, nichtBewertbar: 0, datenOffen: false, tageOffen: true,
+      nichtBewertet: ["ausgleichszeitraum", "wunsch"],
+      aufwand: { grenze: 1000, verbraucht: 0, ausgeschoepft: false, planbefund: { grenze: 1000, verbraucht: 0, ausgeschoepft: false } },
+      partition: { art: "einheiten", teile, personen },
+    });
+
+    // (1) P * nTage > 200000 (6500 * 31 = 201500) -> aufwand (fail closed)
+    const mP = baueGross(65, 100);
+    expect(mP.personen.length * 31).toBeGreaterThan(VERBESSERN_GRENZE.personenTage);
+    expect(verbesserungNachrechnen(mP, "2026-12", [aenderung("g0-p00", "g0-p01")], { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+    expect(verbesserungAbgleich(mP, "2026-12", dummyErgebnis(65, mP.personen.length), { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+
+    // (2) dienstarten * nTage > 20000 (650 * 31 = 20150) -> aufwand (fail closed)
+    const mD = baueGross(2, 60, 648);
+    expect(mD.dienstarten.length * 31).toBeGreaterThan(VERBESSERN_GRENZE.stellen);
+    expect(verbesserungNachrechnen(mD, "2026-12", [aenderung("g0-p00", "g0-p01")], { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+    expect(verbesserungAbgleich(mD, "2026-12", dummyErgebnis(2, mD.personen.length), { heute: "2026-12-30" })).toEqual({ ok: false, grund: "aufwand" });
+
+    // (3) e.partition.personen > Math.floor(VERBESSERN_GRENZE.personenTage / 28) -> form (fail closed)
+    const maxP = Math.floor(VERBESSERN_GRENZE.personenTage / 28);
+    expect(verbesserungAbgleich(betrieb400Entkoppelt(), "2026-12", dummyErgebnis(4, maxP + 1), { heute: "2026-12-30" })).toEqual({
+      ok: false,
+      grund: "ergebnis_passt_nicht",
+      pruefung: "form",
+    });
   });
 });

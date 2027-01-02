@@ -1,9 +1,14 @@
 /* ==========================================================================
-   INTELLIGENCE-OBERFLÄCHE — „KI-ENTWURF“ (WP-I17)
+   INTELLIGENCE-OBERFLÄCHE — „KI-ENTWURF“ (WP-I17) — UNVERDRAHTETES LEGACY-GERÜST (FB4-15)
 
-   Eigenständige Komponente, in App.jsx nicht eingehängt (Einhängepunkt:
-   docs/acc45/wp-i17-nachweis.md). Zeigt die Antwort des Gateways in genau einem
-   von fünf Zuständen: leer, laedt, fertig, rueckfall, fehler.
+   Eigenständige Komponente, im Produktcode nirgends eingehängt (0 Produkt-Aufrufer;
+   nur noch von KiAntwort.jsx, WP-I17-/V4-Tests und werkzeug/v4-inventar.mjs
+   referenziert; Einhängepunkt-Entwurf: docs/acc45/wp-i17-nachweis.md). Es gibt
+   keine /ki-Serverroute. Aktive Wege: /api/erklaerer, /api/ausfallvorschlag,
+   /api/planaenderungen, /api/fragendaten, /api/gutachten, /api/governance,
+   /api/nachrichtenwerkstatt, /api/hilfe/status, /api/hilfe/frage. Zeigt die
+   Antwort des Gateways in genau einem von fünf Zuständen: leer, laedt, fertig,
+   rueckfall, fehler.
 
    INVARIANTEN
    O1  Rollensicht: Leitung und Planung sowie Beschäftigte NUR für F9 (Prop funktion) sehen Intelligence-

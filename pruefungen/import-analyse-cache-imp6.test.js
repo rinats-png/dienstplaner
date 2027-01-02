@@ -205,7 +205,8 @@ describe("IMP-6 Zwischenspeicher: Ablauf über die Schnittstelle", { timeout: 12
     const ohne = await schritt(token, "vorschau", { vorgang: up.vorgang });
     expect(C._zaehler.berechnungen).toBe(1);
     expect(JSON.stringify(mit)).toBe(JSON.stringify(ohne));
-    const { art: _a, unterstuetzt: _u, nurVorschau: _n, hinweis: _h, blatt: _b, zuordnungBlatt: _z, ...analyseErgebnis } = a;
+    expect(typeof a.planRevision).toBe("string");
+    const { art: _a, unterstuetzt: _u, nurVorschau: _n, hinweis: _h, blatt: _b, zuordnungBlatt: _z, planRevision: _pr, ...analyseErgebnis } = a;
     const { zeitraum: _zr, ...vorschauErgebnis } = mit.vorschau;
     delete analyseErgebnis.status;
     expect(JSON.stringify(analyseErgebnis)).toBe(JSON.stringify(vorschauErgebnis));

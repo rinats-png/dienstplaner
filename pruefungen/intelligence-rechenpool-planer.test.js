@@ -45,16 +45,25 @@ describe("echter Planerlauf im Faden = direkter Aufruf", () => {
     const direkt = mitTagesdatum(HEUTE, () => planerEinstieg(m, YM, { freigabe: true, knopf: true, heute: HEUTE }));
     expect(direkt.status).toBe("ok");
     expect(direkt.gesetzt.length).toBeGreaterThan(0);   // der Planer hatte etwas zu tun
-    expect(e.ergebnis.planer).toEqual(structuredClone(direkt));
+    const { abweichungen: direktAbw, ...direktOhneAbw } = structuredClone(direkt);
+    expect(direktAbw).toBeTruthy();
+    expect("abweichungen" in e.ergebnis.planer).toBe(false);
+    expect(e.ergebnis.planer).toEqual(direktOhneAbw);
     expect(e.ergebnis.bericht).toEqual(structuredClone(mitTagesdatum(HEUTE, () => erfuellungsbericht(m, direkt))));
     expect(e.ergebnis.berichtFehler).toBe(false);
     /* Fortschritt kam aus dem Aufwandszähler des Planers (Gesamt = Aufwandsgrenze) oder aus der Berichtsphase. */
     expect(e.fortschritt).not.toBe(null);
     expect(["aufbauen", "pruefen", "verbessern", "ausgleichen", "bericht"]).toContain(e.fortschritt.phase);
-    /* Der Bestand im Hauptfaden blieb unberührt; dieselbe Funktion direkt auf eingefrorener Kopie: gleiches Ergebnis. */
+    /* Der Bestand im Hauptfaden blieb unberührt; dieselbe Funktion direkt auf eingefrorener Kopie liefert das volle Format (inkl. abweichungen). */
     expect(vorschlagBasis(m, YM)).toBe(r.basis);
     const roh = rechnen({ art: "vorschlag", bestand: tiefEinfrieren(kleinerBetrieb(12)), ym: YM, heute: HEUTE, optionen: { freigabe: true } });
-    expect(roh).toEqual({ ok: true, ergebnis: e.ergebnis });
+    expect(roh.ok).toBe(true);
+    if (roh.ok) {
+      expect("abweichungen" in roh.ergebnis.planer).toBe(true);
+      const { abweichungen: _rohAbw, ...rohPlanerOhneAbw } = roh.ergebnis.planer;
+      void _rohAbw;
+      expect({ ...roh.ergebnis, planer: rohPlanerOhneAbw }).toEqual(e.ergebnis);
+    }
     /* Zweite Anfrage mit derselben Grundlage: kein zweiter Lauf. */
     expect(pool.einreihen({ art: "vorschlag", besitz, bestand: m, ym: YM, heute: HEUTE, optionen: { freigabe: true } }))
       .toEqual({ ok: true, auftragId: r.auftragId, basis: r.basis, wiederverwendet: "fertig" });

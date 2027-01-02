@@ -13,11 +13,13 @@
    Schreiben nimmt der Server vom Betreiber ohnehin nur das Kaufmännische.
    ========================================================================== */
 
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { jeStandort } from "../src/standorte.js";
 /* einheitAm und imDienst stehen seit WP-22 in server/lib/fachpruefung.mjs (die Oberfläche importiert sie). */
 import { einheitAm as fpEinheitAm, imDienst as fpImDienst } from "../server/lib/fachpruefung.mjs";
@@ -106,9 +108,11 @@ describe("Sicht des Betreibers", () => {
   it("beide Betriebe, jeder nur mit Katalogfeldern", () => {
     const b = sicht();
     expect(b.mandanten.map((m) => m.id)).toEqual(["m1", "m2"]);
+    /* Variante C (01.01.2027): lohnFreigabeStandard ist immer rein lesend und ohne Personenbezug sichtbar (Support-Sicht). */
     expect(Object.keys(b.mandanten[0]).sort()).toEqual(["adressAenderungen", "anschrift", "branche", "dienstarten", "einheitLabel",
-      "einheiten", "id", "kontakt", "kontaktName", "name", "pakete", "personen", "preisgestaltung", "protokoll", "rabattGrund",
+      "einheiten", "id", "kontakt", "kontaktName", "lohnFreigabeStandard", "name", "pakete", "personen", "preisgestaltung", "protokoll", "rabattGrund",
       "raum", "rollennamen", "seit", "standorte", "status", "stichtag", "tarif", "testTage", "ustId"].sort());
+    expect(b.mandanten[0].lohnFreigabeStandard).toEqual({ aktiv: false, version: 0, seit: null, vorgemerkt: null });
   });
   it("Personengerüst: genau die erlaubten Felder", () => {
     for (const p of sicht().mandanten.flatMap((m) => m.personen)) {
@@ -187,13 +191,17 @@ describe("Kennzahlen: aus dem Gerüst dasselbe wie aus dem vollen Bestand", () =
     const sichtCode = quelle("betreiberSicht");
     const felder = [...sichtCode.matchAll(/\bm\.([a-zA-Z]+)/g)].map((x) => x[1]);
     for (const f of felder) expect(["id", "name", "branche", "status", "seit", "stichtag", "kontakt", "anschrift", "tarif",
-      "rabattGrund", "pakete", "einheiten", "dienstarten", "protokoll", "personen", "standorte"], f).toContain(f);
+      "rabattGrund", "pakete", "einheiten", "dienstarten", "protokoll", "personen", "standorte",
+      /* W89 (F2): der Tarifverlauf steht mit Schalter in der Betreibersicht (sicht.mjs betriebSichtBetreiber), nur lesend. */
+      "tarifVerlauf"], f).toContain(f);
   });
 });
 
 describe("Schreibweg und Rundweg", () => {
   it("gekürzt lesen, kaufmännisches Feld ändern, zurückschreiben: alles Verborgene exakt gespeichert", () => {
     const g = bestand();
+    /* W62 (Nacharbeit W59 Nr. 2): ein Tarifwechsel ist eine neue Buchung und geht nur unter der aktuellen Preisversion — der Vertrag steht deshalb unter ihr. */
+    g.mandanten[0] = { ...g.mandanten[0], preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
     const gelesen = JSON.parse(JSON.stringify(sicht(BT, g)));
     gelesen.mandanten[0].tarif = "enterprise";
     const e = zusammenfuehren(g, gelesen, BT);

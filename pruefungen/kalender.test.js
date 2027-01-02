@@ -13,10 +13,11 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { aufbauen, hash, WIRT } from "./hilfen/szenario.mjs";
-import { terminFehler } from "../server/funktionen/kalender.mjs";
+import { terminFehler, baueICS } from "../server/funktionen/kalender.mjs";
+import { feedTermine } from "../server/lib/kalenderfeed.mjs";
 import { heuteBerlin, tagePlus } from "../server/lib/zeiterfassung.mjs";
 
 let Z, ich;
@@ -193,11 +194,16 @@ describe("Fehler im Handler", () => {
     expect((await senden(geheim, [dienst()])).status).toBe(200);
     /* Die Datei des Feeds unlesbar machen: kein gültiges JSON mehr. */
     const datei = path.join(Z.wurzel, "centric", `${encodeURIComponent(`feed:${hash(geheim)}`)}.json`);
-    await writeFile(datei, "{kaputt");
-
+    const vorherDatei = await readFile(datei, "utf8");
     const spur = Z.ablageSpur();
     const vorher = new Set((await spur.list({})).blobs.map((b) => b.key));
-    const f = await feed(geheim);
+    let f;
+    try {
+      await writeFile(datei, "{kaputt");
+      f = await feed(geheim);
+    } finally {
+      await writeFile(datei, vorherDatei);
+    }
     expect(f.status).toBe(500);
     const daten = JSON.parse(f.text);
     expect(daten).toEqual({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." });
@@ -209,5 +215,137 @@ describe("Fehler im Handler", () => {
     expect(eintrag).toMatchObject({ art: "fehler", ausgang: "kalender/feed" });
     expect(String(eintrag.zusatz)).toMatch(/Umschlag|JSON/);
     expect(JSON.stringify(eintrag)).not.toContain(geheim);
+  });
+});
+
+describe("Schaltjahr, Zeitumstellung, UTF-8-Faltung und Widerruf (PB-41)", () => {
+  it("Schaltjahr 2028-02-29, 24:00-Ende, geteilter Dienst über Mitternacht und kein 2027-02-29", () => {
+    expect(terminFehler({ id: "t-schalt", datum: "2028-02-29", endDatum: "2028-02-29", von: "16:00", bisZeit: "24:00", titel: "Spät" })).toBeNull();
+    expect(terminFehler({ id: "t-ungueltig", datum: "2027-02-29", endDatum: "2027-02-29", von: "06:00", bisZeit: "14:00", titel: "Falsch" })).toBe("datum");
+    const m = {
+      id: "m-pb41",
+      name: "Klinik;Nord\r\nINJECT:1",
+      personen: [{ id: "p1", vorname: "A", nachname: "B", rolle: "mitarbeiter" }],
+      dienstarten: [
+        { id: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 },
+        { id: "S24", name: "Spät24", start: "16:00", ende: "24:00", pause: 30 },
+        { id: "SP", name: "Geteilt", start: "18:00", ende: "22:00", pause: 30, zweiterAbschnitt: { start: "00:30", ende: "04:00" } },
+      ],
+      abweichungen: { "p1|2028-02-26": "SP", "p1|2028-02-28": "N", "p1|2028-02-29": "S24" },
+      einstellungen: {},
+    };
+    const terms = feedTermine(m, "p1", "2028-02-26", 4);
+    expect(terms.every((t) => terminFehler(t) === null)).toBe(true);
+    expect(terms.some((t) => t.id === "d-p1-2028-02-26-2" && t.datum === "2028-02-27")).toBe(true);
+    expect(terms.some((t) => t.id === "d-p1-2028-02-28" && t.endDatum === "2028-02-29")).toBe(true);
+    expect(terms.some((t) => t.id === "d-p1-2028-02-29" && t.bisZeit === "24:00")).toBe(true);
+    const ics = baueICS(m.name, terms, new Date("2028-02-26T00:00:00Z"));
+    expect(ics).toContain("TZID:Europe/Berlin");
+    expect(ics).toContain("DTSTART;TZID=Europe/Berlin:20280229T160000");
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20280301T000000");
+    expect(ics.split("\r\n").some((l) => l.startsWith("INJECT:"))).toBe(false);
+    // Nachtdienst vom 29.02. bleibt am 01.03. im Feed sichtbar
+    const m2 = { ...m, abweichungen: { "p1|2028-02-29": "N" } };
+    expect(feedTermine(m2, "p1", "2028-03-01", 1).some((t) => t.id === "d-p1-2028-02-29")).toBe(true);
+  });
+
+  it("Zeitumstellung Frühjahr/Herbst (Europe/Berlin) und UTF-8-Faltung <= 75 Oktett", () => {
+    const m = {
+      id: "m-dst",
+      name: "Haus",
+      personen: [{ id: "p1", vorname: "A", nachname: "B", rolle: "mitarbeiter" }],
+      dienstarten: [{ id: "N", name: "Nacht", start: "22:00", ende: "06:00", pause: 30 }],
+      abweichungen: { "p1|2027-03-27": "N", "p1|2027-10-30": "N" },
+      einstellungen: {},
+    };
+    const frueh = feedTermine(m, "p1", "2027-03-27", 2);
+    const herbst = feedTermine(m, "p1", "2027-10-30", 2);
+    expect(frueh).toMatchObject([{ datum: "2027-03-27", endDatum: "2027-03-28", von: "22:00", bisZeit: "06:00" }]);
+    expect(herbst).toMatchObject([{ datum: "2027-10-30", endDatum: "2027-10-31", von: "22:00", bisZeit: "06:00" }]);
+    const ics = baueICS("Klinik", [{
+      id: "e-utf8", datum: "2028-02-29", endDatum: "2028-02-29", von: "06:00", bisZeit: "14:00",
+      titel: `${"A".repeat(60)}${"\u{1F3E5}".repeat(8)}\\;\r\nFAKE:1`, text: "ok",
+    }], new Date("2028-02-29T00:00:00Z"));
+    const zeilen = ics.split("\r\n");
+    expect(Math.max(...zeilen.map((z) => Buffer.byteLength(z, "utf8")))).toBeLessThanOrEqual(75);
+    expect(zeilen.some((z) => z.startsWith("FAKE:"))).toBe(false);
+  });
+});
+
+describe("Widerruf schlägt fail-closed fehl (503)", () => {
+  const dateiFuer = (schluessel) => path.join(Z.wurzel, "centric", `${encodeURIComponent(schluessel)}.json`);
+
+  it("POST /kalender/loeschen liefert 503 bei unlesbarem feed: und lässt Wiederholung zu", async () => {
+    const geheim = await einrichten();
+    const datei = dateiFuer(`feed:${hash(geheim)}`);
+    const vorher = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, "{kaputt");
+      const r = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+        { methode: "POST", rumpf: { geheim } });
+      expect(r.status).toBe(503);
+      expect(r.daten).toEqual({
+        ok: false,
+        fehler: "Der Widerruf konnte nicht gespeichert werden.",
+        text: "Der Kalender-Verweis könnte weiter gültig sein. Bitte versuche es gleich noch einmal.",
+      });
+    } finally {
+      await writeFile(datei, vorher);
+    }
+    const retry = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+      { methode: "POST", rumpf: { geheim } });
+    expect(retry.status).toBe(200);
+    expect(retry.daten).toEqual({ ok: true });
+    expect(await Z.laden().get(`feed:${hash(geheim)}`, { type: "json" })).toBeNull();
+  });
+
+  it("POST /kalender/loeschen liefert 503 bei unlesbarem Index (feedperson:)", async () => {
+    const geheim = await einrichten();
+    const { blobs } = await Z.laden().list({ prefix: "feedperson:" });
+    let indexKey = null;
+    for (const b of blobs) {
+      const idx = await Z.laden().get(b.key, { type: "json" });
+      if (idx && idx.hash === hash(geheim)) { indexKey = b.key; break; }
+    }
+    expect(indexKey).toBeTruthy();
+    const datei = dateiFuer(indexKey);
+    const vorher = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, "{kaputt");
+      const r = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+        { methode: "POST", rumpf: { geheim } });
+      expect(r.status).toBe(503);
+      expect(r.daten.ok).toBe(false);
+    } finally {
+      await writeFile(datei, vorher);
+    }
+    const retry = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+      { methode: "POST", rumpf: { geheim } });
+    expect(retry.status).toBe(200);
+    expect(await Z.laden().get(`feed:${hash(geheim)}`, { type: "json" })).toBeNull();
+  });
+
+  it("POST /kalender/einrichten liefert 503 statt ok: true, wenn der alte Feed nicht widerrufen werden kann", async () => {
+    const alt = await einrichten();
+    const datei = dateiFuer(`feed:${hash(alt)}`);
+    const vorher = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, "{kaputt");
+      const r = await Z.bearer(Z.kalender, "/kalender/einrichten", ich.token,
+        { methode: "POST", rumpf: { alt } });
+      expect(r.status).toBe(503);
+      expect(r.daten.ok).toBe(false);
+      expect(r.daten.geheim).toBeUndefined();
+      expect(r.daten.verweis).toBeUndefined();
+    } finally {
+      await writeFile(datei, vorher);
+    }
+    const retry = await Z.bearer(Z.kalender, "/kalender/einrichten", ich.token,
+      { methode: "POST", rumpf: { alt } });
+    expect(retry.status).toBe(200);
+    expect(retry.daten.ok).toBe(true);
+    expect(retry.daten.geheim).toBeTruthy();
+    expect(retry.daten.verweis).toBeTruthy();
+    expect(await Z.laden().get(`feed:${hash(alt)}`, { type: "json" })).toBeNull();
   });
 });

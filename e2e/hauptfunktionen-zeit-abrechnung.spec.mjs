@@ -23,7 +23,8 @@
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute),
    Laufkennung nur als eindeutiger Raumname. */
 import { readFile } from "node:fs/promises";
-import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, tourZu } from "./hilfen.mjs";
+import { dialogAbbrechen, dialogBestaetigen } from "./dialog-helfer.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, versatzMs } from "./zeitbasis.mjs";
 
@@ -62,12 +63,9 @@ async function anmeldenBrowser(page, code) {
   }
   await page.locator("input").first().fill(code, { timeout: 30000 });
   await page.getByRole("button", { name: /anmelden/i }).first().click();
-  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+  await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
-  }
+  await tourZu(page);
 }
 async function seiteZu(page, verfolgung) {
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
@@ -77,15 +75,6 @@ async function seiteZu(page, verfolgung) {
 const person = (id, nach, einheit, vor) => ({ id, vorname: vor, nachname: nach, rolle: "mitarbeiter", bereich: einheit,
   status: "aktiv", geburtstag: "1988-03-03", qualifikationen: [], eintritt: "2020-01-01", urlaubsanspruch: 30, wochenstunden: 39,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: einheit }] });
-/** Rückfragen (window.confirm) selbst beantworten; das Fixture nimmt sonst jede an. */
-function rueckfragenSteuern(page) {
-  const gesehen = [];
-  let abbrechen = false;
-  page.removeAllListeners("dialog");
-  page.on("dialog", (d) => { gesehen.push({ typ: d.type(), text: d.message() });
-    if (abbrechen) d.dismiss().catch(() => {}); else d.accept().catch(() => {}); });
-  return { gesehen, abbrechen: (j) => { abbrechen = j; } };
-}
 const reiter = (page, name) => page.getByRole("radio", { name }).or(page.getByRole("tab", { name }))
   .or(page.getByRole("button", { name, exact: true })).first();
 
@@ -127,7 +116,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     expect([f && f.start, f && f.ende, f && f.pause], "Frühdienst der Vorlage „leer“").toEqual(["06:00", "14:00", 30]);
     const e = m0.einheiten[0].id;
     await schreiben(C.lT, (m) => {
-      m.personen = [...m.personen, person("a1", `Stempel-${MK}`, e, "Ada"), person("a2", `Gegen-${MK}`, e, "Gea")];
+      m.personen = [...m.personen, { ...person("a1", `Stempel-${MK}`, e, "Ada"), personalnummer: "PN-9001" }, person("a2", `Gegen-${MK}`, e, "Gea")];
       m.abweichungen = { ...(m.abweichungen || {}), [`a1|${heute}`]: "F", [`a1|${SONNTAG}`]: "F", [`a2|${VERGANGEN}`]: "F" };
     });
     const ein = await api("/api/einladung", { methode: "POST", token: C.lT, rumpf: { personId: "a1", bestaetigung: { zugangscode: C.l } } });
@@ -199,7 +188,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
        Nach fachlicher Klärung ggf. umkehren (dann 7,5 hier und in Z4). */
     await expect(zelle(`Stempel-${MK}`, "Sonntag")).toHaveText("8,0");
     await expect(zelle(`Gegen-${MK}`, "Sonntag")).toHaveText("0,0");
-    await expect(zelle(`Gegen-${MK}`, "Gearbeitet"), "06:00–14:00 mit 60 min Pause").toHaveText("7,0");
+    await expect(zelle(`Gegen-${MK}`, "Gearbeitet und geplant"), "06:00–14:00 mit 60 min Pause").toHaveText("7,0");
     /* Prüffall von a1 ist sichtbar gekennzeichnet, nicht still mitgerechnet */
     await expect(page.getByText(/Ist-Zeit zur Prüfung · November 2026/).first()).toBeVisible();
     await seiteZu(page, v);
@@ -209,30 +198,41 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     const v = await schreibvorgaengeVerfolgen(page);
     await anmeldenBrowser(page, C.l);
     await geheZu(page, "Abrechnungsdaten");
-    const rf = rueckfragenSteuern(page);
     let downloads = 0;
     page.on("download", () => { downloads += 1; });
     /* abbrechen → keine Datei */
-    rf.abbrechen(true);
     await page.getByRole("button", { name: "Export", exact: true }).click();
-    await expect.poll(() => rf.gesehen.length).toBe(1);
-    expect(rf.gesehen[0].typ).toBe("confirm");
-    expect(rf.gesehen[0].text).toContain("zur Prüfung");
-    expect(rf.gesehen[0].text).toContain(`Betroffen: ${heute}`);
-    expect(rf.gesehen[0].text).toContain("Trotzdem jetzt ausgeben?");
+    await dialogAbbrechen(page, {
+      titel: "Zuschläge trotzdem exportieren?",
+      text: ["zur Prüfung", `Betroffen: ${heute}`, "Trotzdem jetzt ausgeben?"],
+    });
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     expect(downloads, "abgebrochen: kein Download").toBe(0);
     /* bestätigen → CSV */
-    rf.abbrechen(false);
-    const [datei] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export", exact: true }).click()]);
-    expect(datei.suggestedFilename()).toBe(`zuschlaege_${YM}.csv`);
+    /* Mit ungeprüften Ist-Zeiten zuerst die Begleitdatei (Entscheidung 14.12.2026 Nr. 6), dann die CSV. */
+    const ladungen = (endung) => page.waitForEvent("download", (d) => d.suggestedFilename().endsWith(endung));
+    const begleitP = ladungen("_ungeprueft.txt");
+    const dateiP = ladungen(".csv");
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await dialogBestaetigen(page, {
+      titel: "Zuschläge trotzdem exportieren?",
+      knopf: "Trotzdem ausgeben",
+      text: ["zur Prüfung", `Betroffen: ${heute}`, "Trotzdem jetzt ausgeben?"],
+    });
+    const [begleit, datei] = await Promise.all([begleitP, dateiP]);
+    expect(datei.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}.csv`);
+    expect(begleit.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}_ungeprueft.txt`);
+    const liste = await readFile(await begleit.path(), "utf8");
+    expect(liste).toContain(`Begleitdatei zu ${datei.suggestedFilename()}`);
+    expect(liste).toContain("Personalnummer;Nachname;Vorname;Datum;Prüfstand");
+    console.log("Z4 Begleitdatei:\n" + liste);
     const csv = (await readFile(await datei.path(), "utf8")).replace(/^\uFEFF/, "").split("\n");
-    expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
+    expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet und geplant", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
     const zeileVon = (n) => (csv.find((z) => z.startsWith(`${n};`)) || "").split(";");
     const a1 = zeileVon(`Stempel-${MK}`), a2 = zeileVon(`Gegen-${MK}`);
-    expect(a1.slice(0, 3)).toEqual([`Stempel-${MK}`, "Ada", "a1"]);
+    expect(a1.slice(0, 3), "Personalnummer, nicht die interne Kennung").toEqual([`Stempel-${MK}`, "Ada", "PN-9001"]);
     expect(a1[5], "Sonntag a1 (B-Z3: ohne Pausenabzug; nach fachlicher Klärung ggf. umkehren)").toBe("8,0");
-    expect(a2.slice(0, 6), "a2: 7,0 h, kein Sonntag").toEqual([`Gegen-${MK}`, "Gea", "a2", "7,0", "0,0", "0,0"]);
+    expect(a2.slice(0, 6), "a2: 7,0 h, kein Sonntag").toEqual([`Gegen-${MK}`, "Gea", "", "7,0", "0,0", "0,0"]);
     /* Blatt zum Gegenlesen: der offene Prüffall steht darin (Planzeit vorläufig), nichts als bestätigt ausgegeben */
     await reiter(page, "Lohnausgabe").click();
     const [blatt] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Blatt zum Gegenlesen" }).click()]);

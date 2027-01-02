@@ -1,7 +1,22 @@
 # CENTRIC Intelligence – Gesamtdokument
 
-**Stand:** 16.10.2026 (Fassung 7, erweitert Fassung 6 um interne Vorgaben, Planvorschlag und Plan-Gutachten)  
-**Status:** Planung. Es gibt noch keinen Intelligence-Code.  
+> **AKTIVER STATUS-HINWEIS (2026-12-30 — ersetzt historische Anbieter- und Prüfvermerke unten):**
+> Dieses Dokument dokumentiert unterhalb die **historische Planungsbasis vom 16.10.2026** (ursprünglich mit **Anthropic / Claude Haiku, Sonnet, Opus** und optionalem **AWS Bedrock Frankfurt** geplant). **Diese Anbieterplanung ist für den Produktivbetrieb vollständig abgelöst.**
+>
+> **Gültiger Zielstand (30.12.2026):**
+> - **Produktiv-KI-Anbieter & Business-Einrichtung:** **Google Gemini Developer API (`gemini_generate`, Paid Services)** — geschäftliches Google-Cloud-Rechnungskonto (DE/EUR) / dediziertes CENTRIC-Projekt (Kennungen in internen Betreiberunterlagen), **Paid Tier 1** am 30.12.2026 nach Vorauszahlung bestätigt (Erst-Vorauszahlung `30.12.2026`: `5,00 €`; Stand `2026-12-31`: **`54,75 €` Prepaid**, `0,00 €` GCP-Guthaben, **`14,75 €` geschützte Restreserve**, isoliertes Praxistestbudget **`40,00 €`** `bereit / nicht gestartet`, Auto-Aufladung aus, Projektdeckel `70,00 €`). Ländertabelle für deutsche Rechnungsadressen: **Google Cloud EMEA Limited** (sofern keine abweichende Vereinbarung gilt; frühere Entwurfsreferenzen nennen auch Google Ireland Limited / Google LLC). Qualitätsprofil: `gemini-3.5-flash-lite` (Stufe 1), `gemini-4-neon` (Stufe 2), `gemini-4-carbon` (Stufe 3); Standardalternative Stufe 2: `gemini-4-hydrogen`. **`55-F7B` und `58` bleiben strikt lokal ohne externe KI.** Live-Gate ist geschlossen (`CENTRIC_KI_ANBIETER_LIVE=aus`, `CENTRIC_KI_AVV_DATUM` **nicht befüllt** — **nicht live**).
+> - **Entwicklungswerkzeuge strikt getrennt:** **Claude Code (Anthropic)** und **Google Antigravity (Google)** sind ausschließlich Entwicklungswerkzeuge, keine Auftragsverarbeiter für Kundendaten (`rechtliches/tom-register.md`, T-24 offen).
+> - **Vertragsnachweise & offene Lücke (30.12.2026):** Gemini-Zusatzbedingungen (`23.03.2026`), **Processor DPA v10 (`07.05.2026`)**, **Diensteliste (`27.04.2026`, nennt Gemini API Paid Services)**. Rechnungsbeleg und ursprüngliches Annahmedatum wurden **nicht** eingesehen (kein Datum erfinden!). **Offene DPA-§-11-Lücke:** Die verlinkte öffentliche Liste (`12.12.2025`, `https://business.safety.google/subprocessors/`) nennt nur Workspace/Voice und RCS und liefert **keine** dienstspezifische Zuordnung für Gemini Developer API; die Vertex-/Cloud-Liste darf **nicht** als Ersatz herangezogen werden. Konkrete Empfänger, Länder und Fernzugriffe bleiben für Kundendaten offen.
+> - **Aufbewahrung, DPA & Drittland (`OP-11/12` / `K03`, 31.12.2026):** **Keine EU-Datenresidenz-Garantie** (DPA § 10 erlaubt weltweite Verarbeitung; Anlage 3A § 7: DPF für zertifizierte US-Empfänger / SCCs soweit einschlägig; EU-Residenz erfordert separaten Vertex-/Cloud-Pfad), **kein belegtes ZDR**, **55 Tage Missbrauchsüberwachung** (mit möglicher menschlicher Prüfung / gesetzlicher Offenlegung; **keine 7-Tage-Löschzusage** für Google-Prompts/-Antworten), **optionales Projektlogging separat/AUS** (bei Aktivierung 7, 14, 28 oder 55 Tage wählbar), **kein Modelltraining auf Paid Services** (Nutzungs-/Abrechnungsmetadaten gesondert geregelt); eigene CENTRIC-Fristen (insb. F7B max. 7 Tage) bleiben unverlängert. **Automatische DPA-Einbeziehung bei Paid Services ist belegt** (Processor DPA v10 `07.05.2026`); **projektspezifisches Wirksamkeitsdatum (`CENTRIC_KI_AVV_DATUM` leer), DPA-§-11.2-Vollbestand und Beschäftigtendaten-/Art.-9-Zulässigkeit bleiben offen.** Die `W-KIM`-Grenzen (`10 / 2 / 0,50 / 70 €` + `3 €` Testbudget, `autoReload=false`) sind **CENTRIC-interne Betriebsgrenzen, keine Anbietergarantie**. Hinweis: Der auf nativem `:generateContent` nicht unterstützte Parameter `store: false` ist in `http-transport.mjs` entfernt (W-KI-01A umgesetzt).
+> - **Gateway-Hinweis:** Das produktive Gateway ist **gebaut** (kein „nur Attrappe“-Stand mehr); die Attrappe dient ausschließlich Tests, Demo-Räumen, CI und Ausfall-Rückfall.
+> - **Preise (BE-02 `2026-12-24`):** Intelligence `19 / 39 / 89 €` + Zusatzpaket `15 €` (500 Credits) + Nachbuchungen `25 / 49 / 89 / 159 €`; `apiBudget` (`8 / 20 / 35 €`, `+4 €`) ist ausschließlich eine interne Kostenobergrenze.
+> - **BE-10A / BE-10B Variante A / 0,00 € Externbudget:** `mitarbeiter` und reine `kunde`-Konten erhalten nur deterministische Nicht-KI-Hilfesuche, KI F9 nur `leitung`/`planer` (`server/lib/intelligence/positivliste.mjs`); keine autonome Entscheidung (Art. 22 DSGVO). Freiwillige externe Kanzlei-/Auditoren-/Pentest-Prüfungen sind **keine** Release-Blocker (dauerhaftes Externbudget **0,00 €**; interne Betreiberprüfung in eigener Verantwortung).
+> - **Verbindliche aktuelle Referenzen:** [`GEMINI-DEVELOPER-API.md`](GEMINI-DEVELOPER-API.md), [`../../rechtliches/ki-verordnung-intelligence.md`](../../rechtliches/ki-verordnung-intelligence.md), [`../../rechtliches/auftragsverarbeitung.md`](../../rechtliches/auftragsverarbeitung.md) (Anlage 2) und [`../../rechtliches/rechtsquellen.md`](../../rechtliches/rechtsquellen.md).
+>
+> Die nachfolgenden Abschnitte bleiben zur Nachvollziehbarkeit der Produkt- und Architekturhistorie unverändert als **historischer Planungsstand (16.10.2026)** erhalten.
+
+**Stand (historische Basis):** 16.10.2026 (Fassung 7, erweitert Fassung 6 um interne Vorgaben, Planvorschlag und Plan-Gutachten)  
+**Status (historische Basis):** Planung. Es gibt noch keinen Intelligence-Code.  
 **Zweck:** Alles an einer Stelle: wofür Intelligence da ist, was sie kann und was nicht, wie sie gebaut, eingeführt, abgesichert und bezahlt wird.
 
 > **Hinweis Regelregister (Oktober 2026):** Intelligence erklärt nur. Sie darf Regel-ID, Quelle, Fundstelle, Regelstand und Prüfstatus nennen, behandelt eine vorläufige Regel (`provisional`) oder einen Watchlist-Eintrag nie als geltendes Recht und stuft keinen Hinweis hoch. Siehe `docs/REGELWERK-REGISTRY.md`. E-19 bis E-21 bleiben unberührt.
@@ -13,7 +28,7 @@
 - **F13 Planvorschlag** und **F18 Plan-Gutachten** im Katalog (E-20): CENTRIC schlägt selbstständig einen ganzen Plan vor, sobald die Mitarbeiterlisten vollständig sind, und begutachtet selbst gebaute Pläne. Die Einteilung rechnet der **Planer-Kern** im Rechenkern, nie das Sprachmodell (Abschnitt 4.4)
 - **Interne Vorgaben in allen Preisstufen,** unterschieden nur nach Anzahl (E-21)
 - **D-01 und D-24 der Spezifikation geändert:** Vorschlag ja, Veröffentlichung nein (Abschnitt 12)
-- **EU-KI-Verordnung:** F13 und F18 ausdrücklich in die externe Einordnung, produktiv erst danach (Abschnitt 8.3)
+- **EU-KI-Verordnung:** F13 und F18 ausdrücklich in die Einordnung vor Produktivbetrieb (Abschnitt 8.3; *(Stand 28.12.2026: interne Einordnung, dauerhaftes Externbudget 0,00 €)*)
 - **Ladeanzeige Thinking Orb** für Planvorschlag, Ersatzsuche und Gutachten festgelegt, Umsetzung mit der Intelligence-Oberfläche (Abschnitt 5.4, Nachtrag 18.10.2026)
 - Ausführlicher Umsetzungsplan: [`PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md`](PLAN-WARNEN-VORGABEN-PLANVORSCHLAG.md)
 
@@ -26,23 +41,23 @@
 - **Business- und Security-Limits getrennt:** Klasse A nie aus Kostengründen gesperrt, bei Missbrauch aber drosselbar (Abschnitt 7.1)
 - **F7B als eigener Sicherheitsbereich;** Originaldatei sofort nach Übernahme löschen, höchstens 7 Tage bei offenem Import, höchstens 24 h bei Audit-Stichprobe (Abschnitt 4.1, 6.7)
 - **Klasse A nur reine Satzbausteine,** ohne freie Ergänzungen (Abschnitt 5)
-- **EU-KI-Verordnung vorsichtiger:** interne Vorprüfung, externe Bestätigung vor Produktivbetrieb (Abschnitt 8.3)
+- **EU-KI-Verordnung vorsichtiger:** interne Vorprüfung *(Stand 28.12.2026: interne Einordnung in eigener Betreiberverantwortung, dauerhaftes Externbudget 0,00 €; historisch 16.10.2026: externe Bestätigung)* (Abschnitt 8.3)
 - **Architecture Freeze:** keine neuen Funktionen bis zum Ende von Phase 1 (Abschnitt 4.3, 9)
 
 **Neu in Fassung 4 (Korrekturen nach Durchsicht von Fassung 3):**
-- **Anbieter-Deckel liegt über dem Plattform-Deckel,** damit Ebene 5 unter geplanter Last nicht vor Ebene 4 greift (in Fassung 6 präzisiert: im Extremfall degradierter Modus, 5.3); bei AWS gibt es keine gleichwertige harte Sperre (Abschnitt 7.5, 7.6)
+- **Anbieter-Deckel liegt über dem Plattform-Deckel,** damit Ebene 5 unter geplanter Last nicht vor Ebene 4 greift (in Fassung 6 präzisiert: im Extremfall degradierter Modus, 5.3); *(historischer Hinweis 16.10.2026 — AWS Bedrock abgelöst, aktueller Stand: `GEMINI-DEVELOPER-API.md`)* bei AWS gibt es keine gleichwertige harte Sperre (Abschnitt 7.5, 7.6)
 - **Zeitbudget für Klasse A rechnerisch stimmig:** Sonnet 45 s + Opus 45 s + Reserve = hart 120 s (Abschnitt 6.8)
 - **Startstufe im Pilot manuell,** automatisch erst im Regelbetrieb, weil die Mindestmengen im Pilot nie erreicht werden (Abschnitt 6.3)
 - **Erklärungstexte aus Bausteinen,** damit die Prüfung wirklich deterministisch ist (Abschnitt 5, 6.4)
 - **Audit-Stichprobe** gegen stilles Fehllesen (Abschnitt 6.7)
-- **Vorsichtige Aussagen zu Zero Data Retention und EU-Verarbeitung,** Anbieterentscheidung offen, Datenschutz-Folgenabschätzung aufgenommen (Abschnitt 3, 5, 8)
+- **Vorsichtige Aussagen zu Zero Data Retention und EU-Verarbeitung,** *(Stand 16.10.2026 — überholt; seit 28.12.2026 gilt: Google Gemini Developer API Paid Tier, 55 Tage Missbrauchsüberwachung, kein ZDR, keine reine EU-Datenresidenz-Zusage; siehe Banner oben und `GEMINI-DEVELOPER-API.md`)* Anbieterentscheidung offen, Datenschutz-Folgenabschätzung aufgenommen (Abschnitt 3, 5, 8)
 - **Prompt-Injection-Schutz mit zufälligen Trennzeichen** und Schutz durch die Architektur (Abschnitt 5)
 
 **Neu in den Fassungen 2 und 3:**
 - **Stufenkette Haiku → Sonnet → Opus** mit selbstständigem, dauerhaftem Wechsel (Abschnitt 6)
 - **Leitregel: Qualität geht vor Tokenersparnis** (Abschnitt 1.2)
 - **Kostenschutz** so umgebaut, dass er nie auf Kosten der Antwortqualität geht, inkl. dynamischem Plattform-Tagesbudget (Abschnitt 7)
-- **EU-Hosting-Option (AWS Bedrock Frankfurt / ZDR)** und **Browser-Schwärzungswerkzeug** für F7B zum Schutz vor Klarnamen- und Gesundheitsdatenabfluss (Abschnitt 4.1, 5, 7.6, 8.1)
+- *(Historische Planungsoption 15.10.2026, für den Produktivbetrieb überholt:)* **EU-Hosting-Option (AWS Bedrock Frankfurt / ZDR)** und **Browser-Schwärzungswerkzeug** für F7B zum Schutz vor Klarnamen- und Gesundheitsdatenabfluss (Abschnitt 4.1, 5, 7.6, 8.1) — *aktuell: Google Gemini Developer API Paid Tier (kein ZDR, keine EU-only-Zusage, 55 Tage Missbrauchsüberwachung); `55-F7B` bleibt lokal hinter `ALTPLAN_UPLOAD_AN=false`.*
 - **Near-Miss-Vorberechnung** durch den Rechenkern bei Ausfällen (F3) und **zweistufige Struktur-vor-Text-Prüfung** für Zahlentreue (Abschnitt 4.2, 5, 6.4)
 - **Schnellere Antwortzeiten für Klasse A** (max. 45 s je Stufe, hart 120 s gesamt, Sofortanzeige geprüfter Teilergebnisse, Entfall doppelter Läufe bei bereits vom Rechenkern gegengeprüften Ausfall-Vorschlägen) (Abschnitt 6.4, 6.8, 7.2)
 - **Schutz vor Prompt Injection** bei Datei-Uploads und Mindeststichprobe für Startstufen-Anhebungen (Abschnitt 5, 6.3, 8.1)
@@ -110,7 +125,9 @@ Kosten sind eine Folge dieser Regeln, keine Bedingung für sie. Wo Kosten und Qu
 
 ### 1.4 Modell
 
-Eine **Stufenkette mit selbstständigem Wechsel**:
+> **Historischer Stand (16.10.2026, abgelöst):** Die nachfolgenden Claude-Modelle sind nicht produktiv vorgesehen. Aktueller Zielanbieter ist die **Google Gemini Developer API** (Paid Tier, `gemini-3.5-flash-lite` / `gemini-4-neon` im Qualitätsprofil; `CENTRIC_KI_ANBIETER_LIVE=aus`). Details in [`GEMINI-DEVELOPER-API.md`](GEMINI-DEVELOPER-API.md).
+
+Eine **Stufenkette mit selbstständigem Wechsel** *(historischer Entwurf)*:
 - **Claude Haiku 5.5** liest und ordnet Dokumente (F7B, F8) und erledigt einfache, strukturierte Aufgaben. Bei Excel und CSV (F7A) sieht das Modell nur Spaltenköpfe und maskierte Beispielzeilen; das Lesen selbst macht ein Parser.
 - **Claude Sonnet 5.5** übernimmt, wenn Haiku die Aufgabe nicht verlässlich schafft.
 - **Claude Opus 5.5** übernimmt, wenn Sonnet nicht weiterkommt.
@@ -148,7 +165,7 @@ Eine **Stufenkette mit selbstständigem Wechsel**:
 - **Nichts wirkt automatisch.** Kein automatisches Eintragen, Veröffentlichen oder Benachrichtigen. Ein Planvorschlag (F13) entsteht selbstständig, bleibt aber ein Entwurf, bis ein Mensch ihn übernimmt.
 - **Keine Einteilung durch das Sprachmodell.** Welche Person welchen Dienst bekommt, rechnet der Planer-Kern im Rechenkern (4.4).
 - **Keine Bewertung von Personen.** Keine Scores, keine „Zuverlässigkeit“, keine Leistungs- oder Fehlzeitenprofile. Gereiht wird nur nach Planfakten der konkreten Schicht.
-- **Keine Gesundheitsdaten an das Modell.** Abwesenheitsgründe werden nicht übergeben. Einzige Ausnahme sind Angaben, die untrennbar im hochgeladenen Dokument (F7B) stehen; für diese stellt CENTRIC vor dem Upload ein Schwärzungswerkzeug im Browser bereit. Verarbeitet werden sie nur über eine Strecke mit zugesicherter Nicht-Speicherung (Zero Data Retention, soweit für das Modell verfügbar) und EU-Verarbeitung, soweit vertraglich zugesichert, und nur nach Bestätigung im Einzelfall (8.1).
+- **Keine Gesundheitsdaten an das Modell.** Abwesenheitsgründe werden nicht übergeben. *(Historischer Entwurfstext 16.10.2026 — überholt; aktuell 30.12.2026: `55-F7B` und `58` bleiben strikt lokal ohne externe KI; Google Gemini Developer API Paid Tier 1 bietet **kein ZDR** und **keine EU-only-Zusage**, sondern 55 Tage Missbrauchsüberwachung; siehe Banner oben und `GEMINI-DEVELOPER-API.md`.)* Einzige Ausnahme im Altentwurf waren Angaben im hochgeladenen Dokument (F7B) nach Browser-Schwärzung.
 - **Kein freier Chat auf Rohdaten.**
 - **Kein Telefon- oder Sprachassistent.**
 - **Keine autonome Planveröffentlichung.**
@@ -258,7 +275,7 @@ Maßgeblich ist der Katalog F1–F15 der Spezifikation. Nach A (F7) und B (F3) k
 | **F18** | **Plan-Gutachten** (E-20) | mittel | B auf Abruf / C nachts |
 | **F13** | **Planvorschlag** (bisher „Optimierer“, E-20) | groß | C, auf Abruf sofort |
 
-**F13 und F18** sind seit E-20 Teil der Planung. Die Einteilung rechnet der Planer-Kern ohne KI. Produktiv werden beide erst nach der externen Einordnung nach der KI-Verordnung (8.3).
+**F13 und F18** sind seit E-20 Teil der Planung. Die Einteilung rechnet der Planer-Kern ohne KI. Produktiv werden beide erst nach der Einordnung nach der KI-Verordnung (8.3; *(Stand 28.12.2026: interne Einordnung, dauerhaftes Externbudget 0,00 €)*).
 
 **Architecture Freeze:** Bis zum Abschluss von Phase 1 werden keine neuen Intelligence-Funktionen in die Architektur aufgenommen. Neue Ideen kommen in den Backlog, nicht in die Architektur. Ausnahmen sind nur durch ausdrückliche Entscheidung möglich: E-19 (F16, F17) und E-20 (F13, F18) nehmen Funktionen in den Katalog auf. Gebaut werden ihre Intelligence-Teile trotzdem erst ab Phase 2. Die Kernteile ohne KI (Warnen statt sperren, Regelbaukasten, Planer-Kern) betrifft der Freeze nicht.
 
@@ -325,8 +342,8 @@ Oberfläche (React)
   → Decision Engine (Rechenkern, deterministisch): Faktenpaket + Near-Misses + Regelkennungen
   → KI-Gateway
        Limits prüfen (Abschnitt 7) → Decision Fingerprint → Ergebnis-Speicher? → Router: Aufgabe erkennen, Startstufe wählen
-       → Stufe 1 Haiku → Prüfer → (bei Misserfolg) Stufe 2 Sonnet → Prüfer → (bei Misserfolg) Stufe 3 Opus → Prüfer
-       → Anbieter-Schnittstelle (anbieter.mjs: Anthropic API oder AWS Bedrock EU, plus Attrappe für Tests/Demo/CI)
+       → Stufe 1 Haiku → Prüfer → (bei Misserfolg) Stufe 2 Sonnet → Prüfer → (bei Misserfolg) Stufe 3 Opus → Prüfer   [historisch; aktuell: Gemini-Profil]
+       → Anbieter-Schnittstelle (historisch: Anthropic API / AWS Bedrock EU; aktuell: Google Gemini Developer API, plus Attrappe für Tests/Demo/CI)
   → Vorschlag an die Oberfläche → Mensch bestätigt → normaler Rechte- und Auditpfad
 ```
 
@@ -347,7 +364,7 @@ Oberfläche (React)
 **Technische Hinweise für die Umsetzung:**
 - **Strukturierte Ausgabe, Bausteintexte und zweistufige Validierung:** Die Antwortform wird als festes JSON-Schema vorgegeben. Das Modell liefert zuerst strukturierte Aktionsparameter (z. B. `{ "alias_id": "P1", "start": "08:00", "ende": "12:00", "regel_id": "R_RUHE_11" }`). Der Rechenkern prüft das Datenobjekt deterministisch und berechnet abgeleitete Werte (wie die Dauer `4 Std.`) selbst. **Der Erklärungstext besteht aus Satzbausteinen mit Platzhaltern;** der Server füllt die Platzhalter aus den Werten des Rechenkerns. Das Modell wählt Bausteine. **In Klasse A (F3, Einzelbefund F2) gibt es nur Bausteine, keine freien Ergänzungen.** In anderen Funktionen (z. B. F5 Nachrichtenentwurf) sind kurze freie Ergänzungen erlaubt, in denen keine Zahl, Uhrzeit, kein Name und keine Regelkennung vorkommen darf (Mustersuche, sonst verworfen). Die Bausteine sind so gebaut, dass Artikel und Beugung zum eingesetzten Wert passen (eigene Bausteine für Einzahl und Mehrzahl), damit keine holprigen Sätze entstehen. So ist die Prüfung des Textes tatsächlich deterministisch und nicht nur behauptet. Ein erzwungener Werkzeugaufruf (`tool_choice` `any`/`tool`) wird von Sonnet 5.5 und Opus 5.5 nicht angenommen; stattdessen strenge Werkzeugdefinitionen oder strukturierte Ausgabe.
 - **Schutz vor Prompt Injection (mehrere Schichten):** (1) Alle Inhalte aus hochgeladenen Dateien werden im Prompt in Datentags eingeschlossen, **mit je Aufruf zufällig erzeugtem Trennzeichen** (nicht mit festem Tag-Namen), und enthaltene Tag- oder Trennzeichenfolgen werden vorher entfernt. Die Systemanweisung schreibt vor, dass der Inhalt nur Daten ist. (2) **Eigentlicher Schutz ist die Architektur:** Das Modell hat keine Werkzeuge und keinen Zugriff auf Daten außer dem Faktenpaket, die Ausgabe ist ein festes Schema, Freitext aus Dokumenten erreicht Menschen nur über die Bausteine und Ergänzungsregeln, und nichts wirkt ohne Bestätigung eines Menschen. (3) Die Tags allein gelten **nicht** als Schutz.
-- **Anbieter und EU-Verarbeitung (Entscheidung offen, E-10):** Die Schnittstelle `anbieter.mjs` kann die direkte Anthropic API und AWS Bedrock (Region Frankfurt) bzw. Google Vertex AI ansprechen; **im Betrieb ist je Funktion genau ein Anbieter aktiv.** Zu entscheiden ist vor Phase 2: (a) alles über Anthropic, oder (b) nur F7B über Bedrock Frankfurt. Zwei Anbieter bedeuten zwei Verträge, zwei Preislisten und unterschiedliche Funktionsumfänge (Batch, Zwischenspeicher, Ablehnungs-Rückfall), die vorher zu prüfen sind. Eine Zusage „die EU nie verlassen“ gibt es erst, wenn Vertrag und Anbieterbedingungen sie belegen (auch Rechenzentrumsverbünde über mehrere EU-Regionen und die Konzernstruktur des Anbieters sind zu klären).
+- **Anbieter und EU-Verarbeitung *(Historischer Stand 15.10.2026 — Entscheidung inzwischen getroffen, siehe Banner oben und `GEMINI-DEVELOPER-API.md`)*:** Die Schnittstelle `anbieter.mjs` war ursprünglich für direkte Anthropic API, AWS Bedrock (Region Frankfurt) bzw. Google Vertex AI konzipiert; **im Betrieb ist je Funktion genau ein Anbieter aktiv.** Die frühere Auswahl (a) Anthropic oder (b) F7B über Bedrock Frankfurt ist abgelöst: Produktiv-Zielanbieter ist **Google Gemini Developer API (Paid Services, global inkl. USA, kein ZDR, 55 Tage Missbrauchsüberwachung, kein Modelltraining)**; `CENTRIC_KI_ANBIETER_LIVE=aus`. Eine Zusage „die EU nie verlassen“ wird gegenüber Kunden **nicht** gemacht.
 - Bei Sonnet 5.5 und Opus 5.5 lässt sich das Denken nicht abschalten. Die Denktiefe (`effort`) ist der einzige Regler und wird je Funktion nach Testsatz festgelegt, nicht nach Kosten.
 - Denkblöcke gelten nur für das Modell, das sie erzeugt hat. Jede Stufe bekommt deshalb einen **frischen Aufruf** mit demselben Faktenpaket und den Befunden des Prüfers, nicht die Denkblöcke oder fehlerhaften Antworten der Vorstufe.
 - Der Zwischenspeicher (Prompt-Cache) gilt je Modell. Beim Stufenwechsel beginnt er neu; das wird in Kauf genommen.
@@ -444,7 +461,9 @@ Die übrigen Zustände des Pakets werden nicht verwendet.
 
 ---
 
-## 6. Die Modellkette: Haiku, Sonnet, Opus
+## 6. Die Modellkette: Haiku, Sonnet, Opus *(historischer Entwurf 15.10.2026 — abgelöst)*
+
+> **Aktualisierung 2026-12-29:** Abschnitt 6 dokumentiert die ursprüngliche Anthropic-Stufenkette vom 15.10.2026. Die **Stufenketten-Architektur** bleibt erhalten, produktiv vorgesehen sind jedoch **Google-Gemini-Modelle** (siehe [`GEMINI-DEVELOPER-API.md`](GEMINI-DEVELOPER-API.md); live derzeit **AUS**).
 
 ### 6.1 Entscheidung
 
@@ -469,7 +488,7 @@ Haiku 5.5  ──(nicht verlässlich)──►  Sonnet 5.5  ──(nicht verläs
 
 **Was bleibt von D-02:** Es gibt keinen Wechsel auf ein schwächeres Modell aus Kostengründen. Die Kette ist keine Sparmaßnahme, sondern Qualitätssicherung nach oben.
 
-### 6.2 Die drei Stufen
+### 6.2 Die drei Stufen *(historische Anthropic-Referenz vom 06.10.2026 — nicht produktiv)*
 
 | Stufe | Modell | Kennung | Aufgabe |
 |---|---|---|---|
@@ -633,7 +652,7 @@ Ebene 1  je Vorgang      großzügige Obergrenzen, Zeitlimit, begrenzte Stufenke
 Ebene 2  je Person       Anfragen je Stunde und Tag
 Ebene 3  je Betrieb      Monatskontingent, Tageslimit, Warnstufen, Pause
 Ebene 4  CENTRIC gesamt  dynamisches Tagesbudget in Euro, Alarm, automatische Bremse
-Ebene 5  beim Anbieter   harte Ausgabengrenze im Arbeitsbereich (Anthropic / AWS Bedrock)
+Ebene 5  beim Anbieter   *(historisch: Anthropic / AWS Bedrock; aktuell 30.12.2026: Google-Projektdeckel 70,00 € + 10-Minuten-Kostenfenster, s. GEMINI-DEVELOPER-API.md)*
 ```
 
 ### 7.2 Ebene 1 – je Vorgang
@@ -667,6 +686,23 @@ Die Grenzen sind **Sicherheitsnetze**, keine Sparziele. Sie liegen weit über de
 - **Datenschutz:** Die Grenzen werden technisch je Sitzung gezählt, aber nicht als Personenauswertung gespeichert oder angezeigt (Betriebsvereinbarung § 6).
 
 ### 7.4 Ebene 3 – je Betrieb (Kontingent)
+
+> **Nachtrag Stufe 1 (Betreiberentscheidung 03.12.2026, I-2/I-3; Koordination „B4 streng“) — ersetzt die IE-Regeln dieses Abschnitts.**
+> Umgesetzt in `server/lib/intelligence/gateway/credits.mjs` und `limits.mjs`, geprüft in `pruefungen/intelligence-credits.test.js`.
+> - **Credits statt IE.** Tarife: Intelligence 19 € / 1.000 Credits / 8 € API-Budget, Plus 39 € / 2.500 / 20 €, Max 89 € / 5.000 / 35 €.
+>   Credits je Art: lokal 0, einfach 1 (Stufe 1), erweitert 8 (Stufe 2), Tiefenanalyse 40 (Stufe 3). Gezählt wird die höchste versuchte Stufe, einmal je Aktion.
+> - **Hartes €-Budget je Betrieb** zusätzlich zu den Credits (Mikroeuro; reserviert wird der Höchstbetrag, abgerechnet der tatsächliche).
+> - **Monatlich neu, kein Übertrag, keine Überziehung.** Die frühere Kulanzreserve (100–110 %) und die Ausnahme für Klasse A (bis 150 %)
+>   entfallen: **jedes Geschäftslimit sperrt jede Klasse**, frei bleiben nur lokale Funktionen (0 Credits, 0 €). Fällt die dauerhafte
+>   Zählung aus, wird ebenfalls jede Klasse abgelehnt (vor dem Anbieteraufruf).
+> - **Warnstufen 70 / 90 / 100 %** (Credits und Budget getrennt), je Stufe einmal im Monat; keine 110-%-Stufe mehr.
+> - **Vorabanzeige** (`gateway.vorab`): Credits der Aktion, Rest davor und danach, Warnstufe danach; ab 8 Credits ist eine ausdrückliche
+>   Bestätigung nötig (`creditsFreigabe` in der Anfrage, sonst `KI_BESTAETIGUNG`). Eskaliert wird nur bis zur freigegebenen Credit-Zahl.
+> - **Zusatzpaket** 500 Credits / 15 € (Budgeterhöhung +4 €, noch unbestätigt): nur vorbereitet, **nicht buchbar**; eine Buchung gibt es nur mit ausdrücklicher
+>   Zustimmung des Kunden, nie automatisch.
+> - **Überführung der Altzähler:** 1 IE = 1 Credit, Kosten 0 €; Rollup und Ereignisse v1 werden lesbar übernommen, keine zweite Währung.
+>
+> Die folgenden IE-Werte und die Kulanzregeln sind damit historisch.
 
 Grundlage sind die Werte der Spezifikation (D-08, D-10, D-27). Sie bleiben Hypothesen bis zum Markttest.
 
@@ -729,7 +765,7 @@ Folge: sofortiges Rate-Limit für Intelligence im betroffenen Betrieb und Alarm.
 
 **Kennzahlen täglich:** Kosten je Betrieb, je Funktion, je Stufe; Eskalationsquoten (Haiku→Sonnet, Sonnet→Opus) je Aufgabentyp; Cache-Trefferquote; Prüferquote; Anteil gespeicherter Antworten; Vorgänge „kein verlässlicher Vorschlag“; Providerfehler; Auslösungen von Business- und Security-Limits getrennt.
 
-### 7.6 Ebene 5 – beim Anbieter
+### 7.6 Ebene 5 – beim Anbieter *(historischer Planungsstand 16.10.2026 — abgelöst durch Google Business (geschäftliches Google-Cloud-Rechnungskonto / dediziertes CENTRIC-Projekt, Kennungen in internen Betreiberunterlagen), Projektdeckel `70,00 €`, Auto-Aufladung aus; siehe `GEMINI-DEVELOPER-API.md`)*
 
 - **Eigener Arbeitsbereich** (Workspace bei Anthropic bzw. getrenntes AWS-Konto bei AWS Bedrock Frankfurt) je Umgebung: `centric-produktion`, `centric-pilot`, `centric-test`. Jeder hat eigene Zugangsdaten.
 - **Harte Ausgabengrenze je Arbeitsbereich beim Anbieter (Anthropic):** mindestens **1,5 × Monatsdeckel der Plattform.** Startwert Produktion **550 $** je Monat (entspricht bei 3 Betrieben 1,5 × 325 €), mit der Kundenzahl mitwachsend; Test 30 $ je Monat. Bei Erreichen lehnt der Anbieter weitere Anfragen ab; es gilt der degradierte Modus (5.3).
@@ -786,11 +822,11 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 | Enterprise | 36,64 € | 73,29 € | 12,09 € | 25,28 € |
 
 **Lesart:**
-- Auch im vorsichtigen Fall ist die Kette günstiger als „alles Sonnet“, weil die meisten Aufgaben mit Haiku bestehen. Im Erwartungsfall kostet sie etwa ein Drittel.
-- **Das ist Folge der Kette, nicht ihr Ziel.** Reicht Haiku in einem Aufgabentyp nicht, hebt das System die Startstufe an, auch wenn es teurer wird (6.3).
+- **Auch im vorsichtigen Fall *(historische Anthropic-Kalkulation 16.10.2026 — abgelöst durch Gemini-Preisliste in `GEMINI-DEVELOPER-API.md`)*:** Die folgenden Erläuterungen und Bedrock-Hinweise beziehen sich ausschließlich auf die ursprüngliche Anthropic-Planung.
+- **Das ist Folge der Kette, nicht ihr Ziel.** Reicht Haiku *(historische Stufe 1)* in einem Aufgabentyp nicht, hebt das System die Startstufe an, auch wenn es teurer wird (6.3).
 - **Nicht eingerechnet** sind Denk-Token der Stufen 2 und 3 und die Konsistenzprobe bei F7B. Sie können die Kosten je Vorgang je nach Aufgabe deutlich erhöhen (Faustwert: Faktor 1,5 bis 2). Durch den Wegfall der doppelten Konsistenzprobe bei Klasse A (F3) bleiben die Kosten im operativen Alltag jedoch schlank. Auch mit Denk-Token liegen die Kosten je Betrieb weit unter dem Preis des Tarifs.
 - Alle Zahlen sind Schätzungen und werden im Pilot gemessen.
-- **Läuft F7B über Bedrock,** ist die Rechnung für diese Funktion mit den Bedrock-Preisen neu aufzustellen. Auch Batch-Rabatt und Zwischenspeicher sind dort vorher zu prüfen.
+- *(Überholt, AWS Bedrock nicht produktiv:)* **Läuft F7B über Bedrock,** wäre die Rechnung für diese Funktion mit den Bedrock-Preisen neu aufzustellen; `55-F7B` bleibt derzeit lokal hinter `ALTPLAN_UPLOAD_AN=false`.
 
 ---
 
@@ -810,7 +846,7 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 
 **Schutz bei F7B (PDF/Scan/Foto):** Auf abfotografierten Papierplänen können Klarnamen oder handschriftliche Vermerke stehen. Deshalb gilt:
 - **Schwärzungswerkzeug im Browser** vor dem Upload zum Übermalen von Notizspalten. Es ist ein **Hilfsmittel und Handarbeit.** CENTRIC schlägt bei auslesbarem Text Spalten mit typischen Überschriften („Bemerkung“, „Krank“, „AU“ o. ä.) zur Schwärzung vor; bei reinen Bildern ist es allein Sache der Nutzerin oder des Nutzers. Das Werkzeug gilt deshalb nicht als alleinige Schutzmaßnahme.
-- **Endpunkt mit zugesicherter Nicht-Speicherung** (Zero Data Retention). Ob das für Haiku, Sonnet und Opus 5.5 beim jeweiligen Anbieter verfügbar ist, ist **vor Phase 2 zu klären;** bei einzelnen neuen Modellen ist es nicht automatisch möglich.
+- **Aufbewahrung / kein ZDR *(Aktualisierung 2026-12-30; früherer Prüfpunkt „Zero Data Retention für Haiku/Sonnet/Opus“ überholt)*:** Unter der **Google Gemini Developer API (Paid Tier 1, geschäftliches Google-Cloud-Rechnungskonto / dediziertes CENTRIC-Projekt (Kennungen in internen Betreiberunterlagen))** besteht **kein Zero Data Retention** (bis zu **55 Tage Missbrauchsüberwachung** mit möglicher menschlicher Prüfung / gesetzlicher Offenlegung; **optionales Projektlogging AUS**, bei Aktivierung 7/14/28/55 Tage; kein Modelltraining). `55-F7B` bleibt ohnehin lokal hinter `ALTPLAN_UPLOAD_AN=false` (kein externer Dokumenten-Upload aktiv).
 - **EU-Verarbeitung,** soweit vertraglich zugesichert. Aussagen wie „Daten werden nie gespeichert“ oder „verlassen die EU nicht“ werden gegenüber Kunden erst gemacht, wenn Vertrag und Anbieterbedingungen sie belegen.
 - **Datenschutz-Folgenabschätzung** vor dem Start von F7B (8.2).
 - **Eigener Sicherheitsbereich** mit eigener Upload-Strecke, eigenem Audit und erzwungener Löschung (4.1).
@@ -820,30 +856,32 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 
 ### 8.2 Voraussetzungen für „standardmäßig aktiv“ (E-1)
 
-1. **Auftragsverarbeitung:** Anthropic (bzw. AWS EMEA SARL bei Nutzung von AWS Bedrock Frankfurt) als Unterauftragsverarbeiter in AVV, Anlage 2, mit Verarbeitungsort (EU / Zero-Data-Retention), Drittlandgrundlage und der Zusage „kein Training“. Alle drei Modelle (Haiku, Sonnet, Opus) werden in der Anlage benannt. Datenschutzerklärung und Verarbeitungsverzeichnis werden angepasst.
+1. **Auftragsverarbeitung:** *(Historischer Planungsstand 16.10.2026 — abgelöst; siehe Banner oben und `GEMINI-DEVELOPER-API.md`.)* Aktiver Zielanbieter ist **Google Gemini Developer API (`gemini_generate`, Paid Tier 1, geschäftliches Google-Cloud-Rechnungskonto / dediziertes CENTRIC-Projekt (Kennungen in internen Betreiberunterlagen))** — Ländertabelle DE: **Google Cloud EMEA Limited** (Anthropic / AWS Bedrock abgelöst). Nachgewiesen (30.12.2026): Gemini-Zusatzbedingungen (`23.03.2026`), **Processor DPA v10 (`07.05.2026`)**, **Diensteliste (`27.04.2026`)**, optionales Projektlogging **AUS**. `CENTRIC_KI_AVV_DATUM` ist derzeit **nicht befüllt** (Rechnungsbeleg/Annahmedatum nicht eingesehen); Live-Gate geschlossen (**nicht live**). **Offene DPA-§-11-Lücke:** Liste vom `12.12.2025` (`business.safety.google/subprocessors/`) nennt nur Workspace/Voice und RCS (keine Gemini-Developer-API-Zuordnung; Vertex-/Cloud-Liste nicht übertragbar; Empfänger/Länder/Fernzugriffe offen). Vor Produktiveinsatz mit Kundendaten: §-11-Lücke bzw. Empfängerpfade, DPF/SCCs (Anlage 3A § 7), 55-Tage-Missbrauchsüberwachung (kein ZDR), keine EU-only-Zusage, AVV Anlage 2 / VVT abschließen.
 2. **Mitbestimmung:** Bei der Einrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“
    - **Ja:** Intelligence bleibt pausiert, bis die Leitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt.
    - **Nein:** Intelligence ist sofort aktiv.
    - Grundlage: § 87 Abs. 1 Nr. 6 BetrVG, BPersVG/LPersVG, MAVO und MVG – Beteiligung **vor** der Einführung.
 3. **Information der Beschäftigten:** Ein Text liegt bereit; KI-gestützte Inhalte sind gekennzeichnet.
 4. **Notschalter beim Betreiber.**
-5. **Datenschutz-Folgenabschätzung** (Art. 35 DSGVO) für F7B, weil Gesundheitsangaben im Dokument stehen können (Art. 9 DSGVO). Dazu ein Mustertext für die Kunden.
-6. **Externe Bestätigung der Einordnung nach der EU-KI-Verordnung** vor dem Produktivbetrieb (8.3).
+5. **Datenschutz-Folgenabschätzung** (Art. 35 DSGVO) für F7B / KI-Nutzung beim Kundenbetrieb (soweit Art. 35 greift; `55-F7B` und `58` bleiben strikt lokal ohne externe KI).
+6. **Interne KI-Verordnungs-Einordnung vor dem Produktivbetrieb** (8.3; Budget für freiwillige externe Prüfungen dauerhaft **0,00 €**, keine externe Kanzlei als Release-Blocker).
 
 ### 8.3 EU-KI-Verordnung und Verzeichnis der Modelle
 
+> **Aktualisierung 2026-12-28:** VO (EU) 2024/1689 i. d. F. VO (EU) 2026/1744: Art. 4/5 seit **02.02.2025**, GPAI seit **02.08.2025**, Art. 50 Transparenz seit **02.08.2026**, Anhang III verschoben auf **02.12.2027**, Anhang I auf **02.08.2028**. Bewertung erfolgt intern in eigener Betreiberverantwortung (0,00 € Externbudget); aktuelle Fassung in `../../rechtliches/ki-verordnung-intelligence.md`. Die nachfolgenden Zeilen spiegeln den historischen Stand vom 11.10./16.10.2026 wider.
+
 - **Stand:** Am 11.10.2026 hat die Auftraggeberseite die Funktionen A und B intern vorgeprüft (E-3). Ergebnis: Für A und B ist derzeit kein Ausschlussgrund erkannt. **Die endgültige Einordnung und die daraus folgenden Pflichten werden vor dem Produktivbetrieb extern bestätigt** (E-17). Bis dahin wird gegenüber Kunden nicht von „geprüft und zulässig“ gesprochen.
-- **F13 Planvorschlag und F18 Plan-Gutachten (E-20)** fallen unter „Arbeit zuweisen“. Nach Anhang III Nr. 4 Buchst. b ist ein System hochriskant, wenn es Aufgaben nach individuellem Verhalten oder persönlichen Merkmalen zuweist oder Leistung und Verhalten überwacht. Der Entwurf vermeidet das: Die Einteilung beruht nur auf Planfakten (Verfügbarkeit, Qualifikation, Vertragsstunden, Regeln, Wünsche). Es gibt keine Verhaltens-, Leistungs- oder Fehlzeitenprofile, und die Einteilung rechnet ein regelbasierter Rechenkern, nicht das Sprachmodell. Ob das für eine Einordnung außerhalb des Hochrisikobereichs reicht, ist **nicht entschieden**. F13 und F18 gehen ausdrücklich in die externe Einordnung (E-17) und werden erst danach produktiv. F16 und F17 kommen ebenfalls dazu, weil interne Vorgaben die Zuteilung beeinflussen.
+- **F13 Planvorschlag und F18 Plan-Gutachten (E-20, `BE-10B`)** fallen unter „Arbeit zuweisen“ bzw. mittelbare Arbeitsorganisation. Nach **Art. 6 i. V. m. Anhang III Nr. 4 Buchst. b** ist ein System hochriskant, wenn es Aufgaben nach individuellem Verhalten oder persönlichen Merkmalen zuweist oder Leistung und Verhalten überwacht. Der Entwurf vermeidet das: Die Einteilung beruht nur auf Planfakten (Verfügbarkeit, Qualifikation, Vertragsstunden, Regeln, Wünsche). Es gibt keine Verhaltens-, Leistungs- oder Fehlzeitenprofile, und die Einteilung rechnet ein regelbasierter Rechenkern, nicht das Sprachmodell (`F18` zusätzlich `personenbezug: false`); menschliche Bestätigung ist serverseitig erzwungen (`kontext.bestaetigt === true`). **Kein pauschaler Befreiungsanspruch:** Menschliche Letztentscheidung (`BE-10B`) allein klärt weder die Zweckbestimmung nach Art. 6 / Anhang III Nr. 4 KI-VO noch die Zulässigkeit von Beschäftigtendaten oder Art.-9-Rückschlüssen nach DSGVO. F13, F18 (sowie F16/F17) werden vor produktivem Echtdateneinsatz und spätestens vor dem **02.12.2027** anhand finaler harmonisierter EU-Standards erneut eingeordnet (`GEMINI-DEVELOPER-API.md` § 6, `../../rechtliches/ki-verordnung-intelligence.md`).
 - **Erneut prüfen bei:** einer Funktion, die Arbeit zuweist, Personen reiht, bewertet oder auswählt; einem neuen Anbieter oder einer neuen Modellklasse; einer Änderung der Verordnung oder ihrer Fristen.
-- Der Wechsel zwischen Haiku, Sonnet und Opus desselben Anbieters ändert den Verarbeitungsweg nicht. Er wird trotzdem im **Verzeichnis der Modelle je Funktion** festgehalten, mit Datum, Stufe, Version und Grund (auch jede automatische Anhebung einer Startstufe, 6.3).
+- Der Wechsel zwischen Stufen desselben Anbieters *(historisch im Entwurf: Haiku, Sonnet, Opus; aktuell: Gemini-Stufenprofil)* ändert den Verarbeitungsweg nicht. Er wird trotzdem im **Verzeichnis der Modelle je Funktion** festgehalten, mit Datum, Stufe, Version und Grund (auch jede automatische Anhebung einer Startstufe, 6.3).
 
 ### 8.4 Muster-Betriebsvereinbarung
 
 `MUSTER-BETRIEBSVEREINBARUNG.md` regelt unter anderem: Zweckbindung und Verbote, berechtigte Nutzer, Transparenz, Kennzeichnung, Protokolle, Rechte des Betriebsrats, Verfahren für neue Funktionen (§ 12).
 
-**Status:** Entwurf, vor Phase 1 anwaltlich prüfen lassen.
+**Status:** Entwurf *(historisch 16.10.2026: „vor Phase 1 anwaltlich prüfen lassen“; Stand 28.12.2026: interne Betreiberprüfung in eigener Verantwortung, dauerhaftes Externbudget **0,00 €**; keine externe Kanzleiprüfung als Release-Blocker)*.
 
-**Anpassen wegen E-6:** In Anlage 1 und 2 steht „Modelle je Aufgabe laut Konfiguration: Claude Haiku 5.5, Claude Sonnet 5.5 und Claude Opus 5.5 (Anbieter Anthropic / EU-Hosting über AWS Bedrock Frankfurt), mit automatischem Wechsel zur stärkeren Stufe bei Misserfolg“. Dazu der Satz, dass der Stufenwechsel keine weiteren Daten an das Modell gibt und keine Bewertung von Personen enthält. Außerdem zu regeln: Audit-Stichprobe mit erneuter Verarbeitung (6.7), Aufbewahrungsfristen der F7B-Originale (4.1) und degradierter Modus (5.3).
+**Anpassen wegen E-6 *(historischer Entwurfstext 15.10.2026 — vor Verwendung auf aktuellen Anbieter umstellen)*:** In der historischen Fassung von Anlage 1 und 2 stand „Claude Haiku 5.5, Claude Sonnet 5.5 und Claude Opus 5.5 (Anbieter Anthropic / EU-Hosting über AWS Bedrock Frankfurt)“. **Diese Angabe ist abgelöst** und vor produktivem Einsatz durch die **Google Gemini Developer API (Paid Services, kein ZDR, keine reine EU-Datenresidenz, 55 Tage Missbrauchsüberwachung, kein Modelltraining)** zu ersetzen (siehe `GEMINI-DEVELOPER-API.md`). Dazu der Satz, dass der Stufenwechsel keine weiteren Daten an das Modell gibt und keine Bewertung von Personen enthält. Außerdem zu regeln: Audit-Stichprobe mit erneuter Verarbeitung (6.7), Aufbewahrungsfristen der F7B-Originale (4.1) und degradierter Modus (5.3).
 
 **Anpassen wegen E-19 und E-20:** Erledigt als Anlage 5 der Muster-BV. Neue Abschnitte zu internen Vorgaben (Mitbestimmung nach § 87 Abs. 1 Nr. 2 BetrVG), zum Bestätigungsprotokoll bei Abweichungen und zu Planvorschlag und Gutachten (§ 87 Abs. 1 Nr. 6 BetrVG). Sie regeln Zweck, verwendete Daten, kein Personen-Scoring, Entscheidung durch den Menschen, Einsicht des Betriebsrats in die Gewichtung des Planer-Kerns und die Zahl bestätigter Rechtsverstöße je Monat ohne Personennamen.
 
@@ -854,7 +892,7 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 | Phase | Wann | Was | Fertig, wenn |
 |---|---|---|---|
 | **0** | jetzt | Nichts bauen. In Kundengesprächen fragen (Abschnitt 13). | 10–15 Gespräche ausgewertet, Schmerzpunkte A/B bestätigt oder verworfen |
-| **1** | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung), parallel zu den ersten Piloten | Lesen auf Positivliste (Prüfbericht Befund 1); Decision Engine als Faktenpaket inkl. Near-Miss-Berechnung **ohne Modell**: „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung; Muster-BV anwaltlich prüfen; Anbieterentscheidung treffen (E-10), AVV abschließen, Zero Data Retention je Modell klären, Datenschutz-Folgenabschätzung vorbereiten; Arbeitsbereiche und Ausgabengrenzen anlegen; Gateway mit Attrappe, Router, zweistufigem Prüfer, Bausteinkatalog, Decision Fingerprint, Model Registry, globaler Deadline, getrennten Business- und Security-Limits, Prompt-Injection-Schutz, Stufenkette, Audit und Zählung; **keine neuen Funktionen in dieser Phase** | Faktenpakete stabil; Attrappe in CI; Prüfer und Limits greifen im Test; Kette läuft mit der Attrappe durch alle Stufen; Cache-Invalidierung, Deadline und degradierter Modus getestet |
+| **1** | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung), parallel zu den ersten Piloten | Lesen auf Positivliste (Prüfbericht Befund 1); Decision Engine als Faktenpaket inkl. Near-Miss-Berechnung **ohne Modell**: „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung; Muster-BV anwaltlich prüfen; Anbieterentscheidung treffen (E-10 — *inzwischen Google Gemini Developer API*), AVV/CDPA abschließen, Aufbewahrung/Missbrauchsüberwachung (55 d, kein ZDR; *historisch: „ZDR klären“*) dokumentieren, Datenschutz-Folgenabschätzung vorbereiten; Arbeitsbereiche und Ausgabengrenzen anlegen; Gateway mit Attrappe, Router, zweistufigem Prüfer, Bausteinkatalog, Decision Fingerprint, Model Registry, globaler Deadline, getrennten Business- und Security-Limits, Prompt-Injection-Schutz, Stufenkette, Audit und Zählung; **keine neuen Funktionen in dieser Phase** | Faktenpakete stabil; Attrappe in CI; Prüfer und Limits greifen im Test; Kette läuft mit der Attrappe durch alle Stufen; Cache-Invalidierung, Deadline und degradierter Modus getestet |
 | **2** | mindestens 2 Piloten nutzen CENTRIC wöchentlich **und** A oder B ist als Schmerz bestätigt | Gateway mit echten Modellen für A und B; Browser-Schwärzungswerkzeug für F7B; Testsatz je Funktion; Schattenbetrieb der Stufen; technischer Pilot mit 2–3 Betrieben, kostenlos | Prüferquote ≥ 98 %, Zahlentreue 100 %, Antwortzeit Klasse A im 90. Perzentil ≤ 90 s und nie über der Deadline, Startstufen kalibriert, Kosten je Vorgang gemessen, keine Limitüberschreitung ohne Alarm |
 | **3** | nach dem technischen Piloten | Erweiterter Test mit 8–15 Betrieben, weitere Funktionen nach Nachfrage; Preis und Kontingent für Intelligence festlegen | Verbrauchsverteilung gemessen; Entscheidung D-08/D-11/D-27 getroffen |
 
@@ -862,14 +900,14 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 
 **Neben den Phasen (Kern ohne KI, E-19/E-20):** Warnen statt sperren, interne Vorgaben mit Regelbaukasten und der Planer-Kern können unabhängig von den Phasen gebaut werden, in dieser Reihenfolge. Die Intelligence-Teile F16, F17, F13 und F18 folgen ab Phase 2. F13 und F18 werden erst nach der externen Einordnung (8.3) produktiv.
 
-**Architecture Freeze:** Erst wenn die Kette mit der Attrappe deterministisch und vollständig getestet ist, werden echte Modelle zugeschaltet. Neue Funktionsideen gehen bis zum Ende von Phase 1 in den Backlog.
+**Architecture Freeze *(historische Phase-1-Regel 16.10.2026 — inzwischen abgelöst: produktives Gemini-Gateway ist gebaut, live jedoch hinter `CENTRIC_KI_ANBIETER_LIVE=aus` geschlossen; Attrappe nur für Tests/Demo/CI)*:** Erst wenn die Kette deterministisch und vollständig getestet ist, werden echte Modelle zugeschaltet. Neue Funktionsideen gehen bis zum Ende von Phase 1 in den Backlog.
 
 ---
 
 ## 10. Preis und Kontingent
 
 **E-5:** Intelligence wird **vorerst nicht gesondert bepreist**.
-- Es gelten die Preise im Code: Basis 89 €, Business 159 €, Enterprise 279 € im Monat, zuzüglich Branchenpakete.
+- Es gelten die Preise im Code: Basis 69 €, Business 159 €, Enterprise 299 € im Monat, zuzüglich Branchenpakete.
 - Die Preise der Spezifikation (99 / 199 / 399 €, D-07) sind Hypothesen bis zum Markttest.
 
 **Im Pilot:** Intelligence ist ohne Aufpreis. Eine Zusage für die Zeit danach gibt es nicht.
@@ -922,27 +960,27 @@ Die Phasen haben keine festen Termine. Jede beginnt erst, wenn die vorige erfül
 
 | Nr. | Datum | Entscheidung |
 |---|---|---|
-| E-1 | 11.10.2026 | Intelligence ist standardmäßig aktiv; die Leitung kann sie ganz oder je Funktion abschalten. Voraussetzungen in 8.2, seit Fassung 6 einschließlich externer Bestätigung nach EU-KI-Verordnung (E-17). |
+| E-1 | 11.10.2026 | Intelligence ist standardmäßig aktiv; die Leitung kann sie ganz oder je Funktion abschalten. Voraussetzungen in 8.2 *(historisch 16.10.2026: einschl. externer Bestätigung E-17; Stand 28.12.2026: interne Einordnung, 0,00 € Externbudget)*. |
 | E-2 | 11.10.2026 | Erste Ausbaustufe: A Altplan-Import, B Ausfall-Vorschlag; Erklärungen nur aus den Regeln. |
 | E-3 | 11.10.2026 | EU-KI-Verordnung intern vorgeprüft (Auftraggeberseite); präzisiert durch E-17. |
 | E-4 | 11.10.2026 | Muster-Betriebsvereinbarung gehört in den Verkaufsprozess. |
 | E-5 | 11.10.2026 | Vorerst kein gesonderter Preis für Intelligence. |
-| **E-6** | **15.10.2026 (Fassung 2/3)** | **Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 mit selbstständigem, dauerhaftem Wechsel. Der Router erkennt die Aufgabe und wählt die Startstufe; der Prüfer erkennt Misserfolg und löst den Wechsel aus. Wechsel nur nach oben. Ersetzt D-02 der Spezifikation und die Fassung 1 dieses Dokuments.** |
+| **E-6** | **15.10.2026 (Fassung 2/3)** | **Stufenkette mit selbstständigem, dauerhaftem Wechsel *(historische Modellnamen: Haiku 5.5 → Sonnet 5.5 → Opus 5.5; aktuell Gemini-Stufenprofil laut `GEMINI-DEVELOPER-API.md`)*. Der Router erkennt die Aufgabe und wählt die Startstufe; der Prüfer erkennt Misserfolg und löst den Wechsel aus. Wechsel nur nach oben. Ersetzt D-02 der Spezifikation und die Fassung 1 dieses Dokuments.** |
 | **E-7** | **15.10.2026 (Fassung 2/3)** | **Fünf Ebenen Kostenschutz (Abschnitt 7) einschließlich dynamischem Plattform-Tagesbudget und harter Ausgabengrenze beim Anbieter. Limits sind Sicherheitsnetze und senken nie die Qualität. Startwerte in 7.7.** |
 | **E-8** | **15.10.2026** | **Leitregel: Qualität vor Tokeneffizienz. Keine Kürzung des Faktenpakets, kein Abschneiden von Antworten, kein Herunterstufen aus Kostengründen, ehrliche Meldung statt erzwungener Antwort (1.2, 6.6).** |
-| **E-9** | **15.10.2026 (Fassung 3)** | **Architektur-Härtung: Zweistufige Validierung (JSON-Struktur vor Erklärungstext), Near-Miss-Vorberechnung im Rechenkern für F3, Sofortanzeige geprüfter Teilergebnisse (Timeout Klasse A max. 45 s/Stufe), Prompt-Injection-Kapselung sowie EU-Hosting (AWS Bedrock Frankfurt / ZDR) und Browser-Schwärzungswerkzeug für F7B.** |
-| **E-10** | **15.10.2026 (Fassung 4)** | **Korrekturen nach Durchsicht: Anbieter-Deckel über Plattform-Deckel; Zeitbudget Klasse A rechnerisch stimmig (hart 120 s); Startstufe im Pilot manuell, im Regelbetrieb automatisch mit Mindestmengen über 30 Tage; Erklärungstexte aus Bausteinen; Audit-Stichprobe gegen stilles Fehllesen; vorsichtige Aussagen zu ZDR und EU-Verarbeitung; Datenschutz-Folgenabschätzung; Anbieterentscheidung (ein Anbieter je Funktion) offen.** |
+| **E-9** | **15.10.2026 (Fassung 3)** | **Architektur-Härtung: Zweistufige Validierung (JSON-Struktur vor Erklärungstext), Near-Miss-Vorberechnung im Rechenkern für F3, Sofortanzeige geprüfter Teilergebnisse (Timeout Klasse A max. 45 s/Stufe), Prompt-Injection-Kapselung und Browser-Schwärzungswerkzeug für F7B *(historische Teilentscheidung „EU-Hosting AWS Bedrock Frankfurt / ZDR“ inzwischen abgelöst — siehe `GEMINI-DEVELOPER-API.md`)*.** |
+| **E-10** | **15.10.2026 (Fassung 4)** | **Korrekturen nach Durchsicht: Anbieter-Deckel über Plattform-Deckel; Zeitbudget Klasse A rechnerisch stimmig (hart 120 s); Startstufe im Pilot manuell, im Regelbetrieb automatisch mit Mindestmengen über 30 Tage; Erklärungstexte aus Bausteinen; Audit-Stichprobe gegen stilles Fehllesen; vorsichtige Aussagen zu ZDR und EU-Verarbeitung; Datenschutz-Folgenabschätzung; *(historisch „Anbieterentscheidung offen“ — inzwischen Google Gemini Developer API, Paid Tier, kein ZDR, keine EU-only-Zusage)*.** |
 | **E-11** | **15.10.2026 (Fassung 6)** | **Decision Fingerprint statt einfachem Cache-Schlüssel; nie über Betriebsgrenzen (5.1).** |
 | **E-12** | **15.10.2026 (Fassung 6)** | **Automatische Startstufen-Anhebung nur mit Regression-Gate und Shadow Monitoring (6.3).** |
 | **E-13** | **15.10.2026 (Fassung 6)** | **Klasse A: globale Deadline 120 s einschließlich Wiederholungen; Wiederholung nur bei ≥ 10 s Rest, sonst sofort eskalieren; Hintergrundsuche endet an der Deadline (6.8).** |
 | **E-14** | **15.10.2026 (Fassung 6)** | **Business- und Security-Limits getrennt; Klasse A nie aus Kostengründen gesperrt, bei Missbrauch drosselbar (7.1).** |
 | **E-15** | **15.10.2026 (Fassung 6)** | **Degradierter Modus: Ausfall oder Deckel beim Anbieter stoppt nie den Rechenkern (5.3).** |
 | **E-16** | **15.10.2026 (Fassung 6)** | **F7B ist eigener Sicherheitsbereich; Original sofort nach Übernahme löschen, max. 7 Tage bei offenem Import, max. 24 h für Audit-Stichprobe (4.1).** |
-| **E-17** | **15.10.2026 (Fassung 6)** | **EU-KI-Verordnung: interne Vorprüfung, externe Bestätigung vor Produktivbetrieb (8.3).** |
+| **E-17** | **15.10.2026 (Fassung 6)** | **EU-KI-Verordnung: interne Vorprüfung *(historisch: externe Bestätigung; Stand 28.12.2026: interne Einordnung in eigener Betreiberverantwortung, dauerhaftes Externbudget 0,00 €)* (8.3).** |
 | **E-18** | **15.10.2026 (Fassung 6)** | **Klasse A nur reine Satzbausteine; Model Registry; Architecture Freeze bis Ende Phase 1 (4.3, 5, 5.2, 9).** |
 | **E-19** | **16.10.2026 (Fassung 7)** | **Warnen statt sperren; interne Vorgaben mit Regelbaukasten; F16 Regel-Übersetzer und F17 Regel-Konflikte erklären in den Katalog, Bau ab Phase 2. Sub-Planung darf Rechtsverstöße bestätigen (Leitung wird benachrichtigt); Grund freiwillig mit „Überspringen“; Beschäftigte dürfen sich trotz Hinweis melden (4.4).** |
-| **E-20** | **16.10.2026 (Fassung 7)** | **F13 Planvorschlag und F18 Plan-Gutachten in den Katalog. Vorschlag automatisch bei Planungsreife, nie veröffentlicht; Einteilung durch den Planer-Kern ohne KI; optimierter Vorschlag oder eigener Plan trotzdem übernehmen. Ändert D-01 und D-24. Produktiv erst nach externer Einordnung (4.4, 8.3).** |
-| **E-21** | **16.10.2026 (Fassung 7)** | **Interne Vorgaben in allen Preisstufen: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise unbegrenzt. Planvorschlag und Gutachten in allen Stufen (wie E-5). Das Paket Sicherheitsdienst verliert die „harte Sperre“ und bekommt branchentypische Vorlagen für interne Vorgaben.** |
+| **E-20** | **16.10.2026 (Fassung 7)** | **F13 Planvorschlag und F18 Plan-Gutachten in den Katalog. Vorschlag automatisch bei Planungsreife, nie veröffentlicht; Einteilung durch den Planer-Kern ohne KI; optimierter Vorschlag oder eigener Plan trotzdem übernehmen. Ändert D-01 und D-24. Produktiv erst nach Einordnung *(Stand 28.12.2026: interne Einordnung, 0,00 € Externbudget)* (4.4, 8.3).** |
+| **E-21** | **16.10.2026 (Fassung 7)** | **Interne Vorgaben in allen Preisstufen: Basis bis 5 aktive Vorgaben, Business bis 25, Enterprise ~~unbegrenzt~~ bis 50 (F8, Betreiberentscheidung 05.12.2026: „Bis zu 50 gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.“ Keine Erhöhung auf 200). Planvorschlag und Gutachten in allen Stufen (wie E-5). Das Paket Sicherheitsdienst verliert die „harte Sperre“ und bekommt branchentypische Vorlagen für interne Vorgaben.** |
 
 Weiter gültig aus der Spezifikation: **D-01** (kein Sprachassistent, kein Scoring; „kein autonomer Planer“ seit E-20 gefasst als: Vorschlag ja, Veröffentlichung nein), **D-03** (Rechenkern als alleinige Faktenquelle), **D-04** (menschliche Bestätigung), **D-05/D-06** (Funktionen je Plan und Rolle), **D-12** (Verbrauch nie nach Person), **D-13** (abschaltbar), **D-14** (Interessenvertretung einstellbar), **D-15** (Import in zwei Stufen), **D-16** (keine Scheinpräzision), **D-17** (Decision Context ID), **D-18** (Engine-Extraktion), **D-19** (Hintergrundlauf und Batch), **D-20** (Anbieter hinter Schnittstelle mit Attrappe), **D-21** (Testbetriebe und Demo), **D-22** (eigener Speicher), **D-23** (Pilot kostenlos), **D-24** (F13 nicht Teil; aufgehoben durch E-20), **D-25** (Deutsch, Du-Form), **D-26** (Hilfe ohne Betriebsdaten), **D-27** (Fair Use statt Hard-Stop für Kunden).
 
@@ -966,9 +1004,9 @@ Leitfaden: **„CENTRIC Intelligence – Leitfaden für Kundengespräche“** (C
 - Was heute im Produkt ist, darf als vorhanden beschrieben werden.
 - Intelligence ist „geplant“ oder „wir bauen es mit Ihnen“.
 - Keine Termine, keine Dauerpreise, keine Rechtsgarantien.
-- Nicht sagen: „nach EU-KI-Verordnung geprüft und zulässig“, solange die externe Bestätigung fehlt (8.3).
+- Nicht sagen: „nach EU-KI-Verordnung geprüft und zulässig“, solange die abgeschlossene Einordnung (8.3; *(Stand 28.12.2026: intern, 0,00 € Externbudget)*) aussteht.
 - Niemals versprechen, dass die KI „alle gesetzlichen und tariflichen Verstöße automatisch erkennt“, sondern immer präzise: „CENTRIC prüft gegen die im System hinterlegten Regeln“.
-- Nicht sagen: „Die Daten verlassen die EU nie“ oder „Die Daten werden nie gespeichert“, solange Vertrag und Anbieterbedingungen das nicht belegen. Sagen darf man, was geplant ist: „Wir arbeiten auf eine Verarbeitung in der EU ohne Speicherung hin und klären das vertraglich.“
+- Nicht sagen: „Die Daten verlassen die EU nie“ oder „Die Daten werden nie gespeichert“ *(Stand 31.12.2026 — **Google Gemini Developer API, Paid Services**: Verarbeitung **global inkl. USA** ohne belegte EWR-only-Residenz, **kein belegtes ZDR**, **55 Tage Missbrauchsüberwachung**, **keine 7-Tage-Löschzusage** für Google-Prompts/-Antworten, **optionales Projektlogging separat/AUS** — bei Aktivierung 7/14/28/55 Tage wählbar —, kein Modelltraining; historische Zielformulierung „Verarbeitung in der EU ohne Speicherung“ ist abgelöst)*.
 - Zur Technik darf gesagt werden: „Die KI arbeitet in Stufen. Schwierige Fälle gehen automatisch an ein stärkeres Modell, und wenn nichts Verlässliches herauskommt, sagt CENTRIC das und überlässt Ihnen die Entscheidung.“ Nicht sagen: „Immer das beste Modell“ oder „Fehlerfrei“.
 
 ---
@@ -977,14 +1015,14 @@ Leitfaden: **„CENTRIC Intelligence – Leitfaden für Kundengespräche“** (C
 
 1. **E-6 bis E-18 in die Spezifikation übernehmen:** D-02, D-10 und die Abschnitte 8, 10 und 11 auf Stufenkette, Fingerprint, Deadline, Limits und degradierten Modus umschreiben (nächste Fassung 1.1).
 2. **Prüfbericht Befund 1** (Lesen auf Positivliste) beheben – Voraussetzung für jedes Faktenpaket.
-3. **Muster-BV** anwaltlich prüfen lassen und um die Stufenkette sowie EU-Hosting/ZDR ergänzen (8.4).
-4. **AVV & Infrastruktur (Anthropic, ggf. AWS Bedrock Frankfurt):** Zero Data Retention **je Modell** (Haiku, Sonnet, Opus 5.5) beim Anbieter klären, Arbeitsbereiche und Ausgabengrenzen anlegen (7.6), Wirkung und Geschwindigkeit der Grenzen prüfen; alle drei Modelle in Anlage 2 benennen.
+3. **Muster-BV** intern prüfen *(historisch: anwaltlich; Stand 28.12.2026: dauerhaftes Externbudget 0,00 €)* und um die Stufenkette sowie die tatsächlichen Datenschutzbedingungen (Google Gemini Developer API, 55 d Missbrauchsüberwachung, kein ZDR, keine EU-only-Zusage; *historisch: „EU-Hosting/ZDR“*) ergänzen (8.4).
+4. **AVV & Infrastruktur *(aktualisiert 2026-12-30; historisch: Anthropic / AWS Bedrock Frankfurt / Haiku, Sonnet, Opus 5.5 / ZDR)*:** Google Business (geschäftliches Google-Cloud-Rechnungskonto / dediziertes CENTRIC-Projekt, Kennungen in internen Betreiberunterlagen, **Paid Tier 1**, Projektdeckel `70,00 €`, Auto-Aufladung aus, **optionales Logging AUS**) ist eingerichtet; **Processor DPA v10 (`07.05.2026`)**, **Diensteliste (`27.04.2026`)** und Gemini-Zusatzbedingungen (`23.03.2026`) sind belegt. Offen: Rechnungsbeleg/Annahmedatum (kein `CENTRIC_KI_AVV_DATUM` erfinden!), **DPA-§-11-Unterauftragnehmerlücke** (Liste `12.12.2025` nennt nur Workspace/Voice und RCS — keine Gemini-Developer-API-Zuordnung; keine Vertex-/Cloud-Liste unterstellen) und Empfänger-/Transfernachweis nach Anlage 3A § 7 (siehe `GEMINI-DEVELOPER-API.md`).
 5. **Testsatz** je Funktion für A und B aus echten, anonymisierten Pilotdaten aufbauen, mit Fällen für jede Stufe.
-6. **Preise und Eigenschaften prüfen** vor dem Start: Cache- und Langeingabe-Preise von Haiku 5.5, Bildeingabe von Haiku 5.5 für F7B, Denktiefen je Stufe; bei Bedrock Preise, Modellverfügbarkeit in `eu-central-1`, Batch, Zwischenspeicher.
+6. **Preise und Eigenschaften prüfen** vor dem Start: aktuelle Google-Gemini-Preise und Denktiefen (`GEMINI-DEVELOPER-API.md`; *historischer Stand 16.10.2026 zu Haiku 5.5 / Bedrock überholt*).
 7. **Schwellen kalibrieren:** Abdeckungsgrenze (5 %), Eskalationsgrenze der Startstufe (Pilot: 25 % bei mind. 10 Vorgängen; Regelbetrieb: 25 % bei mind. 100 Vorgängen aus 3 Betrieben in 30 Tagen), Opus-Alarm (20 %), Zeitlimits (45 s je Stufe, hart 120 s für Klasse A), Anteil der Audit-Stichprobe (10 %). Alle im Pilot messen.
 8. Nach dem ersten Pilotmonat: Startwerte in 7.7 und Kalkulation in 7.8 mit gemessenen Werten ersetzen.
 9. **Aufwand der Kette klären:** Router, zweistufiger Prüfer, Near-Miss-Übergabe und Stufenprotokoll in Phase 1 mit der Attrappe zuerst bauen und testen.
-10. **Anbieterentscheidung (E-10):** alles über Anthropic oder F7B über Bedrock Frankfurt; entscheiden vor Phase 2, nach Klärung von ZDR, Preisen und Funktionsumfang.
+10. **Anbieterentscheidung (E-10) — *entschieden (30.12.2026), historisch „Anthropic vs. Bedrock Frankfurt“*:** Produktiv-Zielanbieter ist **Google Gemini Developer API (Paid Tier 1, geschäftliches Google-Cloud-Rechnungskonto / dediziertes CENTRIC-Projekt (Kennungen in internen Betreiberunterlagen), Ländertabelle DE: Google Cloud EMEA Limited)**; `CENTRIC_KI_ANBIETER_LIVE=aus` und `CENTRIC_KI_AVV_DATUM` leer bis DPA-§-11-Unterauftragnehmerlücke, Empfänger-/Transferbelege und Freigabe geklärt sind (kein ZDR, keine EU-only-Zusage, 55 d Missbrauchsüberwachung, optionales Logging AUS).
 11. **Datenschutz-Folgenabschätzung** für F7B und Mustertext für Kunden erstellen (8.2).
 12. **Erklärungsbausteine** je Funktion festlegen und mit dem Betriebsrat-Muster abstimmen (5); Regeln für freie Ergänzungen testen.
 13. **Decision Fingerprint** technisch festlegen und Cache-Invalidierung testen (5.1).
@@ -993,7 +1031,7 @@ Leitfaden: **„CENTRIC Intelligence – Leitfaden für Kundengespräche“** (C
 16. **Regression-Gate** für Startstufen bauen (6.3).
 17. **Security-Limits** getrennt von Business-Limits umsetzen (7.1).
 18. **F7B-Upload-Strecke** und erzwungene Löschfristen bauen (4.1).
-19. **EU-KI-Verordnung** extern einordnen lassen (8.3).
+19. **EU-KI-Verordnung** intern einordnen *(historisch: extern; Stand 28.12.2026: dauerhaftes Externbudget 0,00 €)* (8.3).
 20. **Degradierten Modus** testen: Anbieter aus, Deckel erreicht, Notschalter (5.3).
 21. **Warnen statt sperren** umsetzen (Plan, Schritt 1): Befundliste, Warndialog, alle Sperrstellen, Bestätigungsprotokoll, Migration `harteSperre`.
 22. **Interne Vorgaben** und Regelbaukasten umsetzen (Plan, Schritt 3); Wochenend-Rotation als Prüffall.
@@ -1022,9 +1060,9 @@ CENTRIC
     ├── Decision Fingerprint und Ergebnis-Speicher
     ├── Router
     ├── Gateway
-    │   ├── Haiku 5.5
-    │   ├── Sonnet 5.5
-    │   └── Opus 5.5
+    │   ├── Stufe 1 (aktuell: Gemini Flash-Lite; historisch: Haiku 5.5)
+    │   ├── Stufe 2 (aktuell: Gemini 4 Neon / Profil qualitaet; historisch: Sonnet 5.5)
+    │   └── Stufe 3 (aktuell: Gemini-Eskalation; historisch: Opus 5.5)
     ├── Prüfer und Bausteinkatalog
     ├── Decision Context und Audit
     ├── Kostenschutz (Business-Limits)

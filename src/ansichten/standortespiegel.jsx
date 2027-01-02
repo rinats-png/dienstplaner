@@ -23,39 +23,44 @@ import { mehrzahl, rollenName } from "../lib/rollen.js";
 export function StandorteSpiegel({ m, p }) {
   const aufstellung = aufstellungJeStandort(m, heute());
   const nachGroesse = [...aufstellung].sort((a, b) => b.personen - a.personen);
+  const tarifFehlt = p?.tarifFehlt === true;
 
   return (
     <Card>
       <CardHead right={<Lab>
-        {p.summeStandorte > 0 ? `+${eur(p.summeStandorte)} / Monat` : "kostenlos enthalten"}</Lab>}>
+        {tarifFehlt ? "ohne Tarif" : p.summeStandorte > 0 ? `+${eur(p.summeStandorte)} / Monat` : "kostenlos enthalten"}</Lab>}>
         Standorte</CardHead>
 
       <div style={{ padding: "0 22px 4px", fontSize: 12.5, color: C.dimmer }}>
-        {zahl(p.stufe.standorteInklusive)} der größten Standorte sind in {p.stufe.name} enthalten.
+        {tarifFehlt
+          ? "Kein gültiger Tarif hinterlegt — es werden keine Standortzuschläge berechnet."
+          : `${zahl(p.stufe.standorteInklusive)} der größten Standorte sind in ${p.stufe.name} enthalten.`}
       </div>
 
       <div style={{ padding: 22, display: "grid", gap: 10 }}>
         {aufstellung.map((a) => {
           const rang = nachGroesse.findIndex((x) => x.standort.id === a.standort.id);
           const inklusive = rang > -1 && rang < p.stufe.standorteInklusive;
-          const zuschlag = inklusive ? 0 : standortZuschlag(a.personen);
+          const zuschlag = tarifFehlt || inklusive ? 0 : standortZuschlag(a.personen);
           return (
             <div key={a.standort.id} style={{ display: "flex", alignItems: "center", gap: 12,
               background: C.bg, borderRadius: "var(--v4-r-mittel)", padding: "12px 14px", flexWrap: "wrap" }}>
-              <div style={{ minWidth: 0, flex: "1 1 160px" }}>
-                <div style={{ fontSize: 13.5, fontWeight: 550 }}>{a.standort.name}</div>
+              <div style={{ minWidth: 0, flex: "1 1 180px" }}>
+                <div style={{ fontSize: 13.5, fontWeight: 550, overflowWrap: "anywhere" }}>{a.standort.name}</div>
                 <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
                   {zahl(a.einheiten)} {mehrzahl(m.einheitLabel)} · {zahl(a.personen)} Personen
                   {a.standort.bundesland ? ` · ${a.standort.bundesland}` : ""}
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center",
+                flex: "0 1 auto", minWidth: 0, maxWidth: "100%" }}>
                 {Object.entries(a.rollen).filter(([, n]) => n > 0).map(([r, n]) => (
                   <Pill key={r} size="sm">{n}× {rollenName(m, r)}</Pill>))}
               </div>
-              <span style={{ fontSize: 13, width: 110, textAlign: "right",
+              <span style={{ fontSize: 13, minWidth: 104, textAlign: "right", whiteSpace: "nowrap",
+                flexShrink: 0, marginLeft: "auto",
                 color: zuschlag > 0 ? C.warn : C.dimmer, fontWeight: zuschlag > 0 ? 600 : 400, ...NUM }}>
-                {inklusive ? "im Kontingent" : zuschlag > 0 ? `+${eur(zuschlag)}` : "unter Schwelle"}</span>
+                {tarifFehlt ? "ohne Tarif" : inklusive ? "im Kontingent" : zuschlag > 0 ? `+${eur(zuschlag)}` : "unter Schwelle"}</span>
             </div>);
         })}
       </div>

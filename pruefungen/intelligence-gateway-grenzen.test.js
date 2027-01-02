@@ -97,15 +97,33 @@ describe("Inert: nirgends verdrahtet", () => {
     const kandidaten = [[path.join(WURZEL, "server.mjs"), "server.mjs"], ...referenzen(path.join(WURZEL, "server/funktionen")), ...referenzen(path.join(WURZEL, "server/lib")),
       ...referenzen(path.join(WURZEL, "werkzeug"))];
     expect(kandidaten.length).toBeGreaterThan(10);
+    const kiLoeschlaufAufrufer = new Set([
+      "daten.mjs",
+      "starten.mjs",
+      "anmeldung.mjs",
+      "staging-aufraeumen.mjs",
+      "testbetrieb-anlegen.mjs",
+    ]);
     for (const [pfad, name] of kandidaten) {
-      const q = readFileSync(pfad, "utf8");
+      let q = readFileSync(pfad, "utf8");
+      /* Y-OPS / Art.-17: die 5 raumLoeschen-Aufrufer binden ausschließlich kiRaumBereinigen aus loeschlauf.mjs ein (kein Gateway, kein Netz, kein Anbieter). */
+      if (kiLoeschlaufAufrufer.has(name)) {
+        q = q.replace(/intelligence\/gateway\/loeschlauf\.mjs/g, "");
+      }
       expect(q, name).not.toMatch(/intelligence\/gateway|erzeugeGateway|erzeugeLiveAnbieter|erzeugeAttrappe/);
     }
   });
   it("es gibt keine Route für /ki, keine Funktionsdatei ki.mjs, keinen Eintrag in der Routentabelle", () => {
     expect(existsSync(path.join(WURZEL, "server/funktionen/ki.mjs"))).toBe(false);
     for (const [pfad, name] of referenzen(path.join(WURZEL, "server/funktionen"))) expect(readFileSync(pfad, "utf8"), name).not.toMatch(/["'`]\/ki(\/|["'`])/);
-    expect(readFileSync(path.join(WURZEL, "server.mjs"), "utf8")).not.toMatch(/["'`]\/ki(\/|["'`])|intelligence/);
+    const serverSrc = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(serverSrc).not.toMatch(/["'`]\/ki(\/|["'`])|intelligence\/gateway/);
+    /* P33-W01: einzige erlaubte Referenz in server.mjs ist der verzögerte fail-closed Nachtlauf-Takt hinter CENTRIC_KI_NACHTLAUF_AN === "1" und kiNachtlaufGateOffen. */
+    expect(serverSrc).toMatch(/if\s*\(process\.env\.CENTRIC_KI_NACHTLAUF_AN === "1"\)\s*\{[\s\S]*?if\s*\(m\.kiNachtlaufGateOffen\(process\.env\)\)\s*\{[\s\S]*?m\.batchNachtlaufTaktStarten\(/);
+    const ohneNachtlauf = serverSrc
+      .replace(/server\/lib\/intelligence\/transport\/batch-nachtlauf-takt\.mjs/g, "")
+      .replace(/lib\/intelligence\/transport\/batch-nachtlauf-takt\.mjs/g, "");
+    expect(ohneNachtlauf).not.toMatch(/\/intelligence\//);
   });
   it("die Plattform (src/) importiert nichts aus dem Gateway", () => {
     const ordner = [path.join(WURZEL, "src")];
@@ -127,8 +145,20 @@ describe("Inert: nirgends verdrahtet", () => {
     const alle = JSON.stringify({ d: pkg.dependencies, dd: pkg.devDependencies, o: pkg.optionalDependencies, p: pkg.peerDependencies });
     expect(alle).not.toMatch(/anthropic|openai|bedrock|@aws-sdk|langchain|ai-sdk/i);
   });
-  it(".env.example kennt keinen Anbieterschlüssel (nicht angelegt)", () => {
+  it(".env.example enthält keine echten Schlüssel (BE-02: nur auskommentierte fail-closed Platzhalter)", () => {
     const p = path.join(WURZEL, ".env.example");
-    if (existsSync(p)) expect(readFileSync(p, "utf8")).not.toMatch(/CENTRIC_KI_ANBIETER|ANTHROPIC|OPENAI/i);
+    if (existsSync(p)) {
+      const t = readFileSync(p, "utf8");
+      expect(t).not.toMatch(/ANTHROPIC|OPENAI/i);
+      expect(t).not.toMatch(/^[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?[ \t]*=/m);
+      expect(t).not.toMatch(/^#[ \t]*CENTRIC_KI_(?:ANBIETER|ALIAS|MAC)_SCHLUESSEL(?:_VORHER)?[ \t]*=[ \t]*\S/m);
+      for (const name of ["CENTRIC_KI_ANBIETER_SCHLUESSEL", "CENTRIC_KI_ALIAS_SCHLUESSEL", "CENTRIC_KI_MAC_SCHLUESSEL", "CENTRIC_KI_MAC_SCHLUESSEL_VORHER"]) {
+        if (t.includes(name)) expect(t).toMatch(new RegExp(`^#[ \\t]*${name}=[ \\t]*$`, "m"));
+      }
+      expect(t).not.toMatch(/^\s*CENTRIC_KI_ANBIETER_LIVE\s*=/m);
+      if (/CENTRIC_KI_ANBIETER_LIVE/.test(t)) {
+        expect(t).toMatch(/^#\s*CENTRIC_KI_ANBIETER_LIVE=aus\s*$/m);
+      }
+    }
   });
 });

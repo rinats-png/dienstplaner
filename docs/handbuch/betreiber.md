@@ -19,6 +19,18 @@ Betreiberkonsole; Sitzung zwei Stunden ([Übersicht](README.md)). Den Dienst sel
 Ist für einen Verwalterschlüssel ein zweiter Faktor eingerichtet, gilt er für alle (Pflicht); Anlegen und Sperren von
 Schlüsseln nur mit frischem Code. In der Auslieferung (`NODE_ENV=production`) ist der zweite Faktor für Betreibercodes Pflicht und nicht abschaltbar (WP-32d); außerhalb davon schaltet ihn `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT=1` ein. Authenticator und Wiederherstellungscodes verloren: [wp32d-nachweis.md](../acc45/wp32d-nachweis.md).
 
+## Funktionen seit 17.12.2026
+
+Alle mit zweitem Faktor und frisch angemeldeter Sitzung (Stand 17.12.2026, Nachweise `docs/acc45/PRODUKTIV-SCHALTER-1217.md`, `docs/acc45/PRODUKTIV-SCHALTER-LOHN-1217.md`):
+
+| Aufgabe | Konsole |
+|---|---|
+| Tarif eines Mandanten wechseln: Zieltarif der aktuellen Preisversion, Bezug auf die Zustimmung des Kunden, wirksam frühestens ab dem Folgemonat (höchstens zwölf Monate), frischer Code. Der Schreibweg ändert den Tarif nicht mehr | „Mandanten“, Karte des Mandanten |
+| Aufbewahrungsregister ansehen, Auswirkungsvorschau, Änderung (Begründung, Rechtsgrundlage, mindestens 30 Tage bis zur Gültigkeit). Das Register löscht nichts | „Selbststarts“, Karte Aufbewahrungsregister |
+| Vertragsdaten je Kundenbetrieb: Anlegen, Statusübergang mit Vermerk, Laufzeit- und Terminanzeige. Das Vertragsende löst keine Löschung aus | „Selbststarts“, Karte Vertragsdaten |
+
+Selbstregistrierung und öffentlicher Selbststart bleiben geschlossen (rechtliche Freigabe der Rechtstexte steht aus).
+
 ## Was Sie sehen — und was nicht
 
 - **Je Betrieb nur das Kaufmännische** und ein Personengerüst für die Abrechnung: Rolle (auch im Verlauf), Status,

@@ -49,5 +49,31 @@ export function zaehlung(jetzt = Date.now(), fensterMs = FENSTER_MS) {
   return aus;
 }
 
+/* ABN-S2 S2-d: Abweisungen der Anmeldung mit Zugangscode durch die GESAMTgrenze (verteilte Flut). Eigene Liste, keine
+   Art in ARTEN — die Prüfung „fehler“ bleibt unverändert. Ausgewertet nur mit CENTRIC_ALARM_ANMELDEBREMSE (gesund.mjs). */
+/** @type {number[]} */
+const flut = [];
+export function anmeldeflutVermerken(jetzt = Date.now()) {
+  flut.push(jetzt);
+  if (flut.length > HOECHSTENS) flut.splice(0, flut.length - HOECHSTENS);
+}
+export function anmeldeflutZahl(jetzt = Date.now(), fensterMs = FENSTER_MS) {
+  while (flut.length && flut[0] <= jetzt - fensterMs) flut.shift();
+  return flut.length;
+}
+
+/* ABN-S2-de: dasselbe für das Einlösen einer Einladung (eigene Art `einladung-annehmen`, ABN-S2-b) — eine Einlöseflut
+   an DEREN Gesamtgrenze. Eigene Liste, damit der Alarm beide Wege getrennt zählt. */
+/** @type {number[]} */
+const einloeseflut = [];
+export function einloeseflutVermerken(jetzt = Date.now()) {
+  einloeseflut.push(jetzt);
+  if (einloeseflut.length > HOECHSTENS) einloeseflut.splice(0, einloeseflut.length - HOECHSTENS);
+}
+export function einloeseflutZahl(jetzt = Date.now(), fensterMs = FENSTER_MS) {
+  while (einloeseflut.length && einloeseflut[0] <= jetzt - fensterMs) einloeseflut.shift();
+  return einloeseflut.length;
+}
+
 /** Nur für Prüfungen. */
-export function zaehlungLeeren() { for (const l of zeiten.values()) l.length = 0; }
+export function zaehlungLeeren() { for (const l of zeiten.values()) l.length = 0; flut.length = 0; einloeseflut.length = 0; }

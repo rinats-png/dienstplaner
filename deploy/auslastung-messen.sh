@@ -117,11 +117,11 @@ abschnitt "Speicher"
 kib() { awk -v k="$1" '$1==k":"{print $2}' "$PROC/meminfo" 2>/dev/null; }
 MEM_TOTAL="$(kib MemTotal)"; MEM_AVAIL="$(kib MemAvailable)"; SWAP_TOTAL="$(kib SwapTotal)"; SWAP_FREE="$(kib SwapFree)"
 echo "MemTotal ${MEM_TOTAL:-?} KiB, MemAvailable ${MEM_AVAIL:-?} KiB, SwapTotal ${SWAP_TOTAL:-?} KiB, SwapFree ${SWAP_FREE:-?} KiB"
-hat free && free -h 2>/dev/null || true
+if hat free; then free -h 2>/dev/null || true; fi
 
 abschnitt "Platz"
 hat df && { df -hP -x tmpfs -x devtmpfs -x overlay -x squashfs 2>/dev/null || df -hP; } | maskieren
-hat df && df -iP / 2>/dev/null | maskieren || true
+if hat df; then df -iP / 2>/dev/null | maskieren || true; fi
 ROOT_FREI_PROZ="$(df -P / 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print 100-$5}')" || ROOT_FREI_PROZ=""
 [[ "$ROOT_FREI_PROZ" =~ ^[0-9]+$ ]] || ROOT_FREI_PROZ=""
 for d in data zustand; do

@@ -647,11 +647,10 @@ describe("Handler: anfragen/ausschreibungen/krankmeldungen je Rolle", () => {
   const altZustand = (m) => ({ erf: m.erfassung["m1|2026-2-30"], anfragen: m.anfragen.filter((a) => a.id === "r-alt" || a.id === "r-tausch"),
     as: m.ausschreibungen.filter((a) => a.id === "as-alt"), km: m.krankmeldungen.filter((f) => f.id === "km-alt") });
   const ALT = altZustand(start().mandanten[0]);
-  /* Beschäftigte: Die Rechtezusammenführung (rechte.mjs, unverändert) ordnet beim Speichern die eigene Meldung bzw.
-     Bewerbung hinter die fremden — das war schon vorher so und ist kein Teil dieses Folgepunkts. Verglichen wird dann
-     inhaltlich ohne diese Reihenfolge; die Umordnung selbst ist ausdrücklich festgehalten. */
+  /* Beschäftigte: Die Rechtezusammenführung (rechte.mjs) ordnet beim Speichern die eigene Meldung hinter die fremden;
+     unveränderte Bewerbungen einer Ausschreibung bleiben seit W13-B byte-gleich in ihrer Reihenfolge. */
   const ALT_MA = (() => { const z = JSON.parse(JSON.stringify(ALT));
-    z.anfragen[1].interessenten = ["x9", "x8", "m1"]; z.as[0].bewerbungen = [{ personId: "m2", text: "" }, { personId: "m1", text: "" }]; return z; })();
+    z.anfragen[1].interessenten = ["x9", "x8", "m1"]; return z; })();
   const altSoll = (rolle) => (rolle === "mitarbeiter" ? ALT_MA : ALT);
   const eigenerAntrag = (pid, von, bis = von) => ({ id: `r-neu-${pid}`, personId: pid, typ: "abwesenheit", art: "urlaub", von, bis, status: "offen", erstellt: "y", antwort: "" });
   const PID = { leitung: "l1", planer: "pl1", subplaner: "sv1", mitarbeiter: "m1" };

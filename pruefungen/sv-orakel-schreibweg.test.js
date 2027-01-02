@@ -334,7 +334,8 @@ describe("Legitime Wege bleiben", () => {
         (m) => expect(m.uebergaben.find((x) => x.id === "ue-eA").ergaenzungen.map((x) => x.text)).toEqual(["nachgetragen"])],
       ["eigene Tagesnotiz löschen", (m) => { m.notizen[TAG] = m.notizen[TAG].filter((x) => x.id !== "no-eA"); },
         (m) => expect(m.notizen[TAG].map((x) => x.id)).toEqual(["no-eB"])],
-      ["Dienstbucheintrag anlegen", ANHANG("dienstbuch", { id: "db-neu", datum: T, art: "hinweis", text: "neu" }),
+      /* L-21: neue Dienstbucheinträge auch für die Schichtverantwortung nur von heute bis 7 Tage zurück. */
+      ["Dienstbucheintrag anlegen", ANHANG("dienstbuch", { id: "db-neu", datum: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }), art: "hinweis", text: "neu" }),
         (m) => expect(m.dienstbuch.find((x) => x.id === "db-neu")).toMatchObject({ einheitId: "eA", vonId: "s1" })],
       ["Einsprung im Bereich anlegen", ANHANG("einspruenge", { id: "e-neu", personId: "a2", datum: T, dienstId: "F" }),
         (m) => expect(m.einspruenge.some((x) => x.id === "e-neu")).toBe(true)],
@@ -357,12 +358,16 @@ describe("Legitime Wege bleiben", () => {
       await frisch(wer);
       const w = await schreiben(wer, (m) => {
         const a = m.anfragen.find((x) => x.id === "an-x1"); a.status = "genehmigt"; a.antwort = "Leitung";
-        m.dienstbuch.find((x) => x.id === "db-eB").text = "korrigiert";
+        /* M-8 (Entscheidung Koordinator 2026-12-03): Dienstbucheinträge sind unveränderlich; die Korrektur eines
+           Eintrags, den die Schichtverantwortung nicht sieht, ist eine angehängte Berichtigung mit Bezug. */
+        m.dienstbuch.unshift({ id: "db-ber", art: "berichtigung", bezug: "db-eB", text: "korrigiert", einheitId: "eB",
+          datum: new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }) });
       });
       expect(w.status, JSON.stringify(w)).toBe(200);
       const m = (await roh()).mandanten[0];
       expect(m.anfragen.find((x) => x.id === "an-x1")).toMatchObject({ status: "genehmigt", antwort: "Leitung" });
-      expect(m.dienstbuch.find((x) => x.id === "db-eB").text).toBe("korrigiert");
+      expect(m.dienstbuch.find((x) => x.id === "db-ber")).toMatchObject({ art: "berichtigung", bezug: "db-eB", text: "korrigiert" });
+      expect(m.dienstbuch.find((x) => x.id === "db-eB").text).not.toBe("korrigiert");
     });
   }
 });

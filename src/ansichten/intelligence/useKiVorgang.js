@@ -11,13 +11,34 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export function useKiVorgang(client) {
   const [stand, setStand] = useState({ zustand: "leer" });
   const lauf = useRef(0);
-  useEffect(() => () => { lauf.current = -1; }, []);
+  const aktiv = useRef(true);
+  useEffect(() => {
+    aktiv.current = true;
+    return () => {
+      aktiv.current = false;
+      lauf.current += 1;
+    };
+  }, []);
   const starten = useCallback(async (anfrage) => {
+    if (!aktiv.current) return;
     const nr = ++lauf.current;
     setStand({ zustand: "laedt" });
-    const r = await client.anfragen(anfrage);
-    if (lauf.current === nr) setStand(r);
+    let r;
+    try {
+      r = client && typeof client.anfragen === "function"
+        ? await client.anfragen(anfrage)
+        : { zustand: "fehler", fehlercode: null };
+    } catch {
+      r = { zustand: "fehler", fehlercode: null };
+    }
+    if (!r || typeof r !== "object" || typeof r.zustand !== "string") {
+      r = { zustand: "fehler", fehlercode: null };
+    }
+    if (aktiv.current && lauf.current === nr) setStand(r);
   }, [client]);
-  const zuruecksetzen = useCallback(() => { lauf.current += 1; setStand({ zustand: "leer" }); }, []);
+  const zuruecksetzen = useCallback(() => {
+    lauf.current += 1;
+    if (aktiv.current) setStand({ zustand: "leer" });
+  }, []);
   return { ...stand, starten, zuruecksetzen };
 }

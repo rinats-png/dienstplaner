@@ -1,0 +1,14 @@
+{
+  "name": "CENTRIC — Dienstplanung",
+  "short_name": "CENTRIC",
+  "lang": "de",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#f0ece5",
+  "theme_color": "#f0ece5",
+  "icons": [
+    { "src": "assets/favicon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "assets/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "assets/marke/centric15-icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

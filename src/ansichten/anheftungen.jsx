@@ -68,7 +68,7 @@ export function AnheftungenAnsicht({ m, ym, darfBedienen = false, status = null,
   const wertText = (pid, t) => { const e = einteilungZumAnheften(m, pid, t); if (!e.ok) return null;
     if (e.wert === "-") return "frei"; const d = (m.dienstarten || []).find((x) => String(x.id) === e.wert); return d && d.name ? d.name : e.wert; };
   return (
-    <Card still data-testid="anheftungen">
+    <Card still className="planer-panel" data-testid="anheftungen">
       <Lab>{T.titel}</Lab>
       {a.unlesbar && <p role="alert">{T.unlesbar}</p>}
       {a.aktiv.length > 0 && <ul>

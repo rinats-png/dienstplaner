@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://centric.local/schemas/migration-bericht.v1.schema.json",
+  "title": "CENTRIC migration.bericht (K4-P6)",
+  "description": "Strenges Schema für den geschwärzten Migrationsbericht (Pfad 0 Neustart-Kurzbericht oder Kundenmigration K0–K11). Keine Freitextfelder: nur feste Aufzählungswerte, begrenzte Ganzzahlen, Wahrheitswerte, ISO-Zeitstempel, Commit-SHAs und Bild-Digests.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "art",
+    "releaseId",
+    "pfad",
+    "modus",
+    "basisCommit",
+    "kandidatCommit",
+    "kandidatDigest",
+    "datum",
+    "prueferRolle",
+    "ergebnis",
+    "abgebrochenIn",
+    "schwaerzungWrapper",
+    "schritte",
+    "startschreibvorgaenge",
+    "k4Ergebnisse",
+    "sicherheit",
+    "bemerkungsCodes"
+  ],
+  "properties": {
+    "schema": { "const": 1 },
+    "art": { "const": "migration.bericht" },
+    "releaseId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,40}$"
+    },
+    "pfad": {
+      "type": "string",
+      "enum": ["pfad-0-neustart", "kundenmigration-k0-k11"]
+    },
+    "modus": {
+      "type": "string",
+      "enum": ["trocken", "synthetisch", "lokal-docker"]
+    },
+    "basisCommit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$"
+    },
+    "kandidatCommit": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+      ]
+    },
+    "kandidatDigest": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      ]
+    },
+    "datum": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "prueferRolle": {
+      "type": "string",
+      "enum": ["betreiber", "koordinator", "ci-synthetisch", "pruefer"]
+    },
+    "ergebnis": {
+      "type": "string",
+      "enum": ["bestanden", "fehlgeschlagen", "abgebrochen", "nicht_ausgefuehrt"]
+    },
+    "abgebrochenIn": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "enum": ["K0", "K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8", "K9", "K10", "K11"] }
+      ]
+    },
+    "schwaerzungWrapper": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fassung", "angewandt", "entferntZeilen", "entferntMitStufenwort", "raeumeGezaehlt"],
+      "properties": {
+        "fassung": { "const": 1 },
+        "angewandt": { "type": "boolean" },
+        "entferntZeilen": { "type": "integer", "minimum": 0, "maximum": 9999999 },
+        "entferntMitStufenwort": { "type": "integer", "minimum": 0, "maximum": 9999999 },
+        "raeumeGezaehlt": { "type": "integer", "minimum": 0, "maximum": 9999999 }
+      }
+    },
+    "schritte": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["K0", "K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8", "K9", "K10", "K11"],
+      "properties": {
+        "K0": { "$ref": "#/$defs/schritt" },
+        "K1": { "$ref": "#/$defs/schritt" },
+        "K2": { "$ref": "#/$defs/schritt" },
+        "K3": { "$ref": "#/$defs/schritt" },
+        "K4": { "$ref": "#/$defs/schritt" },
+        "K5": { "$ref": "#/$defs/schritt" },
+        "K6": { "$ref": "#/$defs/schritt" },
+        "K7": { "$ref": "#/$defs/schritt" },
+        "K8": { "$ref": "#/$defs/schritt" },
+        "K9": { "$ref": "#/$defs/schritt" },
+        "K10": { "$ref": "#/$defs/schritt" },
+        "K11": { "$ref": "#/$defs/schritt" }
+      }
+    },
+    "startschreibvorgaenge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["STARTBLOCK", "W-1", "W-2", "W-3", "W-4", "W-5", "W-6", "W-7", "W-8", "W-9"],
+      "properties": {
+        "STARTBLOCK": { "$ref": "#/$defs/startwert" },
+        "W-1": { "$ref": "#/$defs/startwert" },
+        "W-2": { "$ref": "#/$defs/startwert" },
+        "W-3": { "$ref": "#/$defs/startwert" },
+        "W-4": { "$ref": "#/$defs/startwert" },
+        "W-5": { "$ref": "#/$defs/startwert" },
+        "W-6": { "$ref": "#/$defs/startwert" },
+        "W-7": { "$ref": "#/$defs/startwert" },
+        "W-8": { "$ref": "#/$defs/startwert" },
+        "W-9": { "$ref": "#/$defs/startwert" }
+      }
+    },
+    "k4Ergebnisse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "betriebskennungenExit",
+        "abgleichOk",
+        "abgleich",
+        "migrationsprobeExit",
+        "k6Notbetrieb",
+        "k3DauerSekunden",
+        "k7DauerSekunden",
+        "k7EpocheErneuert"
+      ],
+      "properties": {
+        "betriebskennungenExit": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 255 }] },
+        "abgleichOk": { "oneOf": [{ "type": "null" }, { "type": "boolean" }] },
+        "abgleich": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["gleich", "abweichend", "fehlend", "nachStart", "ausgelassen"],
+              "properties": {
+                "gleich": { "type": "integer", "minimum": 0, "maximum": 9999999 },
+                "abweichend": { "type": "integer", "minimum": 0, "maximum": 9999999 },
+                "fehlend": { "type": "integer", "minimum": 0, "maximum": 9999999 },
+                "nachStart": { "type": "integer", "minimum": 0, "maximum": 9999999 },
+                "ausgelassen": { "type": "integer", "minimum": 0, "maximum": 9999999 }
+              }
+            }
+          ]
+        },
+        "migrationsprobeExit": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 255 }] },
+        "k6Notbetrieb": {
+          "type": "string",
+          "enum": ["zulaessig", "unzulaessig", "entfaellt_pfad_0", "nicht_geprueft"]
+        },
+        "k3DauerSekunden": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 86400 }] },
+        "k7DauerSekunden": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 86400 }] },
+        "k7EpocheErneuert": { "oneOf": [{ "type": "null" }, { "type": "boolean" }] }
+      }
+    },
+    "sicherheit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "netzGetrennt",
+        "keineMailPushSchluessel",
+        "datenschutzlaufNichtAn",
+        "keineKlarnamenBestaetigt",
+        "echtdatenVerwendet",
+        "kopieGeloescht"
+      ],
+      "properties": {
+        "netzGetrennt": { "type": "boolean" },
+        "keineMailPushSchluessel": { "type": "boolean" },
+        "datenschutzlaufNichtAn": { "type": "boolean" },
+        "keineKlarnamenBestaetigt": { "type": "boolean" },
+        "echtdatenVerwendet": { "type": "boolean" },
+        "kopieGeloescht": { "oneOf": [{ "type": "null" }, { "type": "boolean" }] }
+      }
+    },
+    "bemerkungsCodes": {
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "NEUSTART_LEERER_BESTAND_NACH_SICHERUNG",
+          "SYNTHETISCH_KEIN_ECHTDATENBELEG",
+          "DAUER_AUS_N3_RICHTWERT",
+          "ALTFORM_GEPRUEFT",
+          "KEIN_AUTOMATISCHER_RUECKSPRUNG",
+          "K6_2FA_NICHT_ABGEFRAGT",
+          "KOPF_OHNE_KANDIDATEN_DIGEST",
+          "TROCKENLAUF_OHNE_AUSFUEHRUNG",
+          "BLOCKIERT_VORBEDINGUNG_OFFEN"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "startwert": {
+      "type": "string",
+      "enum": ["schreibt", "schreibt_nicht", "nicht_geprueft"]
+    },
+    "schritt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "exitErwartet", "exitTatsaechlich", "dauerSekunden", "befundCode"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["bestanden", "fehlgeschlagen", "abgebrochen", "nicht_ausgefuehrt", "entfaellt"]
+        },
+        "exitErwartet": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 255 }] },
+        "exitTatsaechlich": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 255 }] },
+        "dauerSekunden": { "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0, "maximum": 86400 }] },
+        "befundCode": {
+          "type": "string",
+          "enum": [
+            "OK",
+            "NICHT_AUSGEFUEHRT",
+            "ENTFAELLT_PFAD_0",
+            "ISOLATION_VERLETZT",
+            "SICHERUNG_FEHLER",
+            "ABGLEICH_ABWEICHUNG",
+            "PROBE_FEHLGESCHLAGEN",
+            "KENNUNG_KEIN_STRING",
+            "EXIT_UNERWARTET",
+            "WRAPPER_ABGELEHNT",
+            "ZWEIFAKTOR_ERWARTET_ABWESEND_274BFA0",
+            "EPOCHE_ERNEUERT",
+            "ZEITGRENZE",
+            "SONSTIGER_FEHLER"
+          ]
+        }
+      }
+    }
+  }
+}

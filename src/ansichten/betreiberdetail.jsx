@@ -1,76 +1,320 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { betreiberSicht, BRANCHEN, stat } from "../lib/fachlogik.js";
-import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field } from "../ui/bausteine.jsx";
+import { useState, useRef, useEffect } from "react";
+import { betreiberSicht, BRANCHEN, preis, stat } from "../lib/fachlogik.js";
+import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field, Inp } from "../ui/bausteine.jsx";
 import { Icon } from "../gestalt/icons.jsx";
-import { fDatum, heute, MON } from "../lib/datum.js";
+import { fDatum, heute } from "../lib/datum.js";
 import { between } from "../regelwerk.js";
 import { eur0, zahl, eur } from "../lib/format.js";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
+import { aktivePreisversionId, preisversion, preisversionFuer } from "../../server/lib/preise.mjs";
+import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
+import { paketVon } from "../stufen.js";
+import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
+import { CODEFELD } from "../lib/eingabefelder.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
+import { RechnungsAusgabeAktionen } from "./betreiberrechnungen.jsx";
+import { kanonischerRechnungsausgangZusammenfuehren } from "../../server/lib/abrechnung/rechnungen-kanonisch.mjs";
 
-export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
-  const m = db.mandanten.find((x) => x.id === mandantId);
-  if (!m) return null;
+function faktorFehlerText(e, fallback) {
+  const status = e && e.status;
+  const msg = e && typeof e.message === "string" ? e.message.trim() : "";
+  if (msg && msg !== "Das hat nicht geklappt.") return msg;
+  if (status === 401) return "Einmalcode ungültig, abgelaufen oder Anmeldung nicht mehr frisch (401). Bitte aktuellen Code aus der App prüfen oder neu anmelden.";
+  if (status === 403) return "Aktion nicht erlaubt (403). Bitte Betreiberrolle und eingerichteten zweiten Faktor prüfen.";
+  return msg || fallback;
+}
+
+/* FB6-10: Crystal-1.5-Steuerung für POST /api/preisversion (nur mit Zustimmung, Servertag, ab Folgemonat). */
+export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
+  const vertragsVersion = preisversionFuer(m);
+  const aktiveVersion = aktivePreisversionId();
+  const [offen, setOffen] = useState(offenVorgabe);
+  const [von, setVon] = useState("");
+  const [code, setCode] = useState("");
+  const [bestaetigt, setBestaetigt] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [bestaetigung, setBestaetigung] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const sperreRef = useRef(false);
+  const aktionVorhanden = typeof akt?.preisversionWechseln === "function";
+  if (vertragsVersion === aktiveVersion) return null;
+  const abbrechen = () => {
+    setOffen(false);
+    setVon("");
+    setCode("");
+    setBestaetigt(false);
+    setFehler(null);
+  };
+  const senden = async () => {
+    if (sperreRef.current) return;
+    const zustimmung = von.trim();
+    const faktor = code.trim();
+    if (!aktionVorhanden) {
+      setFehler("Der Wechsel der Preisversion ist gerade nicht verfügbar.");
+      return;
+    }
+    if (!zustimmung || !bestaetigt) {
+      setFehler("Bitte angeben, wer zugestimmt hat, und die Bestätigung ankreuzen.");
+      return;
+    }
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    sperreRef.current = true;
+    setFehler(null);
+    setBestaetigung(null);
+    setLaeuft(true);
+    try {
+      const d = await akt.preisversionWechseln(m.id, zustimmung, faktor);
+      setOffen(false);
+      setVon("");
+      setBestaetigt(false);
+      setBestaetigung(`Preisversion auf ${d.preisversion} umgestellt (wirkt ab dem Folgemonat, keine Rückwirkung).`);
+    } catch (e) {
+      setFehler(faktorFehlerText(e, "Die Preisversion ließ sich nicht wechseln."));
+    } finally {
+      setCode("");
+      sperreRef.current = false;
+      setLaeuft(false);
+    }
+  };
+  return (
+    <div style={{ marginBottom: 14 }}>
+      {bestaetigung && <div role="status" style={{ fontSize: 12.5, color: C.ok, lineHeight: 1.5, marginBottom: 8 }}>{bestaetigung}</div>}
+      {!offen ? (
+        <div style={{ display: "grid", gap: 6, justifyItems: "start" }}>
+          <Btn size="sm" disabled={!aktionVorhanden} onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setOffen(true); }}>
+            Preisversion wechseln</Btn>
+          {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
+        </div>
+      ) : (
+        <section aria-label="Preisversion wechseln" style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
+          <Field label="Zustimmung durch (Pflicht)"
+            hint={`Wechsel von ${vertragsVersion} auf ${aktiveVersion}. Das Datum setzt der Server; wirksam ab dem Folgemonat, keine Rückwirkung.`}>
+            <Inp value={von} maxLength={200} onChange={(e) => setVon(e.target.value)} placeholder="z. B. Leitung / Aktenzeichen" /></Field>
+          <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+            <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
+            <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
+            <span>Ausdrückliche Zustimmung des Kunden liegt vor. Bestehende Rechnungen bleiben unverändert.</span>
+          </label>
+          {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
+            <Btn size="sm" kind="primary" disabled={laeuft || !aktionVorhanden || !von.trim() || !bestaetigt || !code.trim()} onClick={senden}>
+              Wechsel bestätigen</Btn>
+          </div>
+        </section>
+      )}
+    </div>);
+}
+
+/* Variante C (01.01.2027): Rein lesende Statusanzeige für das Vier-Augen-Prinzip bei der Lohnabrechnung + Wiederherstellung
+   aus einer signierten Quittung nach Hostverlust (POST /api/lohnfreigabe-standard { wiederherstellen }).
+   Einführung und Rücknahme gibt es für den Betreiber nicht mehr — der Betrieb verwaltet es selbst. */
+export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
+  const std = m && typeof m.lohnFreigabeStandard === "object" && m.lohnFreigabeStandard && !Array.isArray(m.lohnFreigabeStandard)
+    ? m.lohnFreigabeStandard : null;
+  const aktiv = !!(std && std.aktiv === true);
+  const version = std && Number.isInteger(std.version) ? std.version : 0;
+  const seit = std && typeof std.seit === "string" && std.seit ? std.seit.slice(0, 10) : null;
+  const vorgemerkt = std && std.vorgemerkt && typeof std.vorgemerkt === "object" && typeof std.vorgemerkt.aktiv === "boolean"
+    && typeof std.vorgemerkt.wirksamAb === "string" ? std.vorgemerkt : null;
+  const wiederherstellbar = !aktiv && !(vorgemerkt && vorgemerkt.aktiv === true);
+  const [offen, setOffen] = useState(offenVorgabe === "wiederherstellen" ? "wiederherstellen" : null);
+  const [quittungEingabe, setQuittungEingabe] = useState("");
+  const [code, setCode] = useState("");
+  const [bestaetigt, setBestaetigt] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [bestaetigung, setBestaetigung] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const sperreRef = useRef(false);
+  const aktionVorhanden = typeof akt?.lohnfreigabeStandardSetzen === "function";
+  if (!std) return null;
+  const abbrechen = () => {
+    setOffen(null);
+    setQuittungEingabe("");
+    setCode("");
+    setBestaetigt(false);
+    setFehler(null);
+  };
+  const wiederherstellen = async () => {
+    if (sperreRef.current) return;
+    const faktor = code.trim();
+    if (!aktionVorhanden || !wiederherstellbar) {
+      setFehler("Eine Wiederherstellung ist nur möglich, wenn das Vier-Augen-Prinzip nicht aktiv oder vorgemerkt ist.");
+      return;
+    }
+    let q = null;
+    try { q = JSON.parse(quittungEingabe.trim()); } catch { q = null; }
+    if (!q || typeof q !== "object" || Array.isArray(q)) {
+      setFehler("Bitte die vollständige signierte Quittung im JSON-Format einfügen.");
+      return;
+    }
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    sperreRef.current = true;
+    setFehler(null);
+    setBestaetigung(null);
+    setLaeuft(true);
+    try {
+      const rumpf = { wiederherstellen: q, ...(bestaetigt ? { bestaetigt: true } : {}), zweifaktor: faktor };
+      const d = await akt.lohnfreigabeStandardSetzen(m.id, rumpf);
+      setOffen(null);
+      setQuittungEingabe("");
+      setBestaetigt(false);
+      setBestaetigung(`Vier-Augen-Prinzip aus Quittung wiederhergestellt (ab ${d.ereignis.ab}, Regelversion ${d.ereignis.version ?? version}).`);
+    } catch (e) {
+      setFehler(faktorFehlerText(e, "Die Wiederherstellung aus der Quittung ließ sich nicht speichern."));
+    } finally {
+      setCode("");
+      sperreRef.current = false;
+      setLaeuft(false);
+    }
+  };
+  return (
+    <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${C.lineSoft}`, display: "grid", gap: 9 }}>
+      <Lab>Vier-Augen-Prinzip Lohnabrechnung (lesend)</Lab>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13.5, color: C.dim }}>
+        <span style={NUM}>{aktiv ? (seit ? `Aktiv seit ${seit}` : "Aktiv") : "Deaktiviert"} · Version {version}</span>
+        <Pill size="sm" ton={aktiv ? "ok" : "neutral"}>{aktiv ? "aktiv" : "aus"}</Pill>
+        {vorgemerkt && (
+          <Pill size="sm" ton="warn">
+            {vorgemerkt.aktiv ? "Aktivierung vorgemerkt" : "Deaktivierung vorgemerkt"} ab {vorgemerkt.wirksamAb.slice(0, 10)}
+          </Pill>)}
+      </div>
+      <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.45 }}>
+        Selbstverwaltung durch den Kundenbetrieb (Lohnabrechnung). Der Betreiber führt es nicht ein und nimmt es nicht zurück.
+      </div>
+      {wiederherstellbar && !offen && (
+        <div style={{ display: "flex", justifyContent: "flex-start" }}>
+          <Btn size="sm" kind="quiet" disabled={!aktionVorhanden}
+            onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setBestaetigt(false); setOffen("wiederherstellen"); }}>
+            Nach Datenverlust wiederherstellen</Btn>
+        </div>)}
+      {bestaetigung && <div role="status" style={{ fontSize: 12.5, color: C.ok, lineHeight: 1.5 }}>{bestaetigung}</div>}
+      {fehler && !offen && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
+      {offen === "wiederherstellen" && wiederherstellbar && (
+        <section aria-label="Vier-Augen-Prinzip wiederherstellen" style={{ display: "grid", gap: 10 }}>
+          <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+            Ausschließlich nach einem Hostverlust: Fügen Sie die signierte Quittung einer früheren Aktivierung ein.
+            Es wird ausschließlich Schutz wiederhergestellt; später widerrufene Aktivierungen bleiben gesperrt.</div>
+          <Field label="Signierte Quittung (JSON)">
+            <textarea className="inp" rows={3} value={quittungEingabe} onChange={(e) => setQuittungEingabe(e.target.value)}
+              placeholder='{"mandantId":"...","raum":"...","ab":"2027-01","eingefuehrtAm":"...","signatur":"..."}' />
+          </Field>
+          <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+            <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
+            <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
+            <span>Falls das Widerrufbuch jünger als die Quittung ist: Abgleich mit dem Betriebsprotokoll bestätigt.</span>
+          </label>
+          {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
+            <Btn size="sm" kind="primary" disabled={laeuft || !aktionVorhanden || !quittungEingabe.trim() || !code.trim()} onClick={wiederherstellen}>
+              Wiederherstellung bestätigen</Btn>
+          </div>
+        </section>)}
+    </div>);
+}
+
+export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null, oeffneKiKosten = null }) {
+  const [trackBEintraege, setTrackBEintraege] = useState(() => (Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : []));
+  const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
+  useEffect(() => {
+    if (istDemo || !mandantId || typeof fetch !== "function") return undefined;
+    let aktiv = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/abrechnung/rechnungen?mandantId=${encodeURIComponent(String(mandantId))}`, {
+          method: "GET",
+          headers: sitzungsKopf(),
+          credentials: "same-origin",
+        });
+        const json = await res.json().catch(() => null);
+        if (!aktiv || !res || !res.ok || !json || json.ok === false) return;
+        const daten = json.daten && typeof json.daten === "object" ? json.daten : json;
+        if (Array.isArray(daten.eintraege)) setTrackBEintraege(daten.eintraege);
+      } catch {
+        /* Fail-closed auf Bestandsrechnungen bleiben */
+      }
+    })();
+    return () => { aktiv = false; };
+  }, [istDemo, mandantId]);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
+  const rechnungen = kanonischerRechnungsausgangZusammenfuehren({
+    bestandRechnungen: Array.isArray(db?.rechnungen) ? db.rechnungen : [],
+    trackBRechnungen: Array.isArray(db?.trackBRechnungen) ? db.trackBRechnungen : trackBEintraege,
+    mandanten,
+  });
+  const mRoh = mandanten.find((x) => x.id === mandantId);
+  if (!mRoh) return null;
+  const m = Array.isArray(mRoh.personen) && Array.isArray(mRoh.einheiten) && Array.isArray(mRoh.dienstarten)
+    ? mRoh : { ...mRoh, personen: Array.isArray(mRoh.personen) ? mRoh.personen : [], einheiten: Array.isArray(mRoh.einheiten) ? mRoh.einheiten : [], dienstarten: Array.isArray(mRoh.dienstarten) ? mRoh.dienstarten : [] };
+  const monat = ym || paketTag().slice(0, 7);
   const s = betreiberSicht(db, m);
-  const p = s.preis;
-  const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);
+  const p = ym ? preis(db, m, ym) : s.preis;
+  const pPakete = Array.isArray(p?.pakete) ? p.pakete : [];
+  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])
+    .filter((id) => id !== "kern" && !pPakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))
+    .map((id) => ({ id, name: paketVon(id).name, aufpreis: 0, abgelaufen: true }));
+  const rgs = rechnungen.filter((r) => r && r.mandantId === m.id);
   return (
     <div>
       <Btn size="sm" kind="quiet" onClick={zurueck} style={{ marginBottom: 16 }}><Icon n="chevron-links" size={14} /> Alle Mandanten</Btn>
       <H1 sub={`${(BRANCHEN.find((b) => b[0] === s.branche) || [])[1]} · Tarif ${p.t.name} · ${stat(s.status).label}`}
         right={<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+          {typeof oeffneKiKosten === "function" && (
+            <Btn kind="quiet" onClick={() => oeffneKiKosten(m.id)}>KI-Kosten &amp; Verbrauch öffnen</Btn>
+          )}
           <Btn kind="primary" onClick={() => akt.rechnungStellen(m.id)}>Rechnung erzeugen</Btn>
           <Btn kind="danger" onClick={() => akt.loescheMandant(m.id)}>Löschen</Btn></div>}>{s.name}</H1>
 
       <Card style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))",
         overflow: "hidden", marginBottom: 18 }}>
-        <Kpi label="Kunde seit" value={fDatum(s.seit)} sub={(() => {
-          const t = between(s.seit, heute());
+        <Kpi label="Kunde seit" value={fDatum(typeof s.seit === "string" ? s.seit : "")} sub={(() => {
+          if (typeof s.seit !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(s.seit)) return "—";
+          const t = between(s.seit.slice(0, 10), heute());
           const mo = Math.floor(t / 30.44);
           return t < 0 ? "Vertragsbeginn liegt in der Zukunft"
-            : mo < 1 ? `${t} Tage` : mo < 24 ? `${mo} Monate` : `${Math.floor(mo / 12)} Jahre ${mo % 12} Monate`;
+            : mo < 1 ? `${t} ${t === 1 ? "Tag" : "Tage"}`
+            : mo < 24 ? `${mo} ${mo === 1 ? "Monat" : "Monate"}`
+            : `${Math.floor(mo / 12)} ${Math.floor(mo / 12) === 1 ? "Jahr" : "Jahre"} ${mo % 12} ${mo % 12 === 1 ? "Monat" : "Monate"}`;
         })()} />
-        <Kpi label="Bisheriger Umsatz" value={eur0(db.rechnungen.filter((r) => r.mandantId === s.id)
-          .reduce((a, r) => a + r.brutto, 0))} sub={`${db.rechnungen.filter((r) => r.mandantId === s.id).length} Rechnungen`} />
-        <Kpi label="Organisationseinheiten" value={s.einheiten} sub={`${s.dienstarten} Dienstarten`} />
-        <Kpi label="Standorte" value={zahl(p.standorte)} sub={`${zahl(p.personen)} Personen`} />
-        <Kpi label="Letzte Änderung" value={s.letzteAenderung ? s.letzteAenderung.split(",")[0] : "—"}
+        <Kpi label="Bisheriger Umsatz" value={eur0(rgs
+          .reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0))} sub={(() => { const n = rgs.length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />
+        <Kpi label="Organisationseinheiten" value={s.einheiten} sub={`${s.dienstarten} ${s.dienstarten === 1 ? "Dienstart" : "Dienstarten"}`} />
+        <Kpi label="Standorte" value={zahl(p.standorte)} sub={`${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`} />
+        <Kpi label="Letzte Änderung" value={typeof s.letzteAenderung === "string" ? s.letzteAenderung.split(",")[0] : "—"}
           sub={s.letzteAenderung ? "im Betrieb" : "keine Aktivität erfasst"} />
       </Card>
 
       {(() => {
-        const rg = db.rechnungen.filter((r) => r.mandantId === s.id)
-          .sort((a, b) => (a.monat < b.monat ? -1 : 1)).slice(-12);
+        const rg = [...rgs]
+          .sort((a, b) => (String(a.monat || "") < String(b.monat || "") ? -1 : 1)).slice(-12);
         if (rg.length < 2) return null;
         return (
           <Card style={{ marginBottom: 18 }}>
             <CardHead right={<Lab>letzte {rg.length} Monate</Lab>}>Umsatzverlauf</CardHead>
             <div style={{ padding: "22px 24px 18px" }}>
-              <LinienDiagramm daten={rg.map((r) => ({ label: r.monat.slice(5), wert: r.brutto }))}
+              <LinienDiagramm daten={rg.map((r) => ({ label: typeof r.monat === "string" ? r.monat.slice(5) : "", wert: Number.isFinite(Number(r.brutto)) ? Number(r.brutto) : 0 }))}
                 wert="wert" label="label" hoehe={150} farbe={C.accent}
                 format={(x) => eur(x)} nulllinie={false} />
             </div>
           </Card>); })()}
 
-      {(() => {
-        const rg = db.rechnungen.filter((r) => r.mandantId === s.id)
-          .sort((a, b) => (a.monat < b.monat ? -1 : 1)).slice(-12);
-        if (rg.length < 2) return null;
-        return (
-          <Card style={{ padding: 24, marginBottom: 18 }}>
-            <CardHead style={{ padding: 0, border: "none", marginBottom: 16 }}
-              right={<Lab>{rg.length} Monate</Lab>}>Umsatzentwicklung</CardHead>
-            <LinienDiagramm farbe={C.ok} nulllinie={false} einheit=" €"
-              daten={rg.map((r) => ({ label: MON[Number(r.monat.slice(5, 7)) - 1].slice(0, 3), y: r.brutto }))} />
-          </Card>);
-      })()}
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", gap: 18 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))", gap: 18 }}>
         <Card>
           <CardHead>Aktuelle Abrechnung</CardHead>
           <div style={{ padding: 22 }}>
@@ -90,28 +334,71 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
                   {zahl(p.zusatzPlaner)} zusätzliche{p.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(p.summePlaner)}</span>
               </div>)}
-            {p.standortzuschlaege.posten.map((posten, i) => (
+            {(Array.isArray(p?.standortzuschlaege?.posten) ? p.standortzuschlaege.posten : []).map((posten, i) => {
+              const istPauschale = typeof posten.menge === "number" && posten.personen === undefined;
+              return (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
                   fontSize: 11, fontWeight: 700 }}>+</span>
                 <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
-                  Standort über dem Kontingent
-                  <span style={{ color: C.dimmer, ...NUM }}> · {zahl(posten.personen)} Personen</span></span>
+                  {istPauschale ? (posten.text || "Zusätzliche Standorte") : "Standort über dem Kontingent"}
+                  <span style={{ color: C.dimmer, ...NUM }}> · {istPauschale ? `${zahl(posten.menge)}×` : `${zahl(posten.personen)} Personen`}</span></span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
-              </div>))}
-            {p.pakete.map((pk) => (
-              <div key={pk.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+              </div>);
+            })}
+            {[...pPakete, ...abgelaufenePakete].map((pk) => {
+              const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
+              const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
+              const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
+              const kuendigung = paketKuendigung(m, pk.id);
+              const kuendigungRuecknehmbar = !!kuendigung && !pk.abgelaufen && !paketGekuendigtZum(m, pk.id, monat);
+              return (
+              <div key={pk.id} style={{ display: "grid", gridTemplateColumns: "24px minmax(0, 1fr)", gap: "4px 10px", alignItems: "start", marginBottom: 11 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: 11, fontWeight: 700 }}>+</span>
-                <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>Paket {pk.name}
-                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id)
-                    && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
-                      zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}</span>
-                <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>
-                  {(p.paketeNichtBerechnet || []).some((x) => x.id === pk.id) ? eur(0) : eur(pk.aufpreis)}</span>
-              </div>))}
+                  fontSize: 11, fontWeight: 700 }}>{pk.abgelaufen ? "−" : "+"}</span>
+                <div style={{ minWidth: 0, display: "grid", gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+                    <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 0, lineHeight: 1.4, overflowWrap: "anywhere" }}>Paket {pk.name}
+                      {nichtBerechnet && (() => {
+                        const anzeige = paketAnzeige(pk.id, { pilot: p.pilot,
+                          zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) });
+                        return <span style={{ color: C.dimmer }}> · {anzeige}{/nicht berechnet/i.test(anzeige) ? "" : " Nicht berechnet."} Keine Zahlungsaufforderung.</span>;
+                      })()}
+                      {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
+                      {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && pPakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
+                        ? "in Klinik enthalten (kein 2. Inklusivplatz)"
+                        : "in anderem Paket enthalten"}</span>}
+                      {!nichtBerechnet && !frei && !enthalten && pk.angerechnet && (
+                        <span style={{ color: C.dimmer }}> · {eur(pk.aufpreis)} − {eur(pk.anrechnung)} Inklusanrechnung</span>)}
+                      {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
+                    <span style={{ fontSize: 13.5, minWidth: 76, flexShrink: 0, whiteSpace: "nowrap", textAlign: "right", ...NUM }}>
+                      {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.angerechnet ? pk.restbetrag : pk.aufpreis)}</span>
+                  </div>
+                  {(kuendigungRuecknehmbar || (!kuendigung && !pk.abgelaufen && Array.isArray(m.pakete) && m.pakete.includes(pk.id))) && (
+                    <div style={{ display: "flex", justifyContent: "flex-start" }}>
+                      {kuendigungRuecknehmbar ? (
+                        <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigungZuruecknehmen(m.id, pk.id)}>Kündigung zurücknehmen</Btn>
+                      ) : (
+                        <Btn size="sm" kind="quiet" onClick={() => akt.paketKuendigenZumMonatsende(m.id, pk.id)}>Zum Monatsende kündigen</Btn>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>);
+            })}
+            {(Array.isArray(p?.rechnung?.posten) ? p.rechnung.posten : [])
+              .filter((y) => ["betriebsleiter", "addon", "support", "intelligence", "creditZusatzpaket", "creditNachbuchung"].includes(y.art))
+              .map((zp, i) => (
+                <div key={`${zp.art}-${zp.id || i}`} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                  <span className="c15-bd-plus">+</span>
+                  <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
+                    {zp.text || zp.art}
+                    {zp.menge ? <span style={{ color: C.dimmer, ...NUM }}> · {zahl(zp.menge)}×</span> : null}</span>
+                  <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(zp.betrag)}</span>
+                </div>
+              ))}
             <div style={{ marginTop: 16, paddingTop: 15, borderTop: `1px solid ${C.lineSoft}` }}>
               {/* Weicht die Vereinbarung vom Tarif ab, steht beides da.
                   Nur den Endbetrag zu zeigen hieße, in einem Jahr nicht mehr
@@ -124,13 +411,24 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
               {p.gestaltung.rabatt > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5,
                   color: C.ok, marginBottom: 9 }}>
-                  <span>Vereinbarter Nachlass</span>
-                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}
+                  <span>{{ jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[p.gestaltung.rabattArt] || "Vereinbarter Nachlass"}</span>
+                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <span style={{ fontSize: 15 }}>Netto monatlich</span>
                 <span style={{ fontSize: 26, fontWeight: 650, ...NUM }}>{eur(p.gesamt)}</span></div>
               <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 6 }}>{p.gestaltung.text}</div>
               {!p.zahlt && <div style={{ marginTop: 11 }}><Pill tone="warn">Status „{stat(m.status).label}" — wird nicht berechnet</Pill></div>}
+              {pilotAktiv(m) && (
+                <div style={{ marginTop: 11 }}>
+                  <Pill tone="accent">
+                    {pilotModusVon(m) === "fuehrend"
+                      ? "Pilotbetrieb · Führend"
+                      : pilotModusVon(m) === "parallelbetrieb"
+                        ? "Pilotbetrieb · Parallelbetrieb"
+                        : "Pilotbetrieb · Modus offen"}
+                  </Pill>
+                </div>
+              )}
               {(p.gestaltung.frei || p.gestaltung.ausgesetzt) && (
                 <div style={{ marginTop: 11 }}><Pill tone="warn">
                   Für diesen Monat entsteht keine Rechnung</Pill></div>)}
@@ -153,19 +451,27 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
               {[["Planer-Zugänge", p.planerGesamt, p.stufe.planerInklusive],
                 ["Standorte", s.standorte, p.stufe.standorteInklusive]].map(([l, ist, inkl]) => {
                 const zusatz = Math.max(0, ist - inkl);
-                const pct = Math.min(100, (Math.min(ist, inkl) / Math.max(1, inkl)) * 100);
                 return (<div key={l} style={{ marginBottom: 18 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, marginBottom: 8 }}>
                     <span style={{ color: C.dim }}>{l}</span>
                     <span style={{ color: zusatz > 0 ? C.warn : C.ok, fontWeight: 600, ...NUM }}>
                       {zahl(ist)} / {zahl(inkl)} inkl.{zusatz > 0 ? ` · ${zahl(zusatz)} zusätzlich` : ""}</span></div>
                   <Balken ist={Math.min(ist, inkl)} soll={inkl} tone={zusatz > 0 ? "warn" : "ok"} />
+                  {l === "Planer-Zugänge" && p.planerZaehlung && p.planerZaehlung.kostenloseBetriebsleiter > 0 && (
+                    <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>
+                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos{preisversion(p.preisversion).individuellAb.planer !== null ? ", nicht gegen die 15/16-Grenze" : ""}) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht
+                    </div>)}
                 </div>);
               })}
               <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
+                {/* Preisquelle (P-1, P-7): Version des Vertrags; Wechsel nur über POST /api/preisversion (mit Zustimmung, ab Folgemonat). */}
+                <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 14, ...NUM }}>Preisversion {p.preisversion}
+                  {preisversionFuer(m) !== p.preisversion ? ` · vereinbart ${preisversionFuer(m)}, gilt ab dem Folgemonat` : ""}</div>
+                <PreisversionSteuerung key={`pv-${m.id}`} m={m} akt={akt} />
                 <Lab style={{ marginBottom: 10 }}>Im Tarif enthalten</Lab>
-                {leistungenAnzeige(p.t.leistungen).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
+                {leistungenAnzeige(p.t.leistungen, undefined, undefined, p.t.paketeFrei).map((f) => <div key={f} style={{ fontSize: 13.5, color: C.dim, marginBottom: 7 }}>
                   <span style={{ color: C.ok, marginRight: 9, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}
+                <LohnfreigabeStandardSteuerung key={`ls-${m.id}`} m={m} akt={akt} />
               </div>
             </div>
           </Card>
@@ -173,16 +479,15 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
             <CardHead right={<Pill size="sm">{rgs.length}</Pill>}>Rechnungen</CardHead>
             <div>
               {rgs.length === 0 && <div style={{ padding: 22, fontSize: 13.5, color: C.dimmer }}>Noch keine Rechnung erzeugt.</div>}
-              {rgs.map((r) => (
-                <div key={r.nummer} className="row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 22px",
+              {rgs.map((r, i) => (
+                <div key={r.nummer || `${r.mandantId || m.id}-${r.monat || ""}-${i}`} className="row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 22px",
                   borderBottom: `1px solid ${C.lineSoft}` }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{r.nummer}</div>
-                    <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.zugaenge)} Zugänge</div>
+                    <div style={{ fontSize: 11.5, color: C.dimmer }}>{r.zeitraum} · {zahl(r.personen)} Zugänge</div>
                   </div>
                   <span style={{ fontSize: 14, fontWeight: 600, ...NUM }}>{eur(r.brutto)}</span>
-                  <Btn size="sm" onClick={() => akt.rechnungPDF(r)}>PDF</Btn>
-                  <Btn size="sm" kind="quiet" onClick={() => akt.rechnungWord(r)}>Word</Btn>
+                  <RechnungsAusgabeAktionen rechnung={r} akt={akt} />
                 </div>))}
             </div>
           </Card>

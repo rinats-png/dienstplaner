@@ -21,30 +21,110 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { C } from "./farben.js";
+import { Icon } from "./gestalt/icons.jsx";
+import { RECHTSTEXTE_ANGEZEIGT } from "./rechtstexte-anzeige.js";
+import { useDialogFokus } from "./ui/dialogfokus.js";
+import { KI_DATENSCHUTZ_HINWEIS } from "./lib/ki-datenschutz-hinweis.js";
+import { oeffentlichesImpressumAusBetreiberdaten } from "../server/lib/steuerkennungen.mjs";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
-import agbMd from "../rechtliches/agb.md?raw";
-import avvMd from "../rechtliches/auftragsverarbeitung.md?raw";
-import vvzMd from "../rechtliches/verarbeitungsverzeichnis.md?raw";
+import ausgabe from "./lib/rechtstext-ausgabe.json";
+import { RECHTSTEXT_STAND } from "./lib/rechtstext-stand.js";
 
-/** Die Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
-export const RECHTSTEXTE = [
+/** Alle Texte in der Reihenfolge, in der sie jemand vermutlich sucht. */
+export const ALLE_RECHTSTEXTE = [
   { id: "impressum", titel: "Impressum",
     kurz: "Anbieterkennzeichnung nach § 5 DDG", text: impressumMd },
   { id: "datenschutz", titel: "Datenschutzerklärung",
     kurz: "Information nach Artikel 13 DSGVO", text: datenschutzMd },
   { id: "agb", titel: "Allgemeine Geschäftsbedingungen",
-    kurz: "Vertragsbedingungen für die Nutzung", text: agbMd },
+    kurz: "Vertragsbedingungen für die Nutzung", text: ausgabe.agb ?? "" },
   { id: "avv", titel: "Auftragsverarbeitung",
-    kurz: "Vertrag nach Artikel 28 DSGVO mit Anlagen", text: avvMd },
+    kurz: "Vertrag nach Artikel 28 DSGVO mit Anlagen", text: ausgabe.avv ?? "" },
   { id: "vvz", titel: "Verarbeitungsverzeichnis",
-    kurz: "Verzeichnis nach Artikel 30 DSGVO", text: vvzMd },
+    kurz: "Verzeichnis nach Artikel 30 DSGVO", text: "" },
 ];
 
+/** Angezeigt wird nur, was rechtstexte-anzeige.js freigibt (D-01, Vorschlag A). */
+export const RECHTSTEXTE = ALLE_RECHTSTEXTE.filter((t) => RECHTSTEXTE_ANGEZEIGT.includes(t.id));
+
+/** Zurückgehaltene Texte, damit die Anwendung das ausspricht, statt sie stillschweigend wegzulassen. */
+export const RECHTSTEXTE_ZURUECKGEHALTEN = ALLE_RECHTSTEXTE.filter((t) => !RECHTSTEXTE_ANGEZEIGT.includes(t.id));
+
+function ZurueckgehaltenHinweis() {
+  if (!RECHTSTEXTE_ZURUECKGEHALTEN.length) return null;
+  return (
+    <p style={{ margin: "14px 0 0", fontSize: 12.5, lineHeight: 1.55, color: C.dimmer }}>
+      {RECHTSTEXTE_ZURUECKGEHALTEN.map((t) => t.titel).join(", ")}: bis zur rechtlichen Prüfung hier nicht angezeigt.
+    </p>);
+}
+
 /** Enthält ein Text noch Beispieldaten? Dann muss das oben stehen. */
-export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i.test(String(t || ""));
+export const hatPlatzhalter = (t) => /\[BEISPIEL-|\[ZU_KLAEREN|\[OFFEN:|Status:\s*ENTWURF/i.test(String(t || ""));
 /* Legal-Revision 2026-11-07: offene Betreiberangaben ([ZU_KLAEREN …]) und der Entwurfsstatus zählen mit, sonst erschiene ein Entwurf ohne Warnhinweis. */
+
+const KI_DATENSCHUTZ_ABSATZ =
+  `Für eine aktivierte Produktivnutzung von CENTRIC Intelligence gelten folgende Bedingungen: Anbieter ist ${KI_DATENSCHUTZ_HINWEIS.provider} (nicht Anthropic/Claude für den Produktivbetrieb; Entwicklungswerkzeuge wie Claude Code und Google Antigravity sind strikt von der produktiven Kundendatenverarbeitung getrennt). ${KI_DATENSCHUTZ_HINWEIS.abuseMonitoringNote} Optionales API-Logging ist ${KI_DATENSCHUTZ_HINWEIS.optionalLogging}; unter Paid Services erfolgt kein Modelltraining. Es besteht keine Zero-Data-Retention-Zusage (keine 0-Tage-Löschzusage) und keine ausschließliche EU-Datenresidenz-Zusage (internationale Verarbeitung außerhalb der EU, u. a. in den USA, ist möglich). Übermittlungsgrundlage sind das Google Data Processing Addendum (${KI_DATENSCHUTZ_HINWEIS.links.googleDpa}), EU-US Data Privacy Framework (DPF) / EU-Standardvertragsklauseln (SCCs) sowie technische Schutzmaßnahmen einschließlich Klarnamen-Übermittlung nur bei erfüllten Schutzbedingungen (7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg, Interactions-API-Speicherung aus) und ausnahmslosem Ausschluss von ${KI_DATENSCHUTZ_HINWEIS.forbiddenData.join(", ")}. ${KI_DATENSCHUTZ_HINWEIS.humanOversight} ${KI_DATENSCHUTZ_HINWEIS.avvStatus}`;
+
+const KI_AGB_ABSATZ =
+  `für eine aktivierte und freigegebene Nutzung von CENTRIC Intelligence gilt: Anbieter ist ${KI_DATENSCHUTZ_HINWEIS.provider} (Anthropic/Claude ist kein Produktiv-KI-Anbieter; Entwicklungswerkzeuge sind strikt getrennt). Es gelten ${KI_DATENSCHUTZ_HINWEIS.abuseMonitoringDays} Tage Aufbewahrung ausschließlich zur Missbrauchs- und Richtlinienprüfung (Betreiberentscheidung 28.12.2026), optionales API-Logging ${KI_DATENSCHUTZ_HINWEIS.optionalLogging}, kein Modelltraining, keine Zero-Data-Retention-Zusage und keine ausschließliche EU-Datenresidenz-Zusage (internationale Verarbeitung möglich). Grundlage sind das Google Data Processing Addendum (${KI_DATENSCHUTZ_HINWEIS.links.googleDpa}), EU-US DPF / EU-SCCs, Klarnamen-Übermittlung nur bei erfüllten Schutzbedingungen (7-Tage-Löschfrist mit Erinnerung an Tag 6 und Pause ohne Löschbeleg, Interactions-API-Speicherung aus) sowie der ausnahmslose Ausschluss von ${KI_DATENSCHUTZ_HINWEIS.forbiddenData.join(", ")}; ${KI_DATENSCHUTZ_HINWEIS.humanOversight} ${KI_DATENSCHUTZ_HINWEIS.avvStatus}`;
+
+const KI_AVV_ZEILE =
+  `| KI-Anbieter (Produktivlaufzeit): ${KI_DATENSCHUTZ_HINWEIS.provider} | keine Live-Anbindung freigegeben (nicht live); internationale Verarbeitung möglich (keine ausschließliche EU-Residenz, keine ZDR-Zusage) | nicht aktiv, nicht genehmigt; ${KI_DATENSCHUTZ_HINWEIS.abuseMonitoringDays} Tage Missbrauchs- und Richtlinienprüfung (Betreiberentscheidung 28.12.2026), optionales API-Logging ${KI_DATENSCHUTZ_HINWEIS.optionalLogging}, kein Modelltraining, Google DPA (${KI_DATENSCHUTZ_HINWEIS.links.googleDpa}), EU-US DPF / EU-SCCs, Klarnamen nur bei erfüllten Schutzbedingungen (7-Tage-Löschfrist, Interactions-API-Speicherung aus), keine ${KI_DATENSCHUTZ_HINWEIS.forbiddenData.join(", ")}; kein unterzeichnetes AVV-Datum unterstellt |`;
+
+/** Entfernt interne Redaktions-Prüflisten und Dateiverweise vor der öffentlichen Anzeige; Rohdaten bleiben für hatPlatzhalter erhalten. */
+export function oeffentlicherRechtstext(quelle, id) {
+  const zeilen = String(quelle || "").split("\n");
+  const aus = [];
+  let ueberspringen = false;
+  for (const z of zeilen) {
+    const u = /^##\s+(.*)$/.exec(z.trim());
+    if (u) {
+      ueberspringen = /^Prüfliste\s+vor\s+Veröffentlichung\b/i.test(u[1].trim());
+    }
+    if (!ueberspringen) {
+      aus.push(
+        z
+          .replace(/\s*Offene Rechtsfragen für die (?:externe Prüfung|persönliche Betreiber-Abschlussprüfung) stehen gesammelt in `docs\/legal\/RECHTSTEXTE-PRUEFPUNKTE\.md`\./g, "")
+          .replace(/\s*Den technischen Abgleich der Datenflüsse enthält `docs\/legal\/DATENFLUSSBERICHT\.md` \(Abschnitt „Abgleich 09\.12\.2026“\)\./g, "")
+          .replace(/,\s*`docs\/legal\/DATENFLUSSBERICHT\.md`/g, "")
+          .replace(/,\s*siehe `PLATZHALTER\.md`/g, ""),
+      );
+    }
+  }
+  let text = aus.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  /* Interne Dateiverweise im Impressum entfernen (Rohdatei und Entwurf-Status bleiben für hatPlatzhalter unverändert). */
+  if (!id || id === "impressum") {
+    text = text
+      .replace(/,\s*siehe `rechtsquellen\.md`(?!\s+und\b)/g, "")
+      .replace(/ \(`website\/build\.py`\)/g, "");
+  }
+  /* Idempotente Angleichung überholter KI-Entwurfssätze (7 Tage / ZDR / Anthropic-Laufzeit) an den verifizierten Gemini-Stand. */
+  if (!id || id === "datenschutz") {
+    text = text.replace(
+      /;\s*interne Kalkulation BE-02 `2026-12-24`: `apiBudget: 8 \/ 20 \/ 35 €` sowie `\+4 €` Zusatzpaket, historische Altversion `2026-12-21`: `apiBudget: null`/g,
+      "",
+    );
+    text = text.replace(
+      /Für eine künftige Produktivschaltung sind eine anbieterseitige Höchstspeicherfrist von 7 Tagen \(bevorzugt Zero Data Retention mit 0 Tagen\), eine Tag-6-Erinnerung und Tag-7-Auto-Pause sowie eine Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten vorgesehen; Anbieter, Region, Vertrag \(AVV\/ZDR\), Drittlandgrundlage und Rechtsfreigabe sind vorher abzuschließen und diese Erklärung wird entsprechend aktualisiert\./g,
+      KI_DATENSCHUTZ_ABSATZ,
+    );
+  }
+  if (!id || id === "agb") {
+    text = text.replace(
+      /für die geplante Anbindung gelten eine maximale anbieterseitige Speicherfrist von 7 Tagen \(bevorzugt Zero Data Retention mit 0 Tagen\), eine Tag-6-Erinnerung und Tag-7-Auto-Pause sowie eine Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten \(Rechtsprüfung und Anbieterfreigabe offen\); siehe `ki-verordnung-intelligence\.md`\./g,
+      KI_AGB_ABSATZ,
+    );
+  }
+  if (!id || id === "avv") {
+    text = text.replace(
+      /^\| KI-Anbieter \(Anthropic direkt oder über Cloud-Plattform\) \|[^\n]*\|$/gm,
+      KI_AVV_ZEILE,
+    );
+  }
+  return text;
+}
 
 /* --------------------------------------------------------------------------
    Markdown, so weit diese Texte reichen
@@ -64,7 +144,7 @@ function inline(roh, schluessel) {
     if (treffer[1]) teile.push(<strong key={k} style={{ fontWeight: 640 }}>{treffer[1]}</strong>);
     else if (treffer[2]) teile.push(
       <code key={k} style={{ fontFamily: "ui-monospace, monospace", fontSize: "0.92em",
-        background: C.flaecheStill, padding: "1px 5px", borderRadius: 4 }}>{treffer[2]}</code>);
+        background: C.flaecheStill, padding: "1px 5px", borderRadius: "var(--v4-r-mikro)" }}>{treffer[2]}</code>);
     else teile.push(<em key={k}>{treffer[3]}</em>);
     rest = rest.slice(treffer.index + treffer[0].length);
   }
@@ -149,13 +229,13 @@ export function markdown(quelle) {
          keine Tabelle mit Kopf, sondern eine Aufstellung. */
       const ohneKopf = kopf.every((k) => !k);
       aus.push(
-        <div key={`t${aus.length}`} style={{ overflowX: "auto", margin: "0 0 20px",
+        <div key={`t${aus.length}`} role="region" aria-label="Tabelle, seitlich blätterbar" tabIndex={0} style={{ overflowX: "auto", margin: "0 0 20px",
           border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-mittel)" }}>
           <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13.5 }}>
             {!ohneKopf && (
               <thead>
                 <tr>{kopf.map((k, n) => (
-                  <th key={n} style={{ textAlign: "left", padding: "10px 14px", fontWeight: 620,
+                  <th scope="col" key={n} style={{ textAlign: "left", padding: "10px 14px", fontWeight: 620,
                     background: C.flaecheStill, borderBottom: `1px solid ${C.line}`,
                     whiteSpace: "nowrap" }}>{inline(k, `th${n}`)}</th>))}</tr>
               </thead>)}
@@ -195,7 +275,7 @@ export function markdown(quelle) {
         block.push(zeilen[i].replace(/^ {4}/, ""));
         i++;
       }
-      aus.push(<pre key={`pre${aus.length}`} style={{ margin: "0 0 18px", padding: "14px 16px",
+      aus.push(<pre key={`pre${aus.length}`} role="region" aria-label="Textblock, seitlich blätterbar" tabIndex={0} style={{ margin: "0 0 18px", padding: "14px 16px",
         background: C.flaecheStill, borderRadius: "var(--v4-r-mittel)", border: `1px solid ${C.lineSoft}`,
         fontSize: 13.5, lineHeight: 1.6, fontFamily: "inherit", whiteSpace: "pre-wrap",
         overflowX: "auto" }}>{block.join("\n").trimEnd()}</pre>);
@@ -217,19 +297,55 @@ export function markdown(quelle) {
 /** Ein einzelner Text, gesetzt für ruhiges Lesen. */
 export function Rechtstext({ id }) {
   const eintrag = RECHTSTEXTE.find((t) => t.id === id) || RECHTSTEXTE[0];
+  const [impressumDaten, setImpressumDaten] = useState(null);
+
+  useEffect(() => {
+    if (eintrag.id !== "impressum" || typeof fetch !== "function") {
+      setImpressumDaten(null);
+      return undefined;
+    }
+    let aktiv = true;
+    fetch("/api/impressum", { credentials: "omit", cache: "no-store" })
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((json) => {
+        if (!aktiv || !json || json.ok !== true || !json.impressum || typeof json.impressum !== "object") return;
+        const proj = oeffentlichesImpressumAusBetreiberdaten({
+          ustId: json.impressum.ustId,
+          ustIdBestaetigt: typeof json.impressum.ustId === "string" && json.impressum.ustId !== "",
+          wirtschaftsIdNr: json.impressum.wirtschaftsIdNr,
+          wirtschaftsIdNrBestaetigt: typeof json.impressum.wirtschaftsIdNr === "string" && json.impressum.wirtschaftsIdNr !== "",
+        });
+        setImpressumDaten(proj);
+      })
+      .catch(() => {});
+    return () => { aktiv = false; };
+  }, [eintrag.id]);
+
+  const impressumKennungen = eintrag.id === "impressum" && impressumDaten
+    ? [
+      impressumDaten.ustId ? `- **Umsatzsteuer-Identifikationsnummer (§ 27a UStG):** ${impressumDaten.ustId}` : "",
+      impressumDaten.wirtschaftsIdNr ? `- **Wirtschafts-Identifikationsnummer (§ 139c AO):** ${impressumDaten.wirtschaftsIdNr}` : "",
+    ].filter(Boolean)
+    : [];
+
   return (
     <div style={{ maxWidth: 760 }}>
       {hatPlatzhalter(eintrag.text) && (
         <div role="note" style={{ padding: "12px 16px", borderRadius: "var(--r, 12px)", marginBottom: 24,
-          background: C.warnLight, border: `1px solid ${C.warn}44`, borderLeft: `3px solid ${C.warn}`,
+          background: C.warnLight, border: `1px solid ${C.lineSoft}`, borderLeft: `3px solid ${C.warn}`,
           fontSize: 13.5, lineHeight: 1.6, color: C.text }}>
-          <strong style={{ fontWeight: 640 }}>Entwurf — nicht veröffentlicht, nicht rechtlich geprüft.</strong>{" "}
+          <strong style={{ fontWeight: 640 }}>Entwurf — öffentlich einsehbar, nicht rechtlich geprüft.</strong>{" "}
           Offene Betreiberangaben (Firma, Anschrift, Register, Verträge, Fristen u. a.)
-          stehen als Platzhalter in eckigen Klammern. Vor der Veröffentlichung sind
+          stehen als Platzhalter in eckigen Klammern. Vor einer abschließenden Fassung sind
           sie zu ersetzen, der Text ist auf den tatsächlichen Produktivstand abzugleichen
           und rechtlich zu prüfen. Er ist keine Rechtsberatung.
         </div>)}
-      {markdown(eintrag.text)}
+      {ausgabe.stand === RECHTSTEXT_STAND && ausgabe.dateien[eintrag.id]
+        ? <><p>Fassung {ausgabe.stand} · <a download={eintrag.id + "-" + ausgabe.stand + ".md"}
+            href={"data:text/plain;charset=utf-8," + encodeURIComponent(eintrag.text)}>Text herunterladen</a></p>
+          {markdown(eintrag.text)}</>
+        : markdown(oeffentlicherRechtstext(eintrag.text, eintrag.id))}
+      {impressumKennungen.length > 0 && markdown(`## Steuerliche Kennungen\n\n${impressumKennungen.join("\n")}`)}
     </div>);
 }
 
@@ -239,14 +355,39 @@ export function Rechtstext({ id }) {
  * verwendet, damit es nur eine Darstellung gibt.
  */
 export function Rechtliches({ start = "impressum", eingebettet = false, flaeche = false }) {
-  const [offen, setOffen] = useState(start);
+  const [offen, setOffen] = useState(() => (RECHTSTEXTE.find((t) => t.id === start) || RECHTSTEXTE[0]).id);
   const inhalt = useRef(null);
 
   /* Beim Wechsel nach oben — sonst steht man mitten im neuen Text. */
   useEffect(() => { if (inhalt.current) inhalt.current.scrollTop = 0; }, [offen]);
 
+  /* In der Anwendung (flaeche) die Texte als Karten mit Symbol und Pfeil (Designreferenz 42); das Rechtsfenster der
+     Anmeldung behält die schlichte Liste. „Als PDF“ und „Bearbeiten“ der Referenz fehlen: Beides gibt es für die
+     Rechtstexte nicht (sie kommen zur Bauzeit aus rechtliches/*.md). */
+  const karten = flaeche && !eingebettet;
+  if (karten) return (
+    <div className="rechtsraster rechtsraster-karten">
+      <nav aria-label="Rechtstexte" className="rechtskarten">
+        {RECHTSTEXTE.map((t) => (
+          <button key={t.id} type="button" onClick={() => setOffen(t.id)}
+            aria-current={offen === t.id ? "page" : undefined}
+            className={offen === t.id ? "rechtskarte an" : "rechtskarte"}>
+            <span className="rechtskarte-kopf" aria-hidden="true">
+              <span className="symbolfeld klein">§</span>
+              <span className="rechtskarte-pfeil"><Icon n="pfeil-rechts" size={14} strokeWidth={2} /></span>
+            </span>
+            <b>{t.titel}</b>
+            <small>{t.kurz}</small>
+          </button>))}
+        <ZurueckgehaltenHinweis />
+      </nav>
+      <div ref={inhalt} className="karte rechtsinhalt">
+        <Rechtstext id={offen} />
+      </div>
+    </div>);
+
   return (
-    <div style={{ display: "grid", gridTemplateColumns: eingebettet ? "1fr" : "230px 1fr",
+    <div style={{ display: "grid", gridTemplateColumns: eingebettet ? "1fr" : "minmax(0, 230px) minmax(0, 1fr)",
       gap: eingebettet ? 18 : 30, alignItems: "start" }}
       className={eingebettet ? undefined : "rechtsraster"}>
       <nav aria-label="Rechtstexte" style={{ display: "flex",
@@ -256,20 +397,21 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
           <button key={t.id} type="button" onClick={() => setOffen(t.id)}
             aria-current={offen === t.id ? "page" : undefined}
             style={{ textAlign: "left", padding: eingebettet ? "7px 12px" : "10px 14px",
-              borderRadius: "var(--r, 12px)", border: `1px solid ${offen === t.id ? C.accent + "55" : "transparent"}`,
+              borderRadius: "var(--r, 12px)", border: `1px solid ${offen === t.id ? C.accent : "transparent"}`,
               background: offen === t.id ? C.accentLight : "transparent",
               color: offen === t.id ? C.accentDeep : C.dim, cursor: "pointer",
               fontSize: 13.5, fontWeight: offen === t.id ? 620 : 500, fontFamily: "inherit",
               lineHeight: 1.4 }}>
             {t.titel}
             {!eingebettet && (
-              <span style={{ display: "block", fontSize: 11.5, color: C.dimmer,
+              <span style={{ display: "block", fontSize: 11.5, color: offen === t.id ? C.accentDeep : C.dimmer,
                 fontWeight: 400, marginTop: 2 }}>{t.kurz}</span>)}
           </button>))}
+        <ZurueckgehaltenHinweis />
       </nav>
       <div ref={inhalt}
-        style={{ minWidth: 0, ...(flaeche ? { padding: "28px 32px 34px", background: C.flaeche,
-          border: `1px solid ${C.line}`, borderRadius: "var(--r-gross, 18px)" } : {}) }}>
+        className={flaeche ? "karte" : undefined}
+        style={{ minWidth: 0, ...(flaeche ? { padding: "var(--pad-y, 24px) var(--pad-x, 24px)" } : {}) }}>
         <Rechtstext id={offen} />
       </div>
     </div>);
@@ -281,33 +423,26 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
  */
 export function RechtFenster({ start, onClose }) {
   const rahmen = useRef(null);
-
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", f);
-    const vorher = document.activeElement;
-    if (rahmen.current) rahmen.current.focus();
-    return () => { window.removeEventListener("keydown", f); if (vorher) vorher.focus?.(); };
-  }, [onClose]);
+  useDialogFokus(rahmen, true, onClose, true);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Rechtliche Angaben"
+    <div role="dialog" aria-modal="true" aria-labelledby="rechtfenster-titel"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{ position: "fixed", inset: 0, zIndex: 400, background: "var(--c-ueberlagerung, var(--v4-ueberlagerung))",
         display: "flex", alignItems: "flex-start", justifyContent: "center",
         padding: "4vh 16px", overflowY: "auto" }}>
-      <div ref={rahmen} tabIndex={-1}
+      <div ref={rahmen} tabIndex={-1} className="karte"
         style={{ background: C.flaeche, borderRadius: "var(--r-gross, 18px)", maxWidth: 880, width: "100%",
-          padding: "26px 30px 34px", boxShadow: "var(--schatten-blatt, var(--v4-schatten-blatt))",
-          border: `1px solid ${C.line}`,
+          padding: "24px var(--pad-x, 26px) 32px", boxShadow: "var(--schatten-blatt, var(--v4-schatten-blatt))",
           outline: "none" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-          marginBottom: 20, gap: 16 }}>
-          <div style={{ fontSize: 18, fontWeight: 650 }}>Rechtliche Angaben</div>
+          marginBottom: 20, gap: 16, flexWrap: "wrap" }}>
+          <h2 id="rechtfenster-titel" style={{ fontSize: 18, fontWeight: 650, margin: 0 }}>Rechtliche Angaben</h2>
           <button type="button" onClick={onClose} aria-label="Schließen"
             style={{ border: `1px solid ${C.line}`, background: "transparent", cursor: "pointer",
-              borderRadius: "var(--v4-r-klein)", padding: "6px 12px", fontSize: 13.5, color: C.dim,
-              fontFamily: "inherit" }}>Schließen</button>
+              borderRadius: "var(--v4-r-klein)", padding: "4px 14px",
+              minHeight: "max(44px, var(--v4-ziel, 44px))", minWidth: "max(44px, var(--v4-ziel, 44px))", fontSize: 13.5,
+              color: C.dim, fontFamily: "inherit" }}>Schließen</button>
         </div>
         <Rechtliches start={start} />
       </div>
@@ -320,16 +455,18 @@ export function RechtFenster({ start, onClose }) {
  */
 export function RechtLeiste({ onOeffnen, style }) {
   return (
-    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center",
+    <nav aria-label="Rechtliche Hinweise" style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", justifyContent: "center",
       fontSize: 12.5, color: C.dimmer, ...style }}>
       {RECHTSTEXTE.map((t, i) => (
         <React.Fragment key={t.id}>
           {i > 0 && <span aria-hidden="true" style={{ opacity: .5 }}>·</span>}
           <button type="button" onClick={() => onOeffnen(t.id)}
-            /* minHeight: WCAG 2.5.8 (24 px); beim Umbruch der Zeile (430 px) lagen die Ziele sonst zu dicht (axe, WP-33 Teil 3). */
-            style={{ background: "none", border: 0, padding: "2px 4px", minHeight: 24, cursor: "pointer",
+            /* minHeight: Touch-Zielgröße >= 44px auch in .dicht (--v4-ziel ist dort 36px), WCAG 2.5.8 / Crystal 1.5 Mobile & Tablet. */
+            style={{ background: "none", border: 0, padding: "4px 8px",
+              minHeight: "max(44px, var(--v4-ziel, 44px))", minWidth: "max(44px, var(--v4-ziel, 44px))", cursor: "pointer",
+              display: "inline-flex", alignItems: "center", justifyContent: "center",
               color: C.dim, fontSize: 12.5, fontFamily: "inherit", textDecoration: "underline",
               textUnderlineOffset: 3 }}>{t.titel}</button>
         </React.Fragment>))}
-    </div>);
+    </nav>);
 }

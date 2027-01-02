@@ -21,6 +21,11 @@ export const csvMitBom = () => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), f
 export const csv1252 = () => Buffer.from(
   "Personalnummer;Nachname;Vorname;Einheit\nTP-8101;Müller-Testperson;Fiktiv;Wohnbereich 1\n", "latin1");
 export const csvUtf16 = () => Buffer.from("﻿Personalnummer;Nachname;Vorname;Einheit\nTP-8102;Testperson 92;Fiktiv;Wohnbereich 1\n", "utf16le");
+/** E-3: UTF-16 ohne BOM bleibt abgewiesen (nur die BOM kennzeichnet UTF-16; NUL-Bytes sind kein 8-Bit-Text). */
+export const csvUtf16OhneBom = () => Buffer.from("Personalnummer;Nachname;Vorname;Einheit\nTP-8103;Testperson 93;Fiktiv;Wohnbereich 1\n", "utf16le");
+/** E-3: Excel „Unicode-Text“ (*.txt): UTF-16 LE mit BOM, Tabulator, CRLF, Umlaute; dazu dieselbe Datei als UTF-16 BE. */
+export const txtUnicode = () => Buffer.from("﻿Personalnummer\tNachname\tVorname\tEinheit\r\nTP-8104\tKühn-Testperson\tJörg\tWohnbereich 1\r\n", "utf16le");
+export const txtUnicodeBe = () => Buffer.from(txtUnicode()).swap16();
 
 /** XLSX mit Textzellen, die wie Formeln beginnen (=, +, -, @) sowie einer echten Formelzelle mit gespeichertem Wert. */
 export function xlsxFormelzellen() {

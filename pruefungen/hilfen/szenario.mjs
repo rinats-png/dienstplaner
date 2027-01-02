@@ -177,11 +177,11 @@ export async function aufbauen(name) {
 
   Z.raum = (was) => `t-sb-${was}-${++zaehler}`;
 
-  Z.betriebAnlegen = async (raum, { name = "Haus Probe", rolle = "leitung" } = {}) => {
+  Z.betriebAnlegen = async (raum, { name = "Haus Probe", rolle = "leitung", rolle2 = "mitarbeiter" } = {}) => {
     const e = await Z.B.bestandSchreiben(Z.laden(), raum, {
       version: 5,
       mandanten: [{ id: "m1", name, einheiten: [{ id: "e1", name: "Wohnbereich 1" }],
-        personen: [person("p_1", "Rina", "Schmitt", rolle), person("p_2", "Jan", "Weber", "mitarbeiter")] }],
+        personen: [person("p_1", "Rina", "Schmitt", rolle), person("p_2", "Jan", "Weber", rolle2)] }],
     }, { durch: "Pruefung" });
     expect(e.ok, JSON.stringify(e)).toBe(true);
   };

@@ -49,3 +49,9 @@ Legt der Aufrufer dem Gateway einen Ergebnis-Speicher bei, schreibt das Gateway 
 5. **Persistenz von Aufträgen** (Neustartfestigkeit, nächtlicher Lauf) braucht ein eigenes Löschkonzept und DSFA-Abgleich; bewusst nicht gebaut.
 6. **Frist** wirkt zwischen den Einträgen; ein laufender Gateway-Aufruf wird durch dessen eigene Frist (`deadlineMs`) begrenzt.
 7. **SSOT:** `docs/acc45/work-packages.json` (WP-I29) bleibt unverändert, da nur Teil 1 und kein Feature.
+
+## Teil 2: F11, F12, F4 deterministisch (Stand 2026-12-12)
+
+`server/lib/leitstand-hinweise.mjs` + `POST /api/leitstand-hinweise` hinter `CENTRIC_LEITSTAND_HINWEISE` (Vorgabe aus: 404). Kein Modell, kein Netz, kein Schreiben; unabhängig vom Batch-Lauf (kein Gateway-Import, Test D). F11: Unterdeckung (21 Tage), Ruhezeitbefunde, Urlaubsgrenze, Nachweisabläufe (21 Tage). F12: Stempel ohne Eintrittsdatum, offene Tausche, negative bzw. nicht verfügbare Konten. F4 (nur Leitung): 7 Tage, Reihenfolge Verstoß, Lücke, offener Vorgang, Frist. Nur Zählwerte, keine Personen. Obergrenze 60 000 Personentage.
+
+**Offen (braucht Festlegung, steht als `nichtBewertet` in der Antwort):** Überstundengrenze (K-41: kein Feld im Betrieb); Zuschlagszuordnung, Vormonatsabweichung und fehlende Zeiterfassung (F12: was zählt, ist nicht festgelegt). Außerdem offen: nächtlicher Zeitgeber und Ablage der Ergebnisse (Löschkonzept), Oberfläche im Leitstand, KI-Formulierung (E-25/E-26).

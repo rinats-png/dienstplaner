@@ -189,6 +189,42 @@ describe("DEP-1 sendePush über die echte Bibliothek gegen einen lokalen Fake-Pu
   });
 });
 
+/* W5: Ein falsch eingetragenes VAPID-Paar oder ein VAPID_KONTAKT ohne mailto:/https: lässt setVapidDetails
+   werfen, bevor eine Verbindung entsteht. Das ist ein Betreiberfehler der .env, kein Netzfehler: Klasse
+   „konfiguration“ (Warnung in /gesund), nie still „temporaer/netz“ mit Wiederholung bis zum Scheitern. */
+describe("W5 ungültige VAPID-Angaben sind Konfiguration, nicht Netz", () => {
+  it.each([
+    ["VAPID_KONTAKT ohne Schema", { VAPID_KONTAKT: "kontakt@kunde.example" }],
+    ["öffentlicher Schlüssel falsch lang", { VAPID_PUBLIC: "zu-kurz" }],
+    ["privater Schlüssel falsch lang", { VAPID_PRIVATE: "zu-kurz" }],
+  ])("%s → klasse konfiguration, fehler vapid, keine Verbindung", async (_, falsch) => {
+    Object.assign(process.env, falsch);
+    const r = await W.sendePush(geraet.anmeldung, "T", "X", null);
+    expect(r).toEqual({ ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" });
+    expect(verbindungen).toHaveLength(0);
+    expect(dienst.anfragen).toHaveLength(0);
+    expect(JSON.stringify(r)).not.toContain(process.env.VAPID_PRIVATE);
+  });
+  it("gültiger Kontakt (mailto: oder https:) stellt zu", async () => {
+    for (const k of ["mailto:betrieb@kunde.example", "https://kunde.example/kontakt"]) {
+      process.env.VAPID_KONTAKT = k;
+      expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: true });
+    }
+    expect(dienst.anfragen).toHaveLength(2);
+  });
+  it("VAPID_KONTAKT mit Leerraum wird getrimmt; nur Leerraum fällt auf den Standardkontakt zurück", async () => {
+    process.env.VAPID_KONTAKT = "  mailto:betrieb@kunde.example  ";
+    expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: true });
+    expect(vapidPruefen(dienst.anfragen[0].koepfe.authorization, process.env.VAPID_PUBLIC).sub).toBe("mailto:betrieb@kunde.example");
+    process.env.VAPID_KONTAKT = "   \t  ";
+    expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: true });
+    expect(vapidPruefen(dienst.anfragen[1].koepfe.authorization, process.env.VAPID_PUBLIC).sub).toBe("mailto:kein-kontakt@example.invalid");
+    process.env.VAPID_KONTAKT = "  kontakt@kunde.example  ";
+    expect(await W.sendePush(geraet.anmeldung, "T", "X", null)).toEqual({ ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" });
+    expect(dienst.anfragen).toHaveLength(2);
+  });
+});
+
 /* Zuletzt: eine Bibliothek in fremder Exportform (wie web-push 3 als
    ESM-Standardexport ohne benannte Exporte) darf nicht als „Netzfehler“
    durchgehen, sondern meldet sich als Konfigurationsfehler. */

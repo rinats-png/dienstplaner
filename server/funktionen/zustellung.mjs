@@ -1,25 +1,38 @@
 import { smtpStatus } from "../lib/post-smtp.mjs";
+import { resendAbsenderGueltig } from "../lib/post.mjs";
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { raumTor } from "../lib/loeschbuch.mjs";
+import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { eigenerMandant, wirksameRolle, imEigenenBereich, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { zustellen, pushAnmelden, pushAbmelden, geraetAusRumpf, zustellStatusEigene } from "../lib/versand.mjs";
 import { pushEndpunktErlaubt } from "../lib/pushziel.mjs";
+import { istTestOderDemoraum } from "../lib/testraum.mjs";
 import { mailbestaetigungModus, bestaetigungStand, bestaetigungAnfordern, bestaetigen, bestaetigungsQuote } from "../lib/mailbestaetigung.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { demoSitzung, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { pushBetriebBeobachten, TEXT_ANMELDUNG_GESPERRT } from "../lib/push-betrieb.mjs";
+import { vertragsdatenAn } from "../lib/schalter.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
+import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
+import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
+import {
+  VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV,
+  VERTRAGS_LOESCHLAUF_AKTIV,
+  vertragsBenachrichtigungenLesen,
+} from "../lib/vertrags-benachrichtigung.mjs";
 
 /* ==========================================================================
    ZUSTELLUNG
    Nimmt Mitteilungen aus der Anwendung entgegen und stellt sie zu.
 
-   E-Mail läuft über Resend — 3.000 Nachrichten im Monat kostenlos, Server in
-   der EU wählbar, Auftragsverarbeitung verfügbar. Ohne hinterlegten Schlüssel
-   arbeitet die Function im Trockenlauf: sie protokolliert, was hinausgehen
-   würde, und meldet Erfolg. So lässt sich alles testen, bevor ein Vertrag
-   nötig wird.
+   E-Mail läuft zentral über den konfigurierten Server-Mailweg (SMTP bei
+   CENTRIC_MAIL_WEG=smtp, sonst Resend bei gesetztem RESEND_API_KEY und
+   gültigem CENTRIC_ABSENDER). Ohne eingerichteten Mailweg arbeitet der
+   Versand im Trockenlauf und meldet `trocken: true`.
 
    Push läuft über Web Push nach RFC 8030 — kein Fremddienst, keine Kosten,
    funktioniert auf Android und seit iOS 16.4 auch auf dem iPhone, sofern die
@@ -62,6 +75,8 @@ function anstossRegel(rolle, m, ich) {
   return null;
 }
 
+const gesetztEnv = (name) => !!(process.env[name] || "").trim();
+
 export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/(zustellung)\/?/, "");
@@ -72,22 +87,73 @@ export default async (req) => {
 
   try {
     /* Die Sitzung kommt aus dem einen Prüfpunkt (lib/arbeitssitzung.mjs). */
-    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    const lese = await arbeitssitzungLesen(req, { store: store() });
+    if (lese.vertragsSperre) {
+      return antwort({
+        fehler: lese.vertragsSperre.fehler,
+        code: lese.vertragsSperre.code,
+        ...(lese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(lese.vertragsSperre.exportEnde ? { exportEnde: lese.vertragsSperre.exportEnde } : {}),
+      }, lese.vertragsSperre.status);
+    }
+    if (lese.grund === "zweifaktor-pflicht")
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+        zweifaktor: "neu-anmelden" }, 401);
+    const s = lese.sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
-    /* Unbekannte Rolle: nichts zustellen, kein Gerät anmelden — nur das
-       Abmelden des eigenen Geräts bleibt (Commit D1e). Ohne diese Prüfung
+    /* Unbekannte Rolle oder Sonderzugang: nichts zustellen, kein Gerät anmelden — nur das
+       Abmelden des eigenen Geräts bleibt (Commit D1e / W12b). Ohne diese Prüfung
        galt über wirksameRolle die Rolle der gebundenen Person. */
-    if (!sitzungsRolleBekannt(s.rolle) && !(pfad === "abmelden" && req.method === "POST"))
+    if ((!sitzungsRolleBekannt(s.rolle) || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s.support === true)
+      && !(pfad === "abmelden" && req.method === "POST"))
       return antwort({ fehler: "Keine Berechtigung." }, 403);
+    /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung); Abmelden des eigenen Geräts bleibt immer möglich. */
+    const tor = s.rolle !== "betreiber" && !(pfad === "abmelden" && req.method === "POST") ? await raumTor(store(), s.bestand, leseFolgeVon(s)) : null;
+    if (tor) {
+      await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Zustellung)");
+      return tor;
+    }
+    if (s.rolle !== "betreiber" && s.demo !== true && !(pfad === "abmelden" && req.method === "POST") && s.mandantId) {
+      const zugZ = await vertragszugriffLaden(store(), {
+        raum: s.bestand,
+        mandantId: String(s.mandantId),
+        rolle: s.rolle,
+        zweck: req.method === "GET" ? "lesen" : "schreiben",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        schalterAn: true,
+      });
+      if (!zugZ.erlaubt) {
+        return antwort({
+          fehler: zugZ.grund,
+          code: zugZ.code,
+          ...(zugZ.leseUndExportNur ? { leseUndExportNur: true } : {}),
+          ...(zugZ.exportEnde ? { exportEnde: zugZ.exportEnde } : {}),
+        }, zugZ.status);
+      }
+    }
 
     /* Öffentlicher Schlüssel für die Push-Anmeldung im Browser. Nachtrag
        Opus-Review (B7): nur mit Sitzung und bekannter Rolle — wie jeder
        Pfad unter /zustellung/ (RECHTEMATRIX). Die Oberfläche fragt ihn nur
        beim Einschalten der Gerätemitteilungen ab (src/speicher.js), also
-       angemeldet. Ob Mail eingerichtet ist, bleibt ein Ja/Nein. */
-    if (pfad === "schluessel" && req.method === "GET")
-      return antwort({ vapid: process.env.VAPID_PUBLIC || null,
-        mail: !!process.env.RESEND_API_KEY || smtpStatus() === "konfiguriert" });
+       angemeldet. Ob Mail eingerichtet ist, bleibt ein Ja/Nein.
+       Befund W1-L2 (2026-12-03): ebenso, ob die Mailbestätigung angeboten wird. Ausgeschaltet antwortet ihr Weg
+       weiter 404 (Schalterklasse unverändert); die Oberfläche fragt ihn nur bei „ja“ — sonst stünde in jeder
+       Sitzung ein Konsolenfehler, den kein Skript unterdrücken kann. */
+    if (pfad === "schluessel" && req.method === "GET") {
+      const smtp = smtpStatus();
+      const vapid = gesetztEnv("VAPID_PUBLIC") && gesetztEnv("VAPID_PRIVATE")
+        ? process.env.VAPID_PUBLIC.trim() : null;
+      const mail = smtp === "konfiguriert"
+        || (smtp === "aus" && gesetztEnv("RESEND_API_KEY") && resendAbsenderGueltig(process.env.CENTRIC_ABSENDER));
+      return antwort({ vapid,
+        /* PUSH-1: Die Oberfläche bietet „Mitteilungen auf diesem Gerät“ nicht an, solange Anmeldungen gesperrt sind. */
+        pushAnmeldung: !pushBetriebBeobachten().anmeldungGesperrt,
+        mail,
+        mailbestaetigung: mailbestaetigungModus() !== "aus" && s.demo !== true
+          && s.person !== null && s.person !== undefined && s.person !== "" });
+    }
 
     /* --------------------------- Zustellen ---------------------------- */
     if (pfad === "senden" && req.method === "POST") {
@@ -119,7 +185,10 @@ export default async (req) => {
         return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
           zweifaktor: "neu-anmelden" }, 401);
       }
-      const regel = m ? anstossRegel(rolleWirksam, m, s.person) : null;
+      if (s.demo === true && m && !istTestOderDemoraum(s.bestand, m))
+        return antwort({ fehler: "Im Demozugang wird nichts zugestellt." }, 403);
+      const da = m && Array.isArray(m.personen) && m.personen.some((p) => p && String(p.id) === String(s.person));
+      const regel = m && da ? anstossRegel(rolleWirksam, m, s.person) : null;
       if (!regel) return antwort({ fehler: "Über diesen Zugang wird nichts zugestellt." }, 403);
 
       const r = await zustellen(store(), { raum: s.bestand, bestand, m, ids, erlaubt: regel });
@@ -138,12 +207,25 @@ export default async (req) => {
        derselben Kennung in einem anderen Betrieb des Raums die Anmeldung
        überschreiben, und Mitteilungen aus Betrieb A landeten auf ihrem Gerät. */
     if ((pfad === "anmelden" || pfad === "abmelden") && req.method === "POST") {
-      if (s.person === null || s.person === undefined)
+      /* PUSH-1: Neue Anmeldungen (auch Erneuerungen) sind gesperrt, solange der Betreiber es serverseitig verlangt
+         (eingeschränkter Betrieb oder Sicherheitsabschaltung). Abmelden bleibt immer möglich. Die Sperre gilt vor
+         jeder Prüfung des Rumpfs und schreibt nichts; die Antwort nennt weder Zustand noch Konfiguration (Status 423, kein 5xx). */
+      if (pfad === "anmelden" && pushBetriebBeobachten().anmeldungGesperrt)
+        /* 423 (gesperrt), bewusst kein 5xx: Server.mjs zählt jede 5xx-Antwort für die Fehlerwarnung und den Betreiberalarm
+           (CENTRIC_GESUND_5XX_WARNUNG); eine gewollte Sperre darf in einer Störung keine echten 5xx verdecken. */
+        return antwort({ fehler: "Anmeldung gerade nicht möglich.", text: TEXT_ANMELDUNG_GESPERRT, grund: "push-anmeldung-gesperrt" }, 423);
+      if (s.person === null || s.person === undefined || s.person === "")
         return pfad === "abmelden" ? antwort({ ok: true })
           : antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       const gelesen = await bestandLesen(store(), s.bestand);    // nicht lesbar → 503, nie „keine Person"
       const bestand = gelesen && gelesen.bestand;
       const m = bestand ? eigenerMandant(bestand, s) : null;
+      if (pfad === "anmelden" && rollenSitzungOhneFaktor(s, wirksameRolle(s, bestand))) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Push-Anmeldung)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
       const da = m && Array.isArray(m.personen) && m.personen.some((p) => p && String(p.id) === String(s.person));
       if (pfad === "abmelden") {
         /* E-9: nur die Anmeldung dieses Geräts (Rumpf `{geraet: {endpoint}}`,
@@ -156,16 +238,18 @@ export default async (req) => {
       }
       const rumpfAn = await req.json().catch(() => ({}));
       if (zuTief(rumpfAn)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
-      const { anmeldung } = rumpfAn;
+      /* Nur ein JSON-Objekt trägt eine Anmeldung; null, Zahl oder Liste ergeben unten 400. */
+      const { anmeldung } = rumpfAn && typeof rumpfAn === "object" && !Array.isArray(rumpfAn) ? rumpfAn : {};
       /* WP-30: Der Endpunkt, an den der Server später sendet, kommt vom Gerät —
          nur https-Adressen der Push-Dienste (lib/pushziel.mjs, SI-01), Schlüssel in
          Form und Größe begrenzt. Sonst wäre das ein Weg für Anfragen des
          Servers an beliebige Ziele. */
       const k = anmeldung && typeof anmeldung.keys === "object" && anmeldung.keys && !Array.isArray(anmeldung.keys) ? anmeldung.keys : {};
-      const schluesselOk = (v, max) => v === undefined || (typeof v === "string" && v.length <= max && /^[A-Za-z0-9_=-]*$/.test(v));
+      const schluesselOk = (v, max) => v === undefined || (typeof v === "string" && v.length >= 1 && v.length <= max && /^[A-Za-z0-9_=-]+$/.test(v));
       if (!anmeldung || !pushEndpunktErlaubt(anmeldung.endpoint)
         || !schluesselOk(k.p256dh, 128) || !schluesselOk(k.auth, 64)
-        || (anmeldung.expirationTime !== undefined && anmeldung.expirationTime !== null && !Number.isFinite(anmeldung.expirationTime))
+        || (anmeldung.expirationTime !== undefined && anmeldung.expirationTime !== null
+          && (!Number.isFinite(anmeldung.expirationTime) || anmeldung.expirationTime <= Date.now()))
         || JSON.stringify(anmeldung).length > 4000)
         return antwort({ fehler: "Ungültig." }, 400);
       if (!da) return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
@@ -186,21 +270,46 @@ export default async (req) => {
       const modus = mailbestaetigungModus();
       const lesen = pfad === "mailbestaetigung";
       if (modus === "aus" || req.method !== (lesen ? "GET" : "POST")) return antwort({ fehler: "Unbekannter Pfad." }, 404);
-      if (s.person === null || s.person === undefined)
+      /* Demo-Sitzungen in Demoräumen (s.demo === true && demo-*) sind oft keiner Person zugeordnet und versenden
+         ohnehin keine Bestätigungsmails (testraum). Lesen gibt neutralen Stand 200 zurück; POST-Wege und alle
+         echten Konten bleiben unverändert streng geprüft. */
+      if (lesen && demoSitzung(s))
+        return antwort({ modus, adresse: false, bestaetigt: false, ausstehend: false, demo: true });
+      if (s.person === null || s.person === undefined || s.person === "")
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
+      if (s.demo === true) {
+        if (pfad === "mailbestaetigung/anfordern")
+          return antwort({ fehler: "Aus diesem Test- oder Demobetrieb gehen keine E-Mails hinaus.", grund: "testraum" }, 409);
+        return antwort({ fehler: "Im Demozugang ist die E-Mail-Bestätigung nicht verfügbar.", grund: "demo" }, 403);
+      }
       const gelesen = await bestandLesen(store(), s.bestand);
       const bestand = gelesen && gelesen.bestand;
+      const rolleWirksam = wirksameRolle(s, bestand);
+      if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Mailbestätigung)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
       const m = bestand ? eigenerMandant(bestand, s) : null;
       const p = m && Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === String(s.person)) : null;
       if (!p) return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       if (lesen) {
         /* Review-Auflage M3: Leitung und Planung sehen zusätzlich die Quote des Betriebs (nur Zähler). */
-        const quote = VOLL.includes(wirksameRolle(s, bestand)) ? { quote: await bestaetigungsQuote(store(), { raum: s.bestand, m }) } : {};
+        const quote = VOLL.includes(rolleWirksam) ? { quote: await bestaetigungsQuote(store(), { raum: s.bestand, m }) } : {};
         return antwort({ modus, ...(await bestaetigungStand(store(), { raum: s.bestand, m, p })), ...quote });
       }
       const kz = kennung(req, s);
       if (pfad === "mailbestaetigung/anfordern") {
-        const bz = await bremse("mailbestaetigung", kz);
+        /* Die Bremse zählt je PERSON (kennungPerson), nicht je Raum: Sonst hätten fünf Anforderungen irgendeiner Person des Betriebs in einer
+           Stunde allen übrigen die Sperre von einer Stunde gebracht, und eine Bestätigungsrunde im Betrieb scheiterte an der sechsten Person.
+           Tagesgrenzen je Person, Adresse und Betrieb (lib/mailbestaetigung.mjs) bleiben unverändert. */
+        const bz = await bremse("mailbestaetigung", kennungPerson(s));
+        if (bz.fehler) {
+          await eigeneVermerkeZuruecknehmen(bz);
+          await protokoll("zustellen", kz, "fehler", "Bremse nicht prüfbar");
+          return antwort({ fehler: "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen." }, 503);
+        }
         if (!bz.frei) return zuVielAntwort(bz.wartet);
         const r = await bestaetigungAnfordern(store(), { raum: s.bestand, m, p });
         await protokoll("zustellen", kz, r.ok ? "mailbestaetigung-angefordert" : "mailbestaetigung-abgewiesen", r.ok ? null : r.grund);
@@ -216,7 +325,12 @@ export default async (req) => {
         }[r.grund] || [400, "Das hat nicht geklappt."];
         return antwort({ fehler: absage[1], grund: r.grund }, absage[0]);
       }
-      const bz = await bremse("mailbestaetigen", kz);
+      const bz = await bremse("mailbestaetigen", kennungPerson(s));   // je Person, nicht je Raum (siehe oben)
+      if (bz.fehler) {
+        await eigeneVermerkeZuruecknehmen(bz);
+        await protokoll("zustellen", kz, "fehler", "Bremse nicht prüfbar");
+        return antwort({ fehler: "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen." }, 503);
+      }
       if (!bz.frei) return zuVielAntwort(bz.wartet);
       const rumpf = await req.json().catch(() => null);
       if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
@@ -231,13 +345,48 @@ export default async (req) => {
        fehlgeschlagen, übersprungen — ohne Inhalt und ohne Adresse. Nur die
        Person selbst; wer keiner Person zugeordnet ist, bekommt nichts. */
     if (pfad === "status" && req.method === "GET") {
-      if (s.person === null || s.person === undefined)
+      if (s.person === null || s.person === undefined || s.person === "")
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       const gelesen = await bestandLesen(store(), s.bestand);
       const bestand = gelesen && gelesen.bestand;
+      if (rollenSitzungOhneFaktor(s, wirksameRolle(s, bestand))) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Zustellstatus)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
       const m = bestand ? eigenerMandant(bestand, s) : null;
       if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       return antwort({ stand: await zustellStatusEigene(store(), s.bestand, m, s.person) });
+    }
+
+    /* ------ BE-18/19: Lesestatus der geplanten Vertragsbenachrichtigungen ------
+       Rein lesend (kein Versand, kein Löschlauf). Nur mit CENTRIC_VERTRAGSDATEN
+       und nur für einen Betreiber mit zweitem Faktor (ohne Demo). */
+    if (pfad === "vertragsbenachrichtigungen") {
+      if (!vertragsdatenAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      if (req.method !== "GET") return antwort({ fehler: "Nur GET." }, 405);
+      if (s.rolle !== "betreiber" || s.demo === true || s.zweifaktor !== true) {
+        return antwort({ fehler: "Nur der Betreiber mit zweitem Faktor sieht diesen Status." }, 403);
+      }
+      const raumVB = url.searchParams.get("raum");
+      const mandantVB = url.searchParams.get("mandantId");
+      const qaRaumVB = qaBetreiberRaum(s);
+      if (!raumVB || !mandantVB || !/^[A-Za-z0-9._-]{1,120}$/.test(raumVB) || !/^[A-Za-z0-9._-]{1,120}$/.test(mandantVB)) {
+        return antwort({ fehler: "Angaben: raum und mandantId (Kennungen)." }, 400);
+      }
+      if (qaRaumVB && raumVB !== qaRaumVB) {
+        return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      const standVB = await vertragsBenachrichtigungenLesen(store(), raumVB, mandantVB);
+      return antwort({
+        versandAktiv: VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV,
+        loeschlaufAktiv: VERTRAGS_LOESCHLAUF_AKTIV,
+        raum: raumVB,
+        mandantId: mandantVB,
+        eintraege: standVB.eintraege,
+        unzustellbar: standVB.betreiberMeldungen,
+      });
     }
 
     return antwort({ fehler: "Unbekannter Pfad." }, 404);
@@ -255,4 +404,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/zustellung/*"] };
+export const config = { path: ["/zustellung/*"], lesegrenze: (pfad) => !/\/(schluessel|abmelden)$/.test(pfad) };

@@ -91,7 +91,7 @@ describe("Verknüpfung je Rolle (Navigation samt Rechten)", () => {
   it("die Mobilschale bekommt den Start-Reiter", async () => {
     const app = appQuelle();
     expect(app).toMatch(/<MobilSchale [^>]*startTab=\{mobilStart\}/);
-    expect(app).toMatch(/useState\(startTab \|\| "heute"\)/);
+    expect(app).toMatch(/useState\(\(\) => startTab \|\| mobilStartansichtFuer\(sitz\) \|\| "heute"\)/);
     /* die Mobilschale ist beim Eintreffen der Verknüpfung schon gezeichnet: der Reiter muss nachziehen */
     expect(app).toMatch(/useEffect\(\(\) => \{ if \(startTab\) setTab\(startTab\); \}, \[startTab\]\)/);
   });
@@ -173,11 +173,11 @@ async function dienstarbeiter({ netz }) {
   const ctx = { self, caches, fetch: (...a) => netz.fn(...a), URL, Response, Headers, crypto: globalThis.crypto,
     TextEncoder, Promise, console };
   vm.runInNewContext(q, ctx);
-  const anfrage = (method, pfad, { mode = "cors", kennung } = {}) => {
+  const anfrage = (method, pfad, { mode = "cors", kennung, extraHeaders } = {}) => {
     let p = null;
-    const headers = new Headers(kennung ? { authorization: `Bearer ${kennung}` } : {});
+    const headers = new Headers({ ...(kennung ? { authorization: `Bearer ${kennung}` } : {}), ...(extraHeaders || {}) });
     hoerer.fetch({ request: { method, url: `https://beispiel.invalid${pfad}`, mode, headers },
-      respondWith: (x) => { p = Promise.resolve(x); p.catch(() => {}); } });
+      waitUntil: () => {}, respondWith: (x) => { p = Promise.resolve(x); p.catch(() => {}); } });
     return p;
   };
   const nachricht = async (art) => { let w = null;
@@ -199,6 +199,28 @@ describe("Dienstarbeiter: Zwischenspeicher und Sitzung", () => {
     expect(gleiche.headers.get("x-centric-offline")).toBe("ja");
     await expect(sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-b" })).rejects.toThrow();
     await expect(sw.anfrage("GET", "/api/bestand")).rejects.toThrow();
+  });
+  it("SI-P9: ohne „Zugang merken“ (x-centric-offline-erlaubt: nein) wird nichts gespeichert, Altbestand geräumt und offline nicht geliefert", async () => {
+    const netz = { fn: async () => new Response('{"geheim":1}', { status: 200 }) };
+    const sw = await dienstarbeiter({ netz });
+    await (await sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-a", extraHeaders: { "x-centric-offline-erlaubt": "ja" } })).text();
+    await warte();
+    expect([...sw.caches.alle.keys()].some((n) => n.startsWith("centric-daten-"))).toBe(true);
+    await (await sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-a", extraHeaders: { "x-centric-offline-erlaubt": "nein" } })).text();
+    await warte();
+    expect([...sw.caches.alle.keys()].some((n) => n.startsWith("centric-daten-"))).toBe(false);
+    netz.fn = async () => { throw new Error("kein Netz"); };
+    await expect(sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-a", extraHeaders: { "x-centric-offline-erlaubt": "nein" } })).rejects.toThrow();
+  });
+  it("SI-P9: mit „Zugang merken“ (x-centric-offline-erlaubt: ja) bleibt der Offline-Bestand nur für dieselbe Sitzung verfügbar", async () => {
+    const netz = { fn: async () => new Response('{"geheim":2}', { status: 200 }) };
+    const sw = await dienstarbeiter({ netz });
+    await (await sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-m", extraHeaders: { "x-centric-offline-erlaubt": "ja" } })).text();
+    await warte();
+    netz.fn = async () => { throw new Error("kein Netz"); };
+    const ok = await sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-m", extraHeaders: { "x-centric-offline-erlaubt": "ja" } });
+    expect(ok.headers.get("x-centric-offline")).toBe("ja");
+    await expect(sw.anfrage("GET", "/api/bestand", { kennung: "sitzung-fremd", extraHeaders: { "x-centric-offline-erlaubt": "ja" } })).rejects.toThrow();
   });
   it("im Speicher steht keine Sitzungskennung im Klartext", async () => {
     const netz = { fn: async () => new Response("{}", { status: 200 }) };

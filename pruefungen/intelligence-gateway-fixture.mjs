@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../server/lib/intelligence/gateway/schluessel.mjs";
 import { erzeugeRegistry } from "../server/lib/intelligence/gateway/registry.mjs";
+import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 
 export const SCHLUESSEL = Buffer.from("5b0e9c1d7a3f48e26c1b9d0a4e7f3c2b8a6d1e9f0c3b7a5d2e8f1c4b6a9d0e3f", "hex");
 /** WP-I18: MAC-Schlüssel nur zur Laufzeit abgeleitet (kein Schlüssel im Repo). Absichtlich NICHT zufällig: Ein zufälliger Schlüssel machte die gespeicherten MACs
@@ -17,6 +18,14 @@ export const schluesselbundTest = ({ alias = SCHLUESSEL, mac = MAC_LAUFZEIT, mac
 /** WP-I18 (G20): Model Registry mit Platzhalter-Kennungen (kein Anbietername). */
 export const registryTest = (stufen = { 1: "platzhalter-stufe-1", 2: "platzhalter-stufe-2", 3: "platzhalter-stufe-3" }, modellOrt = "extern") =>
   erzeugeRegistry({ version: "rr-test", modellOrt, stufen });
+/** I-a/I-b (Review W10, Pflicht vor jeder Verdrahtung): Kostenrechner ist Pflicht — in den Attrappen-Tests 0 € je Aufruf. */
+export const KOSTEN_TEST = Object.freeze({ kostenMaxJeStufe: () => 0, kostenIst: () => 0 });
+/** I-b: Limits mit Senke und geladenem (leerem) Stand — erst dann startet ein Gateway. Eine eigene `senke` überschreibt die Vorgabe. */
+export const testLimits = (k) => {
+  const l = new Limits({ senke: () => {}, ...k });
+  l.ladeStand({ betriebe: {}, gesamt: { tag: "", credits: 0 } });
+  return l;
+};
 export const VERSIONEN = { engine: "0.0.0-attrappe", regelstand: "r-2026-11", tarifstand: "t-2026" };
 export const ZR = { von: "2026-11-01", bis: "2026-11-30" };
 /** Gültige Namenspolitik (WP-I13, G18): ohne sie verweigert das Gateway jede Freitext-Funktion (F5, F6, F7A, F9, F16). */

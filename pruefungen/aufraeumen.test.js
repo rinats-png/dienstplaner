@@ -11,6 +11,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -154,10 +155,47 @@ describe("Kandidatenwahl", () => {
     expect(zuLoeschendeTestraeume(k, ablaufMs + 120 * TAG, o)).toEqual(["t-probe"]);
   });
 
-  it("findet den selbst angelegten Betrieb auch hinter einem eingeschleusten", () => {
+  it("ein weiterer Betrieb hält den Raum fest, solange er nicht selbst ein abgelaufener Testbetrieb ist", () => {
     const spaet = ablaufMs + 400 * TAG;
-    const kern = { mandanten: [{ id: "fremd", name: "Fremd" }, kernVon().mandanten[0]] };
-    expect(zuLoeschendeTestraeume([{ raum: "t-probe", kern }], spaet, mit(["t-probe"]))).toEqual(["t-probe"]);
+    const test = kernVon().mandanten[0];
+    const mitZweitem = (zweiter) => [{ raum: "t-probe", kern: { mandanten: [test, zweiter] } }];
+    const faelle = [
+      { ...test, id: "m2", status: "aktiv" },
+      { ...test, id: "m2", status: undefined },
+      { id: "fremd", name: "Fremd" },
+      { ...test, id: "m2", selbstAngelegt: undefined },
+      { ...test, id: "m2", laeuftAb: null },
+      { ...test, id: "m2", laeuftAb: true },
+      { ...test, id: "m2", laeuftAb: new Date(spaet).toISOString() },
+      null, "Betrieb", [],
+    ];
+    for (const zweiter of faelle) {
+      const k = mitZweitem(zweiter);
+      for (const o of [mit(["t-probe"]), { konten: [] }, { begonnen: ["t-probe"] }])
+        expect(zuLoeschendeTestraeume(k, spaet, o), JSON.stringify(zweiter)).toEqual([]);
+      /* Auch die Reihenfolge ändert daran nichts. */
+      k[0].kern.mandanten.reverse();
+      expect(zuLoeschendeTestraeume(k, spaet, mit(["t-probe"])), JSON.stringify(zweiter)).toEqual([]);
+    }
+  });
+
+  it("löscht einen Raum mit mehreren Betrieben erst, wenn auch der jüngste samt Frist abgelaufen ist", () => {
+    const test = kernVon().mandanten[0];
+    const zweiter = { ...test, id: "m2", laeuftAb: new Date(ablaufMs + 30 * TAG).toISOString() };
+    const k = [{ raum: "t-probe", kern: { mandanten: [test, zweiter] } }];
+    expect(zuLoeschendeTestraeume(k, ablaufMs + 120 * TAG - 1, mit(["t-probe"]))).toEqual([]);
+    expect(zuLoeschendeTestraeume(k, ablaufMs + 120 * TAG, mit(["t-probe"]))).toEqual(["t-probe"]);
+  });
+
+  it("zählt auch die Ablaufdaten weiterer Konten; ein unbrauchbares hält den Raum fest", () => {
+    const k = [eintrag("t-probe")];
+    const spaeter = new Date(ablaufMs + 30 * TAG).toISOString();
+    const weiteres = (laeuftAb) => ({ konten: [kontoVon("t-probe"), { bestand: "t-probe", rolle: "planer", laeuftAb }] });
+    expect(zuLoeschendeTestraeume(k, ablaufMs + 100 * TAG, weiteres(spaeter))).toEqual([]);
+    expect(zuLoeschendeTestraeume(k, ablaufMs + 120 * TAG, weiteres(spaeter))).toEqual(["t-probe"]);
+    expect(zuLoeschendeTestraeume(k, ablaufMs + 400 * TAG, weiteres("irgendwann"))).toEqual([]);
+    /* Ohne Ablaufdatum (etwa per Einladung entstanden): sagt nichts, blockiert nicht. */
+    expect(zuLoeschendeTestraeume(k, ablaufMs + 100 * TAG, weiteres(undefined))).toEqual(["t-probe"]);
   });
 });
 
@@ -190,6 +228,34 @@ describe("Löschlauf", () => {
     expect(JSON.stringify(vermerk)).not.toMatch(/h-t-|s-t-|@/);   // keine Konten, Sitzungen, Adressen
     /* Sperre ist wieder frei. */
     expect(await store.get("aufraeumen:sperre", { type: "json" })).toBeNull();
+  });
+
+  it("liest ein offenes Schreibjournal mit: der erst dort stehende aktive Betrieb hält den Raum fest", async () => {
+    const R = "t-journal-offen";
+    await raumAnlegen(R, kernVon());
+    const neu = kernVon();
+    neu.mandanten.push({ ...neu.mandanten[0], id: "m2", status: "aktiv" });
+    const schritte = [{ art: "setzen", schluessel: `kern:${R}`, wert: neu, metadata: {} }];
+    await store.setJSON(`journal:${R}`, { id: "j1", schritte,
+      pruefsumme: createHash("sha256").update(JSON.stringify(schritte)).digest("hex") });
+    const v = await testbetriebeAufraeumen(store, sitzungen, { jetzt: ablaufMs + 100 * TAG });
+    expect(v.geloescht).not.toContain(R);
+    expect(v.fehler).toEqual([]);
+    expect(await raumSchluessel(R)).toHaveLength(12);
+    await store.delete(`journal:${R}`);
+    await raumLoeschen(store, sitzungen, R);
+  });
+
+  it("sieht auch Codes im alten Sammelblob: ohne Selbststart-Merkmale bleibt der Raum", async () => {
+    const R = "t-nur-sammelblob";
+    await raumAnlegen(R, kernVon());
+    await store.delete(`konto:h-${R}`);
+    await store.setJSON("konten", { "alt-hash": { bestand: R, rolle: "planer" } });
+    const v = await testbetriebeAufraeumen(store, sitzungen, { jetzt: ablaufMs + 100 * TAG });
+    expect(v.geloescht).not.toContain(R);
+    expect(await store.get(`kern:${R}`, { type: "json" })).not.toBeNull();
+    await raumLoeschen(store, sitzungen, R);
+    await store.delete("konten");
   });
 
   it("tut beim zweiten Lauf nichts und meldet keinen Fehler", async () => {
@@ -248,8 +314,12 @@ describe("Löschlauf", () => {
       return ziel[name];
     } });
     const v = await testbetriebeAufraeumen(blind, sitzungen, { jetzt });
-    expect(v.fehler).toHaveLength(1);
+    /* W6e: Auch die Konten lassen sich dann nicht auflisten — ein zweiter, eigener Vermerk. */
+    /* WP-I24: ebenso die Änderungsstände — ein dritter, eigener Vermerk. */
+    expect(v.fehler).toHaveLength(3);
     expect(v.fehler[0].grund).toContain("kein Verzeichnis");
+    expect(v.fehler[1].grund).toMatch(/Unbestätigte Konten/);
+    expect(v.fehler[2].grund).toMatch(/Änderungsstände/);
     expect(v.geloescht).toEqual([]);
   });
 });
@@ -258,7 +328,7 @@ describe("Manipulationsschutz", () => {
   const jetzt = ablaufMs + 100 * TAG;
   const sitzungLeitung = { rolle: "leitung", bestand: "t-x", person: null };
 
-  it("löscht trotz manipuliertem Kern, solange die Konten die Selbststart-Merkmale tragen", async () => {
+  it("löscht bei manipuliertem Kern nicht, auch wenn die Konten die Selbststart-Merkmale tragen", async () => {
     const OHNE = "t-manip-ohne-ablauf";
     const FALSCH = "t-manip-selbst-false";
     const FREMD = "t-manip-fremd-vorn";
@@ -267,14 +337,15 @@ describe("Manipulationsschutz", () => {
     await raumAnlegen(FREMD, { version: 5, mandanten: [{ id: "eingeschleust", name: "Fremd", personen: [] },
       kernVon().mandanten[0]] });
     const v = await testbetriebeAufraeumen(store, sitzungen, { jetzt });
-    expect(v.geloescht).toEqual(expect.arrayContaining([FREMD]));
-    expect(await raumSchluessel(FREMD)).toEqual([]);
+    /* Ein weiterer Betrieb ohne Status hält den Raum fest, auch ein eingeschleuster. */
+    expect(v.geloescht).not.toContain(FREMD);
+    expect(await raumSchluessel(FREMD)).toHaveLength(12);
     /* Ohne gültige Kernfelder wird nicht gelöscht — die Konten allein reichen
        nicht; beide Quellen müssen übereinstimmen. Diese beiden Räume sind
        nur erreichbar, wenn der Schreibschutz in rechte.mjs versagt: */
     expect(v.geloescht).not.toContain(OHNE);
     expect(v.geloescht).not.toContain(FALSCH);
-    for (const r of [OHNE, FALSCH]) await raumLoeschen(store, sitzungen, r);
+    for (const r of [OHNE, FALSCH, FREMD]) await raumLoeschen(store, sitzungen, r);
   });
 
   it("lässt laeuftAb und selbstAngelegt beim Schreiben der Leitung nicht verändern", () => {
@@ -770,5 +841,21 @@ describe("Testraumerkennung ohne Zugangscode", () => {
     expect(await store.get(`kern:${R}`, { type: "json" })).toBeTruthy();
     expect((await A.mitgliedschaftLesen(store, a.id, R)).rolle).toBe("leitung");
     await raumLoeschen(store, sitzungen, R);
+  });
+  it("WP-I24: räumt abgelaufene und beschädigte Änderungsstände ab, lässt frische stehen, meldet nur Anzahlen", async () => {
+    const R = "t-aenderungsstand";
+    const jetzt = ablaufMs + 500 * TAG;
+    const zellen = { version: 1, von: "2026-11-01", bis: "2026-11-02", personen: ["person-aenderungsprobe"], zellen: { "person-aenderungsprobe": ["F", ""] }, dienste: { F: { kurz: "F", beginn: "06:00", ende: "14:00" } } };
+    const doc = (am) => ({ v: 1, raum: R, person: "person-aenderungsprobe", betrieb: "m1", art: "voll", am: new Date(am).toISOString(), zellen });
+    await store.setJSON(`aenderungsstand:${R}:alt`, doc(jetzt - 61 * TAG));
+    await store.setJSON(`aenderungsstand:${R}:frisch`, doc(jetzt - 59 * TAG));
+    await store.setJSON(`aenderungsstand:${R}:kaputt`, "unsinn");
+    const v = await testbetriebeAufraeumen(store, sitzungen, { jetzt });
+    expect(v.aenderungsstand).toEqual({ geloescht: 2, fehler: 0 });
+    expect(await store.get(`aenderungsstand:${R}:alt`, { type: "json" })).toBe(null);
+    expect(await store.get(`aenderungsstand:${R}:kaputt`, { type: "json" })).toBe(null);
+    expect(await store.get(`aenderungsstand:${R}:frisch`, { type: "json" })).toBeTruthy();
+    expect(JSON.stringify(v)).not.toContain("person-aenderungsprobe");
+    await store.delete(`aenderungsstand:${R}:frisch`);
   });
 });

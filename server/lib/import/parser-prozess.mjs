@@ -36,6 +36,24 @@ const SPEICHER_RE = /heap out of memory|Reached heap limit|Allocation failed|out
 const aktiv = new Set();
 export const aktiveKinder = () => [...aktiv].map((k) => k.pid);
 
+/* Globale Grenze gleichzeitiger Parser-Kindprozesse (IMP-3-Auflage 3 / W29-01B).
+   Gemeinsam genutzt von parseDatei, parseAltplanDatei, parseAltplanTextDatei (parser.mjs)
+   und parseDokumentDatei (hier). Überzählige Aufrufe warten nicht, sondern werden sofort
+   mit ZU_VIEL_GLEICHZEITIG abgewiesen (HTTP 503). */
+export const PARSER_GLEICHZEITIG_MAX = 2;
+let laufendeParser = 0;
+export const _parserAktiv = () => laufendeParser;
+const ZU_VIEL_GLEICHZEITIG_TEXT = "Gerade werden zu viele Dateien gleichzeitig gelesen. Bitte in einigen Sekunden noch einmal versuchen.";
+
+/** Führt `fn` nur aus, solange weniger als PARSER_GLEICHZEITIG_MAX Parser-Aufrufe laufen. */
+export async function mitParserPlatz(fn) {
+  if (laufendeParser >= PARSER_GLEICHZEITIG_MAX) {
+    return { ok: false, code: "ZU_VIEL_GLEICHZEITIG", nachricht: ZU_VIEL_GLEICHZEITIG_TEXT };
+  }
+  laufendeParser += 1;
+  try { return await fn(); } finally { laufendeParser -= 1; }
+}
+
 /* Nachreview 6319586, Befund 2: Obergrenze 4 GB. Größere Werte heben das Limit praktisch auf; sie werden
    auf 4 GB geklemmt. 0 (= aus) bleibt als bewusste Betreiberentscheidung möglich, wird aber gemeldet. Nie still. */
 export const ADRESSRAUM_KB_MAX = 4 * 1024 * 1024;
@@ -147,5 +165,54 @@ export function fuehreKindAus({ skript, kopf, daten, zeitMs, ausgabeMax = AUSGAB
     kind.stdin.write(laenge);
     kind.stdin.write(kopfBytes);
     kind.stdin.end(daten && daten.length ? daten : undefined);
+  });
+}
+
+/* ALT-02: isolierter Kindprozess-Einstieg für DOCX/ODT/.doc-Dokumenttabellen
+   (gleiche Heap-, Adressraum-, Zeit- und Ausgabegrenzen; kein LibreOffice). */
+const DOKUMENT_SKRIPT = new URL("./dokument-tabellen.mjs", import.meta.url);
+const DOKUMENT_DATEI_MAX_BYTES = 10 * MB;
+const DOKUMENT_ZEIT_MS = 20000;
+const dokFehler = (code, nachricht) => ({ ok: false, code, nachricht });
+const DOK_FEHLGESCHLAGEN = () => dokFehler("VERARBEITUNG_FEHLGESCHLAGEN", "Die Datei konnte nicht verarbeitet werden.");
+
+function pruefeDokumentErgebnis(w) {
+  if (!w || typeof w !== "object" || Array.isArray(w)) return DOK_FEHLGESCHLAGEN();
+  if (w.ok === false) {
+    return typeof w.code === "string" && typeof w.nachricht === "string" ? dokFehler(w.code, w.nachricht) : DOK_FEHLGESCHLAGEN();
+  }
+  if (w.ok === true && (w.format === "docx" || w.format === "odt") && Array.isArray(w.tabellen) && Array.isArray(w.bilder) && Array.isArray(w.hinweise)) {
+    return { ok: true, format: w.format, tabellen: w.tabellen, bilder: w.bilder, hinweise: w.hinweise };
+  }
+  return DOK_FEHLGESCHLAGEN();
+}
+
+export async function parseDokumentDatei({ buffer, name = "", grenzen } = {}, intern = {}) {
+  return mitParserPlatz(async () => {
+    if (!buffer || !(buffer instanceof Uint8Array)) return dokFehler("EINGABE_UNGUELTIG", "Es wurde keine Datei übergeben.");
+    const maxBytes = grenzen && typeof grenzen.dateiBytes === "number" && Number.isFinite(grenzen.dateiBytes) && grenzen.dateiBytes > 0
+      ? grenzen.dateiBytes : DOKUMENT_DATEI_MAX_BYTES;
+    if (buffer.length === 0) return dokFehler("LEER", "Die Datei ist leer.");
+    if (buffer.length > maxBytes) {
+      return dokFehler("DATEI_ZU_GROSS", `Die Datei ist zu groß (erlaubt sind höchstens ${Math.round(maxBytes / MB)} MB).`);
+    }
+    const zeitMs = grenzen && typeof grenzen.zeitMs === "number" && Number.isFinite(grenzen.zeitMs) && grenzen.zeitMs > 0
+      ? grenzen.zeitMs : DOKUMENT_ZEIT_MS;
+    const lauf = await fuehreKindAus({
+      skript: intern.skript ?? DOKUMENT_SKRIPT,
+      kopf: { name: String(name ?? ""), grenzen },
+      daten: buffer,
+      zeitMs,
+      ausgabeMax: intern.ausgabeMax,
+      kb: intern.kb,
+      beiStart: intern.beiStart,
+    });
+    switch (lauf.art) {
+      case "ergebnis": return pruefeDokumentErgebnis(lauf.wert);
+      case "zeitlimit": return dokFehler("ZEITLIMIT", "Die Verarbeitung der Datei hat zu lange gedauert und wurde abgebrochen. Bitte eine kleinere oder einfachere Datei verwenden.");
+      case "speicher": return dokFehler("SPEICHERLIMIT", "Die Datei benötigt zu viel Arbeitsspeicher und wurde abgebrochen.");
+      case "ausgabe": return dokFehler("TEXT_ZU_GROSS", "Das Ergebnis der Datei ist zu groß (zu viel Text). Sie wird aus Sicherheitsgründen nicht verarbeitet.");
+      default: return DOK_FEHLGESCHLAGEN();
+    }
   });
 }

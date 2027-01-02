@@ -15,9 +15,9 @@
 #  Sicherung an der Sperre scheitern; der Job verweigert ein Repository, das
 #  in der Konfiguration der Ablage steht), eigene Sperre, eigene Statusdatei.
 #  restic >= 0.16.0 (für --retry-lock). Gesichert werden
-#  NUR die beiden Widerrufbücher aus dem Zustandsverzeichnis —
-#  zugang-widerrufe.json (E-M6) und konto-widerrufe.json (BE-1/BE-2) —,
-#  nie die Schlüsselepoche (ENTSCHEIDUNG-BE1-BE3.md §3.3, Fußnote 1).
+#  NUR die Widerrufbücher und das Löschbuch aus dem Zustandsverzeichnis —
+#  zugang-widerrufe.json (E-M6), konto-widerrufe.json (BE-1/BE-2) und
+#  loeschungen.json (S-4, Löschbuch) —, nie die Schlüsselepoche (ENTSCHEIDUNG-BE1-BE3.md §3.3, Fußnote 1).
 #  Die Bücher enthalten nur HMAC-Kennungen und ein Siegel, keine Namen,
 #  keine Codes, keine Prüfwerte.
 #
@@ -59,12 +59,24 @@ umask 077
 
 # shellcheck source=SCRIPTDIR/gemeinsam.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gemeinsam.sh"
+unset RESTIC_REPOSITORY_FILE
 
 # Aufbewahrung — feste, dokumentierte Werte (nicht je Betrieb, nicht einstellbar).
 readonly AUFBEWAHRUNG_LETZTE=200
 readonly AUFBEWAHRUNG_TAGE=90
 readonly WB_TAG=widerrufbuch
-readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json)
+readonly BUECHER=(zugang-widerrufe.json konto-widerrufe.json loeschungen.json)  # S-4: Löschbuch
+# Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND: werden mitgesichert und auf Präfix-Rücksprung geprüft.
+readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.jsonl)
+# JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (Objekt mit fassung, generation, eintraege[]):
+# nicht append-only JSONL — geprüft auf gültige Struktur, unveränderte Generation und Teilmenge.
+readonly JSON_SET_BUECHER=(lohnfreigabe-widerruf.json)
+# Optionale Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (B-1): wenn vorhanden, mitgesichert,
+# auf gültiges UTF-8 und JSON-Objekte je nicht-leerer Zeile sowie Präfix-Rücksprung geprüft.
+readonly OPTIONALE_APPEND_BUECHER=(widerrufstand-protokoll.jsonl betreiber-wiedererteilungen.jsonl supportzugriff-audit.jsonl op09-zustellreferenz.jsonl)
+# Optionale JSON-Zustands-/Ankerdateien unter CENTRIC_ZUSTAND (B-1): wenn vorhanden, mitgesichert und
+# auf gültige JSON-Objekte geprüft; bei widerrufstand-hoechststand.json zusätzlich Schema-, Linien- und Monotonieprüfung.
+readonly OPTIONALE_JSON_DATEIEN=(widerrufstand-hoechststand.json widerrufstand-sperre.json loeschbuch-ausnahmen.json vertragsstatus-anker.json regelregister-anker.json vertragsannahme-anker.json s9-anker.json)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 readonly CODE_VERGLEICH_FEHLT=5
@@ -85,6 +97,14 @@ ERGEBNIS=""          # "" = noch offen, "ok", "gesperrt", "ruecksprung", "vergle
 SNAPSHOT_ID=""
 SNAPSHOTS=0
 BUECHER_N=0
+ZUSATZ_N=0
+ZUSATZ_FEHLEND=0
+JSON_SET_N=0
+JSON_SET_FEHLEND=0
+OPT_APPEND_N=0
+OPT_APPEND_FEHLEND=0
+OPT_JSON_N=0
+OPT_JSON_FEHLEND=0
 CODES_N=0
 KONTEN_N=0
 FEHLEND=0
@@ -99,10 +119,9 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
-  pfeffer_env_weg
-  rm -f -- "${BACKUP_JSON:-}" 2>/dev/null
+  rm -f -- "${BACKUP_JSON:-}" "${STATUS_DATEI:+${STATUS_DATEI}.kandidat}" "${STATUS_DATEI:+${STATUS_DATEI}.kandidat.neu}" 2>/dev/null
   if [[ -n "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}/vorher" "${ARBEIT:?}/nachher" 2>/dev/null; fi
-  if [[ "$ERGEBNIS" == "gesperrt" ]]; then exit "$CODE_GESPERRT"; fi
+  if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
     [[ $code -eq 0 ]] && code=1
     # 3 bedeutet ausschließlich „Rücksprung erkannt“ — jede andere 3 wird 1.
@@ -113,6 +132,7 @@ beenden() {
     if [[ -n "$STATUS_DATEI" ]]; then status_schreiben "$art" "$code"; fi
     ping_senden "$ALARM_PING_URL" "/fail" "centric-widerrufbuch: $art in schritt $SCHRITT (code $code)"
   fi
+  pfeffer_env_weg   # nach der Statusbereitstellung (status_schreiben): das Siegel braucht den Pfeffer
   log_abschliessen
   exit "$code"
 }
@@ -120,17 +140,33 @@ trap beenden EXIT
 
 # Letzte erfolgreiche Zeit: bei Erfolg jetzt, sonst aus der bisherigen Statusdatei übernommen.
 status_schreiben() {
-  local ergebnis="$1" code="${2:-0}" letzte="" host="" dauer=$(($(date +%s) - START_S))
+  local ergebnis="$1" code="${2:-0}" letzte="" host="" dauer=$(($(date +%s) - START_S)) ziel_datei="$STATUS_DATEI"
   if [[ "$ergebnis" == "ok" ]]; then
     letzte="$START_ISO"
+    ziel_datei="$STATUS_DATEI.kandidat"
   elif [[ -f "$STATUS_DATEI" ]]; then
     letzte="$(json_text letzte_erfolgreiche <"$STATUS_DATEI" || true)"
   fi
   [[ "$letzte" =~ ^[0-9T:Z-]{0,25}$ ]] || letzte=""
   [[ "${RESTIC_HOST:-}" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && host="$RESTIC_HOST"
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s"}' \
-    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+  status_ablegen "$ziel_datei" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s"}' \
+    "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT")"
+  # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh). Nach Erfolg zusammen mit den Kopien der Bücher —
+  # scheitert das, gilt der Lauf als gescheitert (der Dienst bekäme sonst keinen frischen Status). Erst nach erfolgreicher
+  # Veröffentlichung wird die Kandidatendatei atomar auf STATUS_DATEI umbenannt, damit bei einem Fehler die frühere
+  # letzte_erfolgreiche erhalten bleibt. Bei einem Fehlerstatus nur bestmöglich: der Fehlschlag selbst darf nicht an der
+  # Bereitstellung scheitern.
+  if [[ "$ergebnis" == "ok" ]]; then
+    if ! status_veroeffentlichen widerrufbuch "$ziel_datei" "$STUFE"; then
+      rm -f -- "$ziel_datei"
+      SCHRITT="veroeffentlichen"
+      return 1
+    fi
+    mv -f -- "$ziel_datei" "$STATUS_DATEI"
+  else
+    status_veroeffentlichen widerrufbuch "$STATUS_DATEI" || log "Hinweis: Fehlerstatus nicht für den Dienst veröffentlicht" >&2
+  fi
 }
 
 # restic für diesen Job: wartet begrenzt auf fremde Sperren (--retry-lock) und
@@ -149,60 +185,426 @@ restic_wb() {
   fi
 }
 
-# Repository-Angabe vergleichbar machen: Anführungszeichen, ~/, „local:“ und
-# Schrägstriche am Ende entfernen; lokale Pfade auflösen.
-repo_norm() {
-  local r="$1"
-  r="${r%$'\r'}"
-  if [[ "$r" =~ $DOPPELT_MUSTER || "$r" =~ $EINFACH_MUSTER ]]; then r="${BASH_REMATCH[1]}"; fi
-  case "$r" in \~/*) r="$HOME/${r#\~/}" ;; esac
-  r="${r#local:}"
-  while [[ "$r" == */ && "$r" != / ]]; do r="${r%/}"; done
-  if [[ "$r" == /* ]]; then r="$(realpath -m -- "$r")"; fi
-  printf '%s' "$r"
-}
-
-# PFLICHT eigenes Repository: Das Repository der Sicherung der Ablage (ihre
-# Konfiguration `env` neben dieser Datei bzw. am Vorgabeort) darf nicht
-# dasselbe sein. Die Angabe selbst kommt nie ins Log (kann Zugangsdaten tragen).
-eigenes_repository_pruefen() {
-  local eigen kandidat datei zeile fremd gesehen=" " geprueft=0 selbst
-  eigen="$(repo_norm "$RESTIC_REPOSITORY")"
-  selbst="$(realpath -e -- "$KONFIG")"
-  for kandidat in "$(dirname "$KONFIG")/env" "$HOME/.config/centric-sicherung/env"; do
-    [[ -f "$kandidat" ]] || continue
-    datei="$(realpath -e -- "$kandidat")"
-    [[ "$gesehen" == *" $datei "* ]] && continue
-    gesehen+="$datei "
-    [[ "$datei" != "$selbst" ]] ||
-      abbruch_konfig "Die Konfiguration der Ablage ($kandidat) ist zugleich die der Widerrufbücher — eigene widerrufbuch.env mit eigenem Repository ist Pflicht"
-    [[ -r "$datei" ]] || { log "Hinweis: Konfiguration der Ablage $kandidat nicht lesbar — Repository-Vergleich übersprungen"; continue; }
-    zeile="$(grep -E '^RESTIC_REPOSITORY=' "$datei" | tail -n1 || true)"
-    [[ -n "$zeile" ]] || continue
-    fremd="$(repo_norm "${zeile#RESTIC_REPOSITORY=}")"
-    geprueft=$((geprueft + 1))
-    [[ -z "$fremd" || "$fremd" != "$eigen" ]] ||
-      abbruch_konfig "RESTIC_REPOSITORY ist dasselbe Repository wie die Sicherung der Ablage ($kandidat). Pflicht ist ein EIGENES Repository: das stündliche forget --prune/check sperrt es exklusiv und ließe die tägliche Sicherung scheitern (docs/BETRIEB-SICHERUNG.md §7)"
-  done
-  if ((geprueft > 0)); then
-    log "Eigenes Repository: verschieden von dem der Sicherung der Ablage"
-  else
-    log "Hinweis: keine Konfiguration der Ablage gefunden (env neben $KONFIG oder ~/.config/centric-sicherung/env) — eigenes Repository bleibt Pflicht des Betreibers"
-  fi
-}
+# Pflicht eigenes Repository und eigenes Passwort: eigenes_repository_pruefen (gemeinsam.sh, W63).
 
 # Zahl der Snapshots mit Tag widerrufbuch, Filter optional (z. B. --host X).
-# restic-Fehler beenden den Job mit CODE_RESTIC; keine Treffer = 0.
+# Strenge JSON-Prüfung (wie widerrufbuch-probe.sh): defektes/unerwartetes JSON
+# gilt NIE als „0 Snapshots“ (sonst entfiele die Rücksprungprüfung), sondern
+# beendet den Lauf fail-closed mit CODE_RESTIC.
 snapshots_zaehlen() {
-  local liste
+  local liste anzahl rc=0
   liste="$(restic_wb snapshots --json --tag "$WB_TAG" "$@")" || exit "$CODE_RESTIC"
-  printf '%s\n' "$liste" | { grep -o '"short_id"' || true; } | wc -l | tr -d ' '
+  anzahl="$(printf '%s' "$liste" | python3 -I -c '
+import json, sys
+raw = sys.stdin.read()
+if not raw.strip():
+    sys.exit(1)
+data = json.loads(raw)
+if data is None:
+    print(0)
+elif isinstance(data, list) and all(isinstance(x, dict) for x in data):
+    print(len(data))
+else:
+    sys.exit(1)
+')" || rc=$?
+  if ((rc != 0)) || ! [[ "$anzahl" =~ ^[0-9]+$ ]]; then
+    log "restic snapshots --json lieferte ungültiges oder unerwartetes JSON — Abbruch (Code $CODE_RESTIC)" >&2
+    exit "$CODE_RESTIC"
+  fi
+  printf '%s\n' "$anzahl"
 }
 
 # Zahl hinter <name>= in der Auswertungszeile des Werkzeugs.
 zeile_zahl() { sed -n "s/.* $1=\([0-9]*\).*/\1/p" | head -n1; }
 
+# Append-Only-Protokolle (ZUSATZ_BUECHER): fehlt eine früher gesicherte Datei oder
+# weicht ihr gesicherter Byte-Präfix ab (Kürzung/Manipulation/Rücksprung), erhöht
+# sich ZUSATZ_FEHLEND. Fehlt sie auch im Vergleichsstand (frische Installation),
+# ist das kein Fehler.
+zusatz_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" z prev prev_len
+  ZUSATZ_FEHLEND=0
+  for z in "${ZUSATZ_BUECHER[@]}"; do
+    prev="$(find "$vorher_verz" -type f -name "$z" | head -n1)"
+    [[ -n "$prev" ]] || continue
+    prev_len="$(wc -c <"$prev" | tr -d ' ')"
+    ((prev_len > 0)) || continue
+    if [[ ! -f "$aktuell_verz/$z" ]]; then
+      log "RÜCKSPRUNG (Zusatzbuch): $z fehlt aktuell, war aber in der letzten Sicherung enthalten"
+      ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+      continue
+    fi
+    local rc=0
+    python3 -I -c 'import sys; a=open(sys.argv[1],"rb").read(); b=open(sys.argv[2],"rb").read(len(a)); sys.exit(0 if len(b)==len(a) and b==a else 1)' "$prev" "$aktuell_verz/$z" || rc=$?
+    if ((rc == 1)); then
+      log "RÜCKSPRUNG (Zusatzbuch): $z ist kürzer oder weicht im gesicherten Präfix ab"
+      ZUSATZ_FEHLEND=$((ZUSATZ_FEHLEND + 1))
+    elif ((rc != 0)); then
+      abbruch_konfig "python3-Präfixprüfung für $z fehlgeschlagen (Exit $rc)"
+    fi
+  done
+}
+
+# JSON-Mengen-Widerrufbücher (JSON_SET_BUECHER, z. B. lohnfreigabe-widerruf.json):
+# keine Byte-Präfixprüfung (v1->v2-Aufwertung und Umsortierung sind erlaubt),
+# sondern strenge Strukturprüfung (auch ohne Vergleichsstand) sowie
+# Generations- und Teilmengenprüfung gegen den Vergleichsstand.
+json_set_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" j prev curr rc status msg
+  JSON_SET_FEHLEND=0
+  for j in "${JSON_SET_BUECHER[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" -type f -name "$j" | head -n1)"
+    fi
+    curr="$aktuell_verz/$j"
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$prev" "$curr" <<'PY'
+import json, re, sys
+
+GEN_RE = re.compile(r"^g-[0-9a-f]{16}$")
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def load_book(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    entries = data.get("eintraege")
+    if not isinstance(entries, list) or not all(isinstance(x, str) for x in entries):
+        raise ValueError("eintraege ist kein String-Array")
+    has_fassung = "fassung" in data
+    fassung = data.get("fassung")
+    is_v1 = (not has_fassung) or (type(fassung) is int and fassung == 1)
+    is_v2 = has_fassung and type(fassung) is int and fassung == 2
+    if not (is_v1 or is_v2):
+        raise ValueError("ungültige fassung")
+    has_gen = "generation" in data
+    gen = data.get("generation")
+    gen_valid = isinstance(gen, str) and GEN_RE.fullmatch(gen) is not None
+    if is_v2 and not gen_valid:
+        raise ValueError("ungültige oder fehlende generation bei fassung 2")
+    if is_v1 and has_gen and not gen_valid:
+        raise ValueError("ungültige generation bei fassung 1")
+    return (gen if gen_valid else None), set(entries)
+
+prev_path, curr_path = sys.argv[1], sys.argv[2]
+
+if prev_path:
+    try:
+        prev_gen, prev_entries = load_book(prev_path)
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+else:
+    prev_gen, prev_entries = None, None
+
+if not curr_path:
+    if prev_entries or prev_gen is not None:
+        print("MISSING")
+        sys.exit(3)
+    print("OK")
+    sys.exit(0)
+
+try:
+    curr_gen, curr_entries = load_book(curr_path)
+except Exception as exc:
+    print(f"INVALID_CURR:{exc}")
+    sys.exit(2)
+
+if prev_path:
+    if prev_gen is not None and curr_gen != prev_gen:
+        print("GEN_CHANGED")
+        sys.exit(3)
+    missing = len(prev_entries - curr_entries)
+    if missing > 0:
+        print(f"DROPPED:{missing}")
+        sys.exit(3)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          MISSING)
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          GEN_CHANGED)
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j hat die Generation gewechselt — möglicher Rücksprung/Hostverlust"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          DROPPED:*)
+            msg="${status#DROPPED:}"
+            log "RÜCKSPRUNG (JSON-Mengenbuch): $j verliert $msg Eintrag/Einträge gegenüber der letzten Sicherung"
+            JSON_SET_FEHLEND=$((JSON_SET_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung des JSON-Mengenbuchs $j gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "JSON-Mengenbuch $j beschädigt oder ungültig (${status}) — es wird NICHT gesichert"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $j fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
+# Optionale Append-Only-Protokolle (OPTIONALE_APPEND_BUECHER): wenn vorhanden, werden gültiges UTF-8
+# und JSON-Objekte je nicht-leerer Zeile geprüft; fehlt eine früher gesicherte nicht-leere Datei oder
+# weicht ihr Byte-Präfix ab (Kürzung/Manipulation/Rücksprung), steigt OPT_APPEND_FEHLEND.
+opt_append_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" f prev curr rc status
+  OPT_APPEND_FEHLEND=0
+  for f in "${OPTIONALE_APPEND_BUECHER[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" \( -type f -o -type l \) -name "$f" | head -n1)"
+    fi
+    if [[ -n "$prev" && -L "$prev" ]]; then
+      log "Optionales Append-Only-Protokoll $f im Vergleichsstand ist ein Symlink — Abbruch"
+      return 2
+    fi
+    curr="$aktuell_verz/$f"
+    if [[ -L "$curr" ]]; then
+      log "Optionales Append-Only-Protokoll $f ist ein Symlink — Abbruch"
+      return 2
+    fi
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$prev" "$curr" <<'PY'
+import json, sys
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def validate_jsonl_bytes(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    for idx, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        obj = json.loads(line, parse_constant=reject_const)
+        if not isinstance(obj, dict):
+            raise ValueError(f"Zeile {idx} ist kein JSON-Objekt")
+
+prev_path, curr_path = sys.argv[1], sys.argv[2]
+prev_raw = None
+curr_raw = None
+
+if prev_path:
+    with open(prev_path, "rb") as fh:
+        prev_raw = fh.read()
+    try:
+        validate_jsonl_bytes(prev_raw)
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+
+if curr_path:
+    with open(curr_path, "rb") as fh:
+        curr_raw = fh.read()
+
+if prev_raw:
+    if curr_raw is None:
+        print("MISSING")
+        sys.exit(3)
+    if len(curr_raw) < len(prev_raw) or curr_raw[:len(prev_raw)] != prev_raw:
+        print("PREFIX_MISMATCH")
+        sys.exit(3)
+
+if curr_raw is not None:
+    try:
+        validate_jsonl_bytes(curr_raw)
+    except Exception as exc:
+        print(f"INVALID_CURR:{exc}")
+        sys.exit(2)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          MISSING)
+            log "RÜCKSPRUNG (optionales Append-Only-Protokoll): $f fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            OPT_APPEND_FEHLEND=$((OPT_APPEND_FEHLEND + 1))
+            ;;
+          PREFIX_MISMATCH)
+            log "RÜCKSPRUNG (optionales Append-Only-Protokoll): $f ist kürzer oder weicht im gesicherten Präfix ab"
+            OPT_APPEND_FEHLEND=$((OPT_APPEND_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung des optionalen Append-Only-Protokolls $f gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "Optionales Append-Only-Protokoll $f beschädigt oder ungültig (${status}) — es wird NICHT gesichert"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $f fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
+# Optionale JSON-Zustands-/Ankerdateien (OPTIONALE_JSON_DATEIEN): wenn vorhanden, wird ein gültiges
+# JSON-Objekt geprüft; bei widerrufstand-hoechststand.json zusätzlich Schema-, Linien- und
+# Monotonieprüfung gegen den Vergleichsstand (server/lib/widerrufstand.mjs).
+opt_json_ruecksprung_pruefen() {
+  local vorher_verz="$1" aktuell_verz="$2" j prev curr rc status
+  OPT_JSON_FEHLEND=0
+  for j in "${OPTIONALE_JSON_DATEIEN[@]}"; do
+    prev=""
+    if [[ -n "$vorher_verz" ]]; then
+      prev="$(find "$vorher_verz" \( -type f -o -type l \) -name "$j" | head -n1)"
+    fi
+    if [[ -n "$prev" && -L "$prev" ]]; then
+      log "Optionale JSON-Datei $j im Vergleichsstand ist ein Symlink — Abbruch"
+      return 2
+    fi
+    curr="$aktuell_verz/$j"
+    if [[ -L "$curr" ]]; then
+      log "Optionale JSON-Datei $j ist ein Symlink — Abbruch"
+      return 2
+    fi
+    [[ -f "$curr" ]] || curr=""
+    [[ -n "$prev" || -n "$curr" ]] || continue
+    rc=0
+    status="$(python3 -I - "$j" "$prev" "$curr" <<'PY'
+import json, sys
+
+def reject_const(val):
+    raise ValueError(f"ungültige JSON-Konstante: {val}")
+
+def load_obj(path):
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"ungültiges UTF-8: {exc}") from exc
+    if not text.strip():
+        raise ValueError("leere Datei")
+    data = json.loads(text, parse_constant=reject_const)
+    if not isinstance(data, dict):
+        raise ValueError("kein JSON-Objekt")
+    return data
+
+def parse_hwm(data):
+    buch_raw = data.get("buch")
+    lineages = {}
+    if buch_raw is not None:
+        if not isinstance(buch_raw, dict):
+            raise ValueError("buch ist kein JSON-Objekt")
+        for art in ("codes", "konten"):
+            if art in buch_raw:
+                val = buch_raw[art]
+                if not isinstance(val, str) or not val:
+                    raise ValueError(f"buch.{art} ungültig")
+                lineages[art] = val
+    counts = {}
+    for art in ("codes", "konten"):
+        if art in data:
+            val = data[art]
+            if type(val) is not int or val < 0:
+                raise ValueError(f"{art} ist keine nichtnegative Ganzzahl")
+            counts[art] = val
+    return lineages, counts
+
+name, prev_path, curr_path = sys.argv[1], sys.argv[2], sys.argv[3]
+is_hwm = name == "widerrufstand-hoechststand.json"
+
+if prev_path:
+    try:
+        prev_obj = load_obj(prev_path)
+        prev_lin, prev_cnt = parse_hwm(prev_obj) if is_hwm else ({}, {})
+    except Exception as exc:
+        print(f"INVALID_PREV:{exc}")
+        sys.exit(2)
+else:
+    prev_lin, prev_cnt = {}, {}
+
+if curr_path:
+    try:
+        curr_obj = load_obj(curr_path)
+        curr_lin, curr_cnt = parse_hwm(curr_obj) if is_hwm else ({}, {})
+    except Exception as exc:
+        print(f"INVALID_CURR:{exc}")
+        sys.exit(2)
+else:
+    if is_hwm and (prev_lin or prev_cnt):
+        print("HWM_MISSING")
+        sys.exit(3)
+    print("OK")
+    sys.exit(0)
+
+if is_hwm and prev_path:
+    for art in ("codes", "konten"):
+        if art in prev_lin and curr_lin.get(art) != prev_lin[art]:
+            print(f"HWM_LINEAGE_CHANGED:{art}")
+            sys.exit(3)
+        if art in prev_cnt and (art not in curr_cnt or curr_cnt[art] < prev_cnt[art]):
+            print(f"HWM_REGRESSION:{art}")
+            sys.exit(3)
+
+print("OK")
+PY
+)" || rc=$?
+    case "$rc" in
+      0) ;;
+      3)
+        case "$status" in
+          HWM_MISSING)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j fehlt aktuell, war aber in der letzten Sicherung enthalten"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          HWM_LINEAGE_CHANGED:*)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j hat die Buchlinie gewechselt (${status#HWM_LINEAGE_CHANGED:})"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          HWM_REGRESSION:*)
+            log "RÜCKSPRUNG (Höchststand-Spiegel): $j ist kleiner geworden oder unvollständig (${status#HWM_REGRESSION:})"
+            OPT_JSON_FEHLEND=$((OPT_JSON_FEHLEND + 1))
+            ;;
+          *)
+            log "Prüfung der optionalen JSON-Datei $j gescheitert (unerwarteter Status: $status)"
+            return 2
+            ;;
+        esac
+        ;;
+      2)
+        log "Optionale JSON-Datei $j beschädigt oder ungültig (${status}) — es wird NICHT gesichert"
+        return 2
+        ;;
+      *)
+        abbruch_konfig "python3-Prüfung für $j fehlgeschlagen (Exit $rc)"
+        ;;
+    esac
+  done
+}
+
 konfig_pruefen
+command -v python3 >/dev/null 2>&1 || abbruch_konfig "python3 nicht gefunden"
 : "${CENTRIC_ZUSTAND_PFAD:=$(dirname "$CENTRIC_DATEN_PFAD")/zustand}"
 [[ -d "$CENTRIC_ZUSTAND_PFAD" ]] || abbruch_konfig "CENTRIC_ZUSTAND_PFAD ist kein Verzeichnis: $CENTRIC_ZUSTAND_PFAD"
 ZUSTAND_ECHT="$(realpath -e "$CENTRIC_ZUSTAND_PFAD")"
@@ -228,9 +630,13 @@ logs_ausduennen
 log "Sicherung der Widerrufbücher beginnt (Bild ${CENTRIC_PROD_IMAGE##*@}, Host-Kennung $RESTIC_HOST)"
 ping_senden "$ALARM_PING_URL" "/start" || true
 
+# Pfeffer für das Siegel der Statusbereitstellung und die Prüfwerkzeuge: früh, damit auch ein Fehlerstatus veröffentlicht wird.
+SCHRITT="pfeffer"
+pfeffer_env_anlegen
+
 # --- 0b. eigenes Repository (Pflicht), restic-Version -------------------
 SCHRITT="konfiguration"
-eigenes_repository_pruefen
+eigenes_repository_pruefen "$KONFIG"
 SCHRITT="restic-version"
 restic_version_pruefen
 
@@ -253,6 +659,44 @@ for b in "${BUECHER[@]}"; do
     BUECHER_N=$((BUECHER_N + 1))
   else
     log "Hinweis: $b fehlt im Zustandsverzeichnis"
+  fi
+done
+for z in "${ZUSATZ_BUECHER[@]}"; do
+  if [[ -f "$CENTRIC_ZUSTAND_PFAD/$z" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$z" "$STUFE/$z"
+    ZUSATZ_N=$((ZUSATZ_N + 1))
+  else
+    log "Hinweis: Zusatzbuch $z fehlt noch im Zustandsverzeichnis (noch nicht initialisiert)"
+  fi
+done
+for j in "${JSON_SET_BUECHER[@]}"; do
+  if [[ -f "$CENTRIC_ZUSTAND_PFAD/$j" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$j" "$STUFE/$j"
+    JSON_SET_N=$((JSON_SET_N + 1))
+  else
+    log "Hinweis: JSON-Mengenbuch $j fehlt noch im Zustandsverzeichnis (noch nicht initialisiert)"
+  fi
+done
+for f in "${OPTIONALE_APPEND_BUECHER[@]}"; do
+  if [[ -L "$CENTRIC_ZUSTAND_PFAD/$f" ]]; then
+    log "FEHLER: Optionales Append-Only-Protokoll $f im Zustandsverzeichnis ist ein Symlink — Abbruch (Code 2)"
+    exit 2
+  elif [[ -f "$CENTRIC_ZUSTAND_PFAD/$f" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$f" "$STUFE/$f"
+    OPT_APPEND_N=$((OPT_APPEND_N + 1))
+  else
+    log "Hinweis: Optionales Append-Only-Protokoll $f fehlt noch im Zustandsverzeichnis (noch nicht angelegt)"
+  fi
+done
+for j in "${OPTIONALE_JSON_DATEIEN[@]}"; do
+  if [[ -L "$CENTRIC_ZUSTAND_PFAD/$j" ]]; then
+    log "FEHLER: Optionale JSON-Datei $j im Zustandsverzeichnis ist ein Symlink — Abbruch (Code 2)"
+    exit 2
+  elif [[ -f "$CENTRIC_ZUSTAND_PFAD/$j" ]]; then
+    cp -- "$CENTRIC_ZUSTAND_PFAD/$j" "$STUFE/$j"
+    OPT_JSON_N=$((OPT_JSON_N + 1))
+  else
+    log "Hinweis: Optionale JSON-Datei $j fehlt noch im Zustandsverzeichnis (noch nicht angelegt)"
   fi
 done
 ((BUECHER_N > 0)) || { log "Kein Widerrufbuch in $CENTRIC_ZUSTAND_PFAD — läuft der Server mit diesem Zustandsverzeichnis?"; exit 1; }
@@ -293,7 +737,6 @@ fi
 
 # --- 4. prüfen: Siegel, Herkunft, nichts verloren ------------------------
 SCHRITT="pruefen"
-pfeffer_env_anlegen
 PRUEF_VOL=(-v "$STUFE:/buch:ro")
 PRUEF_ARGS=(--zustand /buch)
 if ((SNAPSHOTS > 0)); then
@@ -315,7 +758,49 @@ if [[ $RC -eq $CODE_RUECKSPRUNG ]]; then
   exit "$CODE_RUECKSPRUNG"
 fi
 [[ $RC -eq 0 && -n "$ZEILE" ]] || { log "Prüfung der Widerrufbücher gescheitert (Code $RC) — beschädigt, fremd oder Pfeffer falsch?"; exit "$(( RC == 0 ? 1 : RC ))"; }
-log "Siegel gültig: $BUECHER_N Bücher, $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
+if ((SNAPSHOTS > 0)); then
+  zusatz_ruecksprung_pruefen "$VORHER" "$STUFE"
+fi
+JS_RC=0
+if ((SNAPSHOTS > 0)); then
+  json_set_ruecksprung_pruefen "$VORHER" "$STUFE" || JS_RC=$?
+else
+  json_set_ruecksprung_pruefen "" "$STUFE" || JS_RC=$?
+fi
+if ((JS_RC != 0)); then
+  log "Prüfung der JSON-Mengenbücher gescheitert (Code $JS_RC) — beschädigt oder ungültig?"
+  exit "$JS_RC"
+fi
+OA_RC=0
+if ((SNAPSHOTS > 0)); then
+  opt_append_ruecksprung_pruefen "$VORHER" "$STUFE" || OA_RC=$?
+else
+  opt_append_ruecksprung_pruefen "" "$STUFE" || OA_RC=$?
+fi
+if ((OA_RC != 0)); then
+  log "Prüfung der optionalen Append-Only-Protokolle gescheitert (Code $OA_RC) — beschädigt oder ungültig?"
+  exit "$OA_RC"
+fi
+OJ_RC=0
+if ((SNAPSHOTS > 0)); then
+  opt_json_ruecksprung_pruefen "$VORHER" "$STUFE" || OJ_RC=$?
+else
+  opt_json_ruecksprung_pruefen "" "$STUFE" || OJ_RC=$?
+fi
+if ((OJ_RC != 0)); then
+  log "Prüfung der optionalen JSON-Dateien gescheitert (Code $OJ_RC) — beschädigt oder ungültig?"
+  exit "$OJ_RC"
+fi
+if ((ZUSATZ_FEHLEND > 0 || JSON_SET_FEHLEND > 0 || OPT_APPEND_FEHLEND > 0 || OPT_JSON_FEHLEND > 0)); then
+  FEHLEND=$((FEHLEND + ZUSATZ_FEHLEND + JSON_SET_FEHLEND + OPT_APPEND_FEHLEND + OPT_JSON_FEHLEND))
+  ERGEBNIS="ruecksprung"
+  ((ZUSATZ_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $ZUSATZ_FEHLEND Append-Only-Zusatzbücher fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
+  ((JSON_SET_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $JSON_SET_FEHLEND JSON-Mengenbücher fehlen, haben die Generation gewechselt oder Einträge verloren. Es wird NICHT gesichert."
+  ((OPT_APPEND_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $OPT_APPEND_FEHLEND optionale Append-Only-Protokolle fehlen, sind kürzer oder weichen im gesicherten Präfix ab. Es wird NICHT gesichert."
+  ((OPT_JSON_FEHLEND == 0)) || log "RÜCKSPRUNG ERKANNT: $OPT_JSON_FEHLEND optionale JSON-Zustandsdatei(en) fehlen oder weisen einen Höchststand-/Linienrücksprung auf. Es wird NICHT gesichert."
+  exit "$CODE_RUECKSPRUNG"
+fi
+log "Siegel gültig: $BUECHER_N Bücher (+ $ZUSATZ_N Zusatzbücher, $JSON_SET_N JSON-Mengenbücher, $OPT_APPEND_N optionale Append-Only-Protokolle, $OPT_JSON_N optionale JSON-Dateien), $CODES_N Einträge (Codes), $KONTEN_N Einträge (Konten), nichts verloren"
 
 # --- 5. restic backup -----------------------------------------------------
 SCHRITT="restic-backup"
@@ -339,7 +824,7 @@ SNAPSHOTS="$(snapshots_zaehlen --host "$RESTIC_HOST")" || exit "$CODE_RESTIC"
 [[ "$SNAPSHOTS" -ge 1 ]] || { log "Snapshot-Liste leer"; exit 1; }
 SCHRITT="rueckholung"
 restic_wb restore "$SNAPSHOT_ID" --target "$NACHHER" >/dev/null
-for b in "${BUECHER[@]}"; do
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}" "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
   [[ -f "$STUFE/$b" ]] || continue
   ZURUECK="$(find "$NACHHER" -type f -name "$b" | head -n1)"
   if [[ -z "$ZURUECK" ]] || ! cmp -s -- "$STUFE/$b" "$ZURUECK"; then
@@ -353,12 +838,27 @@ im_bild -v "$STUFE:/buch:ro" -v "$NACHHER:/nachher:ro" -- \
   werkzeug/ablage-sicherung.mjs widerrufbuch-pruefen --zustand /buch --vorher /nachher >/dev/null || RC=$?
 [[ $RC -eq 0 ]] || { log "Siegelprüfung der zurückgeholten Kopie gescheitert (Code $RC)"; exit "$(( RC == CODE_RUECKSPRUNG ? 1 : RC ))"; }
 NACHWEIS="check+liste+rueckholung+siegel"
+# W13 (b): Kopie der eben gesicherten Bücher neben die Statusdatei — der Server prüft beim Start und in /gesund, ob im
+# Zustand Einträge davon fehlen (Rücksprung des Zustands, fail-closed). Nur HMAC-Kennungen; atomar ersetzt.
+SCHRITT="letzte-kopie"
+LETZTE="$STATUS_VERZEICHNIS/widerrufbuch-letzte"
+# W13 L-1: Das Verzeichnis bleibt bestehen; jedes Buch wird einzeln per rename(2) ersetzt (atomar je Datei) — der
+# Server sieht nie ein fehlendes Verzeichnis oder eine halbe Datei. Ein Buch der Kopie, das nicht mehr gesichert wird,
+# bleibt liegen (eine ältere gültige Kopie ist nie ein falscher Befund, nur ein schwächerer).
+# W42: ohne -p (SC2174: -m gälte nur für die tiefste Ebene); STATUS_VERZEICHNIS legt konfig_pruefen an.
+[[ -d "$LETZTE" ]] || mkdir -m 700 -- "$LETZTE"
+for b in "${BUECHER[@]}" "${ZUSATZ_BUECHER[@]}" "${JSON_SET_BUECHER[@]}" "${OPTIONALE_APPEND_BUECHER[@]}" "${OPTIONALE_JSON_DATEIEN[@]}"; do
+  if [[ -f "$STUFE/$b" ]]; then
+    install -m 600 -- "$STUFE/$b" "$LETZTE/.$b.neu"
+    mv -f -T -- "$LETZTE/.$b.neu" "$LETZTE/$b"
+  fi
+done
 log "Nachweis: restic check bestanden, $SNAPSHOTS Sicherungen, Snapshot $SNAPSHOT_ID zurückgeholt, bytegleich, Siegel gültig"
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------
 SCHRITT="fertig"
+status_schreiben "ok" 0   # schreibt die Statusdatei und veröffentlicht die gesiegelte Projektion samt Kopien (scheitert beides → Fehlerlauf)
 ERGEBNIS="ok"
-status_schreiben "ok" 0
 log "Sicherung der Widerrufbücher vollständig: Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
 ping_senden "$ALARM_PING_URL" "" "centric-widerrufbuch ok: snapshot $SNAPSHOT_ID, $BUECHER_N buecher" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"

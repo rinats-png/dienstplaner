@@ -73,6 +73,11 @@ export const SPERRE_GESTOPPT = "RAUMSPERRE_GESTOPPT";
     konten.mjs). Das „@" kommt in keinem Raumnamen vor. */
 export const KONTEN_SPERRE = "@konten";
 
+/** Die Sperre für den Sammelblob „selbststarts“ (Nachfassliste): Vermerken (provisionierung.mjs), Entfernen beim
+    Raumlöschen (raumloeschung.mjs) und Kürzen der Herkunft (spurfrist.mjs) lesen, ändern und schreiben ihn —
+    ohne gemeinsame Reihe konnte einer den Eintrag des anderen überschreiben (RECHT-1 R-06). */
+export const SELBSTSTARTS_SPERRE = "@selbststarts";
+
 /** raum → das Versprechen, das sich erfüllt, wenn der letzte in der Reihe fertig ist */
 const reihe = new Map();
 

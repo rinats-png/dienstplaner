@@ -1,8 +1,10 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState } from "react";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
-import { Btn } from "../ui/bausteine.jsx";
+import { Btn, Inp, Lab } from "../ui/bausteine.jsx";
+import { HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 /**
  * Der Server will warnende Befunde bestätigt haben (WP-22, 409 mit
@@ -11,17 +13,18 @@ import { Btn } from "../ui/bausteine.jsx";
  * Bestätigen legt die Einträge im Bestätigungsprotokoll an; der nächste
  * Speichervorgang nimmt sie mit. Abbrechen speichert nichts.
  */
-export function Bestaetigungsfrage({ lage, m, onSchliessen, onBestaetigen }) {
+export function Bestaetigungsfrage({ lage, m, rolle, onSchliessen, onBestaetigen }) {
   const rahmen = useRef(null);
   const [gelesen, setGelesen] = useState(false);
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onSchliessen(); };
-    window.addEventListener("keydown", f);
-    if (rahmen.current) rahmen.current.focus();
-    return () => window.removeEventListener("keydown", f);
-  }, [onSchliessen]);
+  useDialogFokus(rahmen, true, onSchliessen, true);
   const eintraege = Array.isArray(lage && lage.fachbefunde) ? lage.fachbefunde : [];
   const recht = eintraege.some((f) => (f.befunde || []).some((b) => b.stufe === "recht"));
+  /* Betriebliche Höchstzahl: nur die Leitung, nur mit Begründung (der Server prüft beides). */
+  const [begruendung, setBegruendung] = useState("");
+  const betrieb = eintraege.some((f) => (f.befunde || []).some((b) => b.regel === HOECHSTZAHL_BETRIEB));
+  const gesperrt = betrieb && !darfHoechstzahlUeberschreiten(rolle);
+  const offen = (recht && !gelesen) || gesperrt || (betrieb && begruendung.trim().length < BEGRUENDUNG_MIN);
+  const grund = betrieb ? begruendung.trim() : "";
   const name = (pid) => { const p = (m.personen || []).find((x) => String(x.id) === String(pid)); return p ? `${p.vorname} ${p.nachname}` : "Person"; };
   const dienst = (id) => { const d = (m.dienstarten || []).find((x) => String(x.id) === String(id)); return d ? d.name : String(id); };
   return (
@@ -49,13 +52,20 @@ export function Bestaetigungsfrage({ lage, m, onSchliessen, onBestaetigen }) {
             <input type="checkbox" checked={gelesen} onChange={(x) => setGelesen(x.target.checked)} />
             <span>Ich habe die gesetzlichen Vorgaben gelesen und weiche bewusst ab.</span>
           </label>)}
+        {betrieb && (gesperrt
+          ? <p style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.5, margin: "0 0 12px" }}>Die betriebliche Höchstzahl Dienste je Woche darf nur die Leitung überschreiten.</p>
+          : <div style={{ marginBottom: 12 }}>
+            <Lab style={{ marginBottom: 6 }}>{`Begründung zur Höchstzahl (Pflicht, mindestens ${BEGRUENDUNG_MIN} Zeichen)`}</Lab>
+            <Inp value={begruendung} maxLength={200} onChange={(x) => setBegruendung(x.target.value)}
+              aria-label="Begründung für die Überschreitung der Höchstzahl" />
+          </div>)}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
           <Btn kind="quiet" onClick={onSchliessen}>Abbrechen — nicht speichern</Btn>
           {/* Review B1: viele Einteilungen auf einmal — eine Bestätigung je Regel, Einheit und Zeitraum. */}
           {Array.isArray(lage.sammelVorschlag) && lage.sammelVorschlag.length > 0 && eintraege.length > 10 && (
-            <Btn disabled={recht && !gelesen} onClick={() => onBestaetigen(gelesen, true)}>
+            <Btn disabled={offen} onClick={() => onBestaetigen(gelesen, true, grund)}>
               Gesammelt bestätigen ({lage.sammelVorschlag.length})</Btn>)}
-          <Btn kind="primary" disabled={recht && !gelesen} onClick={() => onBestaetigen(gelesen, false)}>Bestätigen und speichern</Btn>
+          <Btn kind="primary" disabled={offen} onClick={() => onBestaetigen(gelesen, false, grund)}>Bestätigen und speichern</Btn>
         </div>
       </div>
     </div>);

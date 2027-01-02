@@ -26,8 +26,8 @@ export function AusgleichPlanen({ sitz, personId, akt, onClose }) {
     <Sheet open onClose={onClose} titel={`Freizeitausgleich · ${p.vorname} ${p.nachname}`} width={620}>
       <div className="karte" style={{ padding: 16, marginBottom: 18, display: "flex", gap: 22, flexWrap: "wrap" }}>
         <div><Lab>Stundenkonto</Lab><div style={{ fontSize: 22, fontWeight: 650, color: C.warn, ...NUM }}>{sgnIst(a.kto)} h</div></div>
-        <div><Lab>Über der Grenze</Lab><div style={{ fontSize: 22, fontWeight: 650, ...NUM }}>{n1(a.ueber)} h</div></div>
-        <div><Lab>Freischichten nötig</Lab><div style={{ fontSize: 22, fontWeight: 650, ...NUM }}>{Math.ceil(a.ueber / (a.mittel || 8))}</div></div>
+        <div><Lab>Über der Grenze</Lab><div style={{ fontSize: 22, fontWeight: 650, ...NUM }}>{a.ueber === null ? "–" : `${n1(a.ueber)} h`}</div></div>
+        <div><Lab>Freischichten nötig</Lab><div style={{ fontSize: 22, fontWeight: 650, ...NUM }}>{a.ueber === null ? "–" : Math.ceil(a.ueber / (a.mittel || 8))}</div></div>
       </div>
       <div style={{ fontSize: 13, color: C.dim, marginBottom: 16, lineHeight: 1.5 }}>
         Eine Freischicht nimmt den geplanten Dienst heraus und schreibt die Stunden nicht gut —

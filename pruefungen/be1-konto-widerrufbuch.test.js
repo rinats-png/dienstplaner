@@ -33,6 +33,8 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+/* W247: Ältere Stände kennen CENTRIC_LAUSCHADRESSE nicht; der Vorlauf hält auch sie auf loopback. */
+const NUR_LOKAL = new URL("../werkzeug/nur-lokal.mjs", import.meta.url).href;
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LIMIT = 240000;
@@ -59,9 +61,9 @@ async function starten({ wurzel = WURZEL, zustand = ZUSTAND } = {}) {
   const port = await freierPort();
   const basis = `http://127.0.0.1:${port}`;
   let log = "";
-  const p = spawn(process.execPath, ["server.mjs"], {
+  const p = spawn(process.execPath, ["--import", NUR_LOKAL, "server.mjs"], {
     cwd: wurzel,
-    env: { ...process.env, PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: zustand, CENTRIC_STATIK: STATIK,
+    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_DATEN: DATEN, CENTRIC_ZUSTAND: zustand, CENTRIC_STATIK: STATIK,
       CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "be1-geheim-verwalter-0815", CENTRIC_PFEFFER: PFEFFER,
       CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "production", NODE_OPTIONS: "",
       CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_ZUSTELL_TAKT: "aus" },
@@ -387,7 +389,7 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
     expect(existsSync(ablageDatei(M.kb.KONTOBUCH_NACHTRAG)), "Nachtrag abgeräumt").toBe(false);
   }, LIMIT);
 
-  it("Buch manipuliert oder fehlend: fail-closed für Konten (503), Zugangscodes unberührt, Werkzeug fasst nichts an", async () => {
+  it("Buch manipuliert oder fehlend: fail-closed für Konten und, nach einem Start, für Zugangscodes (503), Werkzeug fasst nichts an", async () => {
     const kopie = path.join(T, "konto-widerrufe.kopie.json");
     await copyFile(buchDatei(), kopie);
     /* Manipulation ohne Pfeffer: ein Eintrag entfernt (das, was ein Angreifer wollte) — Siegel passt nicht mehr. */
@@ -399,7 +401,8 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
       expect(s.log()).toMatch(/WARNUNG Konto-Widerrufbuch: .*falsches Siegel/);
       expect((await kontoAnmelden(s, "N")).status, "Konto-Anmeldung fail-closed").toBe(503);
       expect((await kontoAnmelden(s, "K")).status, "K fail-closed").not.toBe(200);
-      expect(await codeAnmelden(s), "Zugangscode unberührt").toBe(200);
+      /* S1: Beim Start nicht anwendbar, also wer ruht unbekannt: auch Zugangscodes warten (widerrufstand-tor.mjs). */
+      expect(await codeAnmelden(s), "Zugangscode fail-closed").toBe(503);
       const g = await (await fetch(`${s.basis}/gesund?detail=1`)).json();
       expect(g.pruefungen.kontowiderrufbuch.stufe).toBe("warnung");
       expect(g.pruefungen.widerrufbuch.stufe).toBe("ok");
@@ -415,7 +418,7 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
     try {
       expect(s.log()).toMatch(/Konto-Widerrufbuch fehlt, obwohl die Ablage eines kennt/);
       expect((await kontoAnmelden(s, "N")).status).toBe(503);
-      expect(await codeAnmelden(s)).toBe(200);
+      expect(await codeAnmelden(s)).toBe(503);
     } finally { await s.stoppen(); }
     expect(existsSync(buchDatei()), "nicht still neu angelegt").toBe(false);
     /* Kopie zurücklegen: alles wie vorher. */
@@ -427,7 +430,10 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
     } finally { await s.stoppen(); }
     /* Ohne Kopie: bewusster Neuanfang sammelt aus der Ablage (die nachgezogen ist). */
     await rm(buchDatei());
-    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]);
+    /* S1: Ein verlorenes Buch wird nur mit ausdrücklicher Entscheidung neu angelegt. */
+    expect(werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]).code).toBe(2);
+    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung",
+      "--alte-zugaenge-freigeben", "PRUEF-BE1"]);
     expect(neu.code, neu.aus).toBe(0);
     const nb = await buchRoh();
     expect(nb.konten[M.kb.kontoKennung(K.K.id)]).toBeTruthy();

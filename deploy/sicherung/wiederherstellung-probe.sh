@@ -12,8 +12,10 @@
 #    3. ablage-sicherung wiederherstellen in ein leeres Datenziel
 #       (prüft dabei den Pfeffer aus CENTRIC_ENV_DATEI gegen die Sicherung)
 #    4. Manifest-Abgleich: gleich / abweichend / fehlend / überzählig
-#    5. Probe-Container ohne Netz mit dem Produktionsbild auf dem Datenziel,
-#       healthy abwarten, Bestände über die Leseschicht des Servers zählen
+#    5. Probe-Container ohne Netz mit dem Produktionsbild auf dem Datenziel
+#       und einem eigenen, leeren Zustandsverzeichnis (nie das echte zustand/),
+#       healthy abwarten, Bestände über die Leseschicht des Servers zählen,
+#       Konten (account:*) und Zugänge (konto:*) gegen das Manifest prüfen
 #    6. alles entfernen, probe-status.json schreiben, Ping
 #
 #  Exit-Codes: 0 gut · 1 Fehler · 75 anderer Lauf aktiv · 78 Konfiguration
@@ -51,8 +53,18 @@ ARBEIT=""
 PROBE_NAME=""
 SNAPSHOT_ID=""
 GLEICH=0 ABWEICHEND=0 FEHLEND=0 UEBERZAEHLIG=0 MANIFEST_N=0
-BESTAENDE_ERWARTET=0 BESTAENDE_LESBAR=0 KONTEN=0
+BESTAENDE_ERWARTET=0 BESTAENDE_LESBAR=0 KONTEN=0 ZUGAENGE=0
+KONTEN_DATEIEN=0 ZUGAENGE_DATEIEN=0
 GESUND="nein"
+
+# Konten (account:*) und Zugänge (konto:* plus Sammelblob) gegen das Manifest:
+#   konten_stimmen KONTEN KONTEN_DATEIEN ZUGAENGE ZUGAENGE_DATEIEN
+# Jede account:-Datei ist genau ein Konto; jede konto:-Datei ein eigener Zugang, der
+# Sammelblob kann weitere bringen. Nichts im Manifest, nichts gezählt (frische
+# Installation) besteht; Dateien im Manifest, aber 0 gezählt, scheitert (Befund W40).
+konten_stimmen() {
+  [[ $1 -eq $2 && $3 -ge $4 ]]
+}
 
 aufraeumen() {
   if [[ -n "$PROBE_NAME" ]]; then docker_lauf rm -fv "$PROBE_NAME" >/dev/null 2>&1 || true; fi
@@ -64,9 +76,9 @@ aufraeumen() {
 
 status_schreiben() {
   local dauer=$(($(date +%s) - START_S))
-  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"wiederherstellungsprobe","zeit":"%s","ergebnis":"%s","schritt":"%s","snapshot_id":"%s","manifest":%d,"gleich":%d,"abweichend":%d,"fehlend":%d,"ueberzaehlig":%d,"bestaende_erwartet":%d,"bestaende_lesbar":%d,"konten":%d,"healthy":"%s","dauer_s":%d,"bild":"%s"}' \
+  status_ablegen "$STATUS_DATEI" "$(printf '{"art":"wiederherstellungsprobe","zeit":"%s","ergebnis":"%s","schritt":"%s","snapshot_id":"%s","manifest":%d,"gleich":%d,"abweichend":%d,"fehlend":%d,"ueberzaehlig":%d,"bestaende_erwartet":%d,"bestaende_lesbar":%d,"konten":%d,"zugaenge":%d,"healthy":"%s","dauer_s":%d,"bild":"%s"}' \
     "$START_ISO" "$1" "$SCHRITT" "$SNAPSHOT_ID" "$MANIFEST_N" "$GLEICH" "$ABWEICHEND" "$FEHLEND" "$UEBERZAEHLIG" \
-    "$BESTAENDE_ERWARTET" "$BESTAENDE_LESBAR" "$KONTEN" "$GESUND" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
+    "$BESTAENDE_ERWARTET" "$BESTAENDE_LESBAR" "$KONTEN" "$ZUGAENGE" "$GESUND" "$dauer" "${CENTRIC_PROD_IMAGE##*@}")"
 }
 
 # beenden wird über trap aufgerufen
@@ -108,14 +120,79 @@ ping_senden "$PROBE_PING_URL" "/start" || true
 ARBEIT="$(mktemp -d "$PROBE_ARBEITSORDNER/probe-XXXXXX")"
 RESTIC_ZIEL="$ARBEIT/restic"
 DATEN_ZIEL="$ARBEIT/daten"
-mkdir -m 700 "$RESTIC_ZIEL" "$DATEN_ZIEL"
+# Eigenes, leeres Zustandsverzeichnis für den Probe-Container (/zustand).
+# Nie das echte zustand/ des Dienstes: Die Probe liest und schreibt es nicht,
+# und nichts daraus gehört in eine Sicherung oder zurück. Verschwindet mit $ARBEIT.
+ZUSTAND_ZIEL="$ARBEIT/zustand"
+mkdir -m 700 "$RESTIC_ZIEL" "$DATEN_ZIEL" "$ZUSTAND_ZIEL"
 
 # --- 1. restic restore ---------------------------------------------------
 SCHRITT="snapshot-waehlen"
 if [[ "$SNAPSHOT" == "latest" ]]; then
-  # --group-by host: sonst gälte --latest 1 je Pfad (jeder Lauf hat einen eigenen)
-  SNAPSHOT_ID="$(restic_lauf snapshots --json --host "$RESTIC_HOST" --tag centric --group-by host --latest 1 |
-    grep -o '"id":"[0-9a-f]\{64\}"' | tail -n1 | cut -d'"' -f4 || true)"
+  command -v python3 >/dev/null 2>&1 || { log "python3 fehlt — Snapshot-Liste nicht auswertbar"; exit 1; }
+  # --group-by host: sonst gälte --latest 1 je Pfad (jeder Lauf hat einen eigenen).
+  SNAPSHOT_JSON="$(restic_lauf snapshots --json --host "$RESTIC_HOST" --tag centric --group-by host --latest 1)"
+  # Strenge JSON-Prüfung: akzeptiert sowohl die gruppierte Form von restic >= 0.17
+  # ([{"group_key":{...},"snapshots":[...]}]) als auch die flache Liste älterer Versionen,
+  # jeweils nur homogen, wählt nach Zeitstempel und weist kaputtes/mehrdeutiges JSON ab.
+  if ! SNAPSHOT_ID="$(printf '%s' "$SNAPSHOT_JSON" | python3 -I -c '
+import json, re, sys
+from datetime import datetime, timezone
+
+raw = sys.stdin.read()
+if not raw.strip():
+    sys.exit(1)
+data = json.loads(raw)
+if data is None:
+    sys.exit(0)
+if not isinstance(data, list):
+    sys.exit(1)
+if not data:
+    sys.exit(0)
+if not all(isinstance(item, dict) for item in data):
+    sys.exit(1)
+ist_gruppiert = [("group_key" in item or "snapshots" in item) for item in data]
+if any(ist_gruppiert):
+    if not all(ist_gruppiert):
+        sys.exit(1)
+    kandidaten = []
+    for gruppe in data:
+        if not isinstance(gruppe.get("group_key"), dict):
+            sys.exit(1)
+        snaps = gruppe.get("snapshots")
+        if snaps is None:
+            continue
+        if not isinstance(snaps, list) or not all(isinstance(s, dict) for s in snaps):
+            sys.exit(1)
+        kandidaten.extend(snaps)
+else:
+    kandidaten = data
+id_re = re.compile(r"^[0-9a-f]{64}$")
+ts_re = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$")
+eintraege = []
+for item in kandidaten:
+    sid = item.get("id")
+    zeit = item.get("time")
+    if not isinstance(sid, str) or not id_re.fullmatch(sid):
+        sys.exit(1)
+    if not isinstance(zeit, str):
+        sys.exit(1)
+    m = ts_re.fullmatch(zeit)
+    if not m:
+        sys.exit(1)
+    base, frac, tz = m.groups()
+    dt = datetime.fromisoformat(base + ("+00:00" if tz == "Z" else tz)).astimezone(timezone.utc)
+    eintraege.append(((dt, (frac or "").ljust(9, "0")), sid))
+if not eintraege:
+    sys.exit(0)
+eintraege.sort(key=lambda x: x[0])
+if len(eintraege) > 1 and eintraege[-1][0] == eintraege[-2][0]:
+    sys.exit(1)
+print(eintraege[-1][1])
+')"; then
+    log "Snapshot-Liste nicht auswertbar (ungültiges JSON oder mehrdeutige Zeit)"
+    exit 1
+  fi
   [[ -n "$SNAPSHOT_ID" ]] || { log "Kein Snapshot mit Host-Kennung $RESTIC_HOST und Tag centric gefunden"; exit 1; }
 else
   SNAPSHOT_ID="$SNAPSHOT"
@@ -153,7 +230,9 @@ ABWEICHEND="$(printf '%s' "$ABGLEICH" | json_zahl abweichend)"
 FEHLEND="$(printf '%s' "$ABGLEICH" | json_zahl fehlend)"
 UEBERZAEHLIG="$(printf '%s' "$ABGLEICH" | json_zahl ueberzaehlig)"
 BESTAENDE_ERWARTET="$(printf '%s' "$ABGLEICH" | json_zahl bestaende_erwartet)"
-for v in MANIFEST_N GLEICH ABWEICHEND FEHLEND UEBERZAEHLIG BESTAENDE_ERWARTET; do
+KONTEN_DATEIEN="$(printf '%s' "$ABGLEICH" | json_zahl konten_dateien)"
+ZUGAENGE_DATEIEN="$(printf '%s' "$ABGLEICH" | json_zahl zugaenge_dateien)"
+for v in MANIFEST_N GLEICH ABWEICHEND FEHLEND UEBERZAEHLIG BESTAENDE_ERWARTET KONTEN_DATEIEN ZUGAENGE_DATEIEN; do
   [[ "${!v}" =~ ^[0-9]+$ ]] || { log "Abgleich lieferte kein Ergebnis"; printf -v "$v" 0; exit 1; }
 done
 log "Manifest-Abgleich: $GLEICH gleich, $ABWEICHEND abweichend, $FEHLEND fehlend, $UEBERZAEHLIG überzählig (Manifest: $MANIFEST_N)"
@@ -165,10 +244,15 @@ SCHRITT="probe-container"
 PROBE_NAME="centric-probe-$(date -u +%Y%m%d%H%M%S)-$$"
 # Nur der Pfeffer geht hinein (gefilterte Env-Datei), nicht die ganze .env:
 # Der Probe-Server braucht weder Admin-Schlüssel noch Mail-Zugang.
+# Zustand: das leere Probe-Verzeichnis als /zustand. Ohne CENTRIC_ZUSTAND gälte
+# /data-zustand im schreibgeschützten Wurzelsystem — seit ad1aa526 zu Recht
+# kritisch (/gesund 503). Mit leerem Zustand beginnt der Server eine neue
+# Schlüsselepoche; die Widerrufbücher fehlen (die Ablage kennt sie) und melden
+# „warnung“ — gewollt fail-closed, /gesund bleibt 200 (BETRIEB-SICHERUNG.md §1, Schritt 5).
 docker_lauf run -d --name "$PROBE_NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges:true --memory 512m \
-  --user "$(id -u):$(id -g)" --env-file "$PFEFFER_ENV" \
-  -v "$DATEN_ZIEL:/data" -v "$HILFEN_VERZ:/hilfen:ro" \
+  --user "$(id -u):$(id -g)" --env-file "$PFEFFER_ENV" -e CENTRIC_ZUSTAND=/zustand \
+  -v "$DATEN_ZIEL:/data" -v "$ZUSTAND_ZIEL:/zustand" -v "$HILFEN_VERZ:/hilfen:ro" \
   --health-interval 3s --health-start-period 5s --health-retries 3 \
   "$CENTRIC_PROD_IMAGE" >/dev/null
 for _ in $(seq 1 60); do
@@ -185,11 +269,14 @@ SCHRITT="bestaende-lesen"
 ZAEHLUNG="$(docker_lauf exec "$PROBE_NAME" node /hilfen/bestaende-zaehlen.mjs | tail -n1)" || true
 BESTAENDE_LESBAR="$(printf '%s' "$ZAEHLUNG" | json_zahl lesbar)"
 KONTEN="$(printf '%s' "$ZAEHLUNG" | json_zahl konten)"
+ZUGAENGE="$(printf '%s' "$ZAEHLUNG" | json_zahl zugaenge)"
 FEHLER_N="$(printf '%s' "$ZAEHLUNG" | json_zahl fehler)"
-: "${BESTAENDE_LESBAR:=0}" "${KONTEN:=0}" "${FEHLER_N:=1}"
-log "Bestände lesbar: $BESTAENDE_LESBAR von $BESTAENDE_ERWARTET, Lesefehler: $FEHLER_N, Konten: $KONTEN"
+: "${BESTAENDE_LESBAR:=0}" "${KONTEN:=0}" "${ZUGAENGE:=0}" "${FEHLER_N:=1}"
+log "Bestände lesbar: $BESTAENDE_LESBAR von $BESTAENDE_ERWARTET, Lesefehler: $FEHLER_N, Konten: $KONTEN von $KONTEN_DATEIEN, Zugänge: $ZUGAENGE (mindestens $ZUGAENGE_DATEIEN)"
 [[ $FEHLER_N -eq 0 && $BESTAENDE_LESBAR -eq $BESTAENDE_ERWARTET ]] ||
   { log "Nicht alle Bestände lesbar"; exit 1; }
+konten_stimmen "$KONTEN" "$KONTEN_DATEIEN" "$ZUGAENGE" "$ZUGAENGE_DATEIEN" ||
+  { log "Konten oder Zugänge fehlen gegenüber dem Manifest"; exit 1; }
 if [[ $BESTAENDE_ERWARTET -eq 0 ]]; then log "WARNUNG: Die Sicherung enthält keinen einzigen Bestand"; fi
 
 # --- 6. aufräumen, Status, Ping ------------------------------------------
@@ -197,8 +284,8 @@ SCHRITT="fertig"
 aufraeumen
 PROBE_NAME=""
 ARBEIT=""
-ERGEBNIS="ok"
 status_schreiben "ok"
+ERGEBNIS="ok"
 log "Wiederherstellungsprobe bestanden: Snapshot $SNAPSHOT_ID, $GLEICH gleich, 0 abweichend, 0 fehlend, $BESTAENDE_LESBAR Bestände lesbar, $(($(date +%s) - START_S)) s"
 ping_senden "$PROBE_PING_URL" "" "centric-probe ok: snapshot $SNAPSHOT_ID, $GLEICH gleich, $BESTAENDE_LESBAR bestaende" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen"

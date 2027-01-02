@@ -10,6 +10,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFile } from "node:fs/promises";
+import { C_HELL } from "../src/farben.js";
+import { V4_FARBEN } from "../src/v4/tokens.js";
+import { kontrastVon } from "../src/gestalt/lesbar.js";
 
 let V;
 beforeAll(async () => { V = await import("../src/ansichten/einladungen.jsx"); }, 60000);
@@ -57,7 +60,7 @@ describe("Eingehängt", () => {
   });
   it("main.jsx: auf der Anmeldeseite", async () => {
     const t = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
-    expect(t).toContain("<EinladungEinstieg F={C} />");
+    expect(t).toContain("<EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />");
   });
   it("speicher.js: beide Wege gehen an die Serverpfade", async () => {
     const t = await readFile(new URL("../src/speicher.js", import.meta.url), "utf8");
@@ -98,7 +101,7 @@ describe("B2: Liste der Einladungen (nur Metadaten)", () => {
     expect(t).toContain("fetch(\"/api/einladung/liste\", { method: \"POST\", headers: kopf()");
     expect(t).toContain("fetch(\"/api/einladung/widerrufen\", { method: \"POST\", headers: kopf()");
     /* B1: die Bestätigung geht im Rumpf mit, die Ansicht fragt nach einem 403 danach. */
-    expect(t).toMatch(/einladungAusstellen\(personId, bestaetigung\)/);
+    expect(t).toMatch(/einladungAusstellen\(personId, bestaetigung, zweiteLeitung\)/);
   });
 });
 
@@ -157,7 +160,8 @@ describe("B4: der Server liefert /einladung mit Referrer-Policy no-referrer und 
     await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Probe</title>");
     const s = await serverStarten({ cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
       env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: datenOrdner, CENTRIC_ABLAGE: "dateien",
-        CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production" } });
+        CENTRIC_ADMIN: "probe-geheim", NODE_ENV: "production",
+        CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" } });
     ({ kind, basis } = s);
   }, 60000);
   afterAll(async () => {
@@ -177,8 +181,66 @@ describe("B4: der Server liefert /einladung mit Referrer-Policy no-referrer und 
     expect(csp).toContain("connect-src 'self'");
     expect(csp).not.toMatch(/https?:/);
   });
+  it("/einladung/: identisch no-referrer", async () => {
+    const r = await fetch(`${basis}/einladung/`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+  });
   it("die übrige Anwendung behält ihre Vorgabe", async () => {
     const r = await fetch(`${basis}/`);
     expect(r.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+  });
+});
+
+describe("Zugangsliste (Entscheidung 12.12.2026 19:00 Nr. 6)", () => {
+  it("zeigt Stand, Rolle, Person, Art und den Vermerk ohne zweite Zustimmung", () => {
+    const html = renderToStaticMarkup(h(V.ZugangslisteTabelle, { zugaenge: [
+      { art: "code", stand: "aktiv", rolle: "leitung", person: { id: "al", name: "Testal Person" }, seit: "2026-01-01T00:00:00.000Z" },
+      { art: "konto", stand: "gesperrt", rolle: "leitung", person: { id: "al2", name: "Testal2 Person" }, entzogen: true },
+      { art: "einladung", stand: "ausstehend", rolle: "planer", person: { id: "ap", name: "Testap Person" }, bis: Date.UTC(2026, 11, 19),
+        ohneZweiteZustimmung: { grund: "Keine weitere Leitung." } },
+    ] }));
+    expect(html).toContain("Testal Person");
+    expect(html).toContain("Organisationsleitung");
+    expect(html).toContain("E-Mail-Konto");
+    expect(html).toContain("gesperrt · entzogen");
+    expect(html).toContain("ausstehend");
+    expect(html).toMatch(/data-ohne-zweite-zustimmung=""[^>]*>Ohne zweite Zustimmung: Keine weitere Leitung\./);
+  });
+  it("leer: Hinweis statt Tabelle; die Karte lädt nur über die Schnittstelle", () => {
+    expect(renderToStaticMarkup(h(V.ZugangslisteTabelle, { zugaenge: [] }))).toContain("data-zugangsliste-leer");
+    const html = renderToStaticMarkup(h(V.Zugangsliste, { api: {} }));
+    expect(html).toContain("Zugänge dieses Betriebs");
+    expect(html).not.toContain("data-zugangsliste=");
+  });
+  it("in App.jsx nur mit Rollenvergabe und nicht im Demozugang eingehängt", async () => {
+    const app = await readFile(new URL("../src/App.jsx", import.meta.url), "utf8");
+    expect(app).toMatch(/darf\(sitz, "roles\.assign"\) && !\(SP\.zugangsdaten\(\) \|\| \{\}\)\.demo\s*&& <Zugangsliste \/>/);
+  });
+});
+
+describe("Zugang: der Rat zum Sperren nur, wo die Einladung verbraucht sein kann", () => {
+  it("keine Antwort, 410 und Serverfehler: ja — unvollständige Eingabe und Bremse: nein", () => {
+    for (const status of [0, 410, 500, 503, undefined]) expect(V.vielleichtVerbraucht({ status }), String(status)).toBe(true);
+    for (const status of [400, 403, 413, 429]) expect(V.vielleichtVerbraucht({ status }), String(status)).toBe(false);
+  });
+  it("Einladungslink bei bestehender Anmeldung: Hinweis statt Schweigen", () => {
+    const html = renderToStaticMarkup(h(V.EinladungWaehrendAnmeldung, {}));
+    expect(html).toContain("Zum Einlösen zuerst abmelden");
+    expect(html).toContain('role="status"');
+  });
+  it("EinladungWaehrendAnmeldung bleibt bei statischer Light-Palette (main.jsx vor App-Themawechsel) über CSS-Tokens themenreaktiv", () => {
+    const html = renderToStaticMarkup(h(V.EinladungWaehrendAnmeldung, { F: C_HELL }));
+    expect(html).toContain('class="sheet-back"');
+    expect(html).toContain(`border-left:3px solid var(--v4-warn, ${C_HELL.warn})`);
+    expect(html).toContain(`color:var(--v4-text, ${C_HELL.text})`);
+    expect(html).not.toContain(`border-left:3px solid ${C_HELL.warn}`);
+    expect(html).not.toContain(`color:${C_HELL.text}`);
+    for (const thema of ["hell", "dunkel"]) {
+      const f = V4_FARBEN[thema];
+      expect(kontrastVon(f.text, f.flaeche), `${thema} text/flaeche`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(f.text, f.flaecheStill), `${thema} button text/flaecheStill`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(f.warn, f.flaeche), `${thema} warn/flaeche`).toBeGreaterThanOrEqual(3);
+    }
   });
 });

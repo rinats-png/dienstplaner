@@ -108,8 +108,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (kind && kind.exitCode === null) kind.kill("SIGKILL");
-  await rm(statik, { recursive: true, force: true }).catch(() => {});
-  await rm(daten, { recursive: true, force: true }).catch(() => {});
+  await rm(statik, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  await rm(daten, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 });
 
 describe("Strang A: Betreiber → Leitung → Personal → Schichtmodell → Plan → Beschäftigte, zwei Betriebe", { concurrent: false }, () => {

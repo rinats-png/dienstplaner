@@ -17,6 +17,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 let wurzel, getStore, handler, A, R, P, T;
 
@@ -76,7 +77,7 @@ async function anfrage(rumpf = {}, {
     headers: kopf,
     ...(methode === "GET" || methode === "HEAD"
       ? {}
-      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(rumpf) }),
+      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(pfad === "/api/registrierung" ? mitEinw(rumpf) : rumpf) }),
   });
   const antwort = await handler(req);
   let daten = null;

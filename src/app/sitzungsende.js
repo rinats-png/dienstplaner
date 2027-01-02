@@ -15,9 +15,13 @@
      verworfen. */
 import * as SP from "../speicher.js";
 import { vergissSchutzkonflikte } from "../schutzkonflikte-hook.js";
+import { ANMELDEWEG_SCHLUESSEL } from "../lib/konto-api.js";
+import { ansichtVorNeuladenLeeren } from "../lib/demo-auswahl.js";
 
 /** Merker im Speicher des Reiters über das Neuladen hinweg (nur „ja", kein Inhalt). */
 export const SITZUNGSENDE_MERKER = "centric:sitzungsende";
+/** Einmal-Merker für den bewussten Arbeitsbereich-/Betriebswechsel ohne Konto-Abmeldung (03.03 / Z21). */
+export const ARBEITSBEREICH_WECHSEL_MERKER = "centric:arbeitsbereich-wechsel";
 export const SITZUNGSENDE_HINWEIS = "Deine Sitzung ist beendet — abgelaufen oder an anderer Stelle abgemeldet. "
   + "Bitte melde dich erneut an.";
 
@@ -43,6 +47,7 @@ export function sitzungsendeBehandeln({ sp = SP, neuLaden = () => window.locatio
   /* Wie abmeldenMitHinweis: gemerkte Schutzkonflikte gehören zur Sitzung (WP-22b). */
   vergissSchutzkonflikte();
   try { if (ablage) ablage.setItem(SITZUNGSENDE_MERKER, "ja"); } catch { /* privater Modus: dann ohne Hinweis */ }
+  ansichtVorNeuladenLeeren();
   neuLaden();
   return folge;
 }
@@ -52,6 +57,11 @@ export function sitzungsendeBeobachten(abh) {
   return SP.beiSitzungsende(() => { sitzungsendeBehandeln(abh); });
 }
 
+/** Entstand die Sitzung dieses Reiters über E-Mail und Passwort? Dann gehört der Kontoweg nach vorn. */
+export function sitzungsendeKontoweg(ablage = ablageDesReiters()) {
+  try { return !!ablage && ablage.getItem(ANMELDEWEG_SCHLUESSEL) === "konto"; } catch { return false; }
+}
+
 /** Der Hinweis für die Anmeldung nach dem Neuladen — genau einmal, danach ist der Merker weg. */
 export function sitzungsendeHinweisAbholen(ablage = ablageDesReiters()) {
   try {
@@ -59,4 +69,23 @@ export function sitzungsendeHinweisAbholen(ablage = ablageDesReiters()) {
     ablage.removeItem(SITZUNGSENDE_MERKER);
     return SITZUNGSENDE_HINWEIS;
   } catch { return null; }
+}
+
+/** Merkt den bewussten Rücksprung in die Konto-Arbeitsbereichsauswahl (03.03 / Z21) für das direkt folgende Neuladen. */
+export function arbeitsbereichWechselMerken(ablage = ablageDesReiters()) {
+  try {
+    if (!ablage) return false;
+    ablage.setItem(ANMELDEWEG_SCHLUESSEL, "konto");
+    ablage.setItem(ARBEITSBEREICH_WECHSEL_MERKER, "ja");
+    return true;
+  } catch { return false; }
+}
+
+/** Prüft und verbraucht den Einmal-Merker des Arbeitsbereichswechsels — öffnet KontoEinstieg direkt im Anmelde-/Auswahlmodus. */
+export function arbeitsbereichWechselAbholen(ablage = ablageDesReiters()) {
+  try {
+    if (!ablage || ablage.getItem(ARBEITSBEREICH_WECHSEL_MERKER) !== "ja") return false;
+    ablage.removeItem(ARBEITSBEREICH_WECHSEL_MERKER);
+    return sitzungsendeKontoweg(ablage);
+  } catch { return false; }
 }

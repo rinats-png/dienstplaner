@@ -266,7 +266,7 @@ describe("A-4: Dienstart und mindest — echter Handler", () => {
 
   beforeAll(async () => {
     let c = 10;
-    for (const [id, rolle, person] of [["pl", "planer", "l1"], ["ku", "kunde", "l1"], ["sv", "subplaner", "ohne"], ["br", "betriebsrat", "ohne"]]) {
+    for (const [id, rolle, person] of [["pl", "planer", "l1"], ["ku", "kunde", "l1"], ["sv", "subplaner", "ohne"], ["br", "betriebsrat", null]]) {
       c += 1;
       const code = `PERS${c}-AAAA-${String(c).padStart(4, "0")}`;
       await kontoSchreiben(laden(), ablageSchluessel(code), { name: id, bestand: RAUM, rolle, person, betrieb: 0, mandantId: "m-a",

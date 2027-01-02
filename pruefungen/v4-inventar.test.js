@@ -3,8 +3,8 @@
 
    Geprüft: die Zählfunktionen an kleinen Beispielen (auch Gegenproben), die Ableitung von Ansicht → Datei aus App.jsx,
    die Rollenordnung, Determinismus des Gesamtlaufs, Nenner-Invariante, keine toten ZUORDNUNG-Einträge.
-   Nur Warnung (console.warn), nicht rot: neue Oberflächendatei ohne ZUORDNUNG (Familie „offen“) und im Dokument
-   genannte, inzwischen verschwundene Datei (das Dokument ist ein datierter Schnappschuss). Hart prüfen das
+   Rot seit W107: neue Oberflächendatei ohne ZUORDNUNG (Familie „offen“). Nur Warnung (console.warn): im Dokument
+   genannte, inzwischen verschwundene Datei (das Dokument ist ein datierter Schnappschuss). Hart prüfen beides
    `node werkzeug/v4-inventar.mjs --streng` (Exit 1) für V4-Wellen und Koordinator.
    Rein lesend: kein Netz, keine Uhr, keine Kindprozesse.
    Aufruf: npx vitest run pruefungen/v4-inventar.test.js
@@ -111,11 +111,15 @@ describe("Gesamtlauf", () => {
     }
   });
 
-  it("neue Datei ohne Zuordnung: nur Warnung, Familie „offen“", async () => {
+  /* W107 (Koordinator 04.12.2026): streng statt Warnung. Bis W107 fielen elf neue Dateien unbemerkt in „offen“ und damit in
+     Querschnitt/Bausteine (WP-I16 bis W72); jetzt wird eine neue Oberflächendatei ohne ZUORDNUNG hier rot — wie
+     `node werkzeug/v4-inventar.mjs --streng`. Zuordnung nach dem ersten Navigationsweg (Kommentar an ZUORDNUNG). */
+  it("neue Datei ohne Zuordnung: rot (W107), Familie „offen“ nur als Befund", async () => {
     const inv = await inventar();
     const ohne = zusammenfassung(inv).ohneFamilie;
-    if (ohne.length) console.warn(`V4-Inventar: ohne ZUORDNUNG (Familie „offen“, werkzeug/v4-inventar.mjs ergänzen): ${ohne.join(", ")}`);
     for (const d of ohne) expect(inv.eintraege.find((x) => x.datei === d).familie).toBe("offen");
+    expect(ohne, "ohne ZUORDNUNG (Familie „offen“): werkzeug/v4-inventar.mjs nach dem ersten Navigationsweg ergänzen").toEqual([]);
+    expect(strengeBefunde(inv, "", () => true).ohneZuordnung).toEqual([]);
   });
 
   it("Anteile haben einen Nenner: Summe der Token-Stufen ist die Dateizahl", async () => {

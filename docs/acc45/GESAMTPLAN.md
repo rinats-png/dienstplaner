@@ -1,11 +1,11 @@
-# Gesamtplan – ACC45, WP-19, Intelligence, Folgepakete, externe Abnahmen
+# ACC45, WP-19 und Intelligence · Daten zur Ablaufsimulation
 
-Stand der Prosa: 2026-11-03. Alle Zahlen in den Blöcken `AUTO` sind aus [`work-packages.json`](work-packages.json)
+Die Modellannahmen stammen vom 03.11.2026. Die Zuordnungen und Termine sind Simulationsergebnisse ohne operative Wirkung. Die `AUTO`-Blöcke werden aus [`work-packages.json`](work-packages.json)
 erzeugt (`node werkzeug/acc45-backlog.mjs status-schreiben`) und werden in CI gegen die Quelle geprüft
 (`pruefungen/acc45-status.test.js`). Die Prosa erklärt Rechnung, Annahmen und Grenzen; sie nennt bewusst keine Zahlen,
 die sich mit dem Backlog ändern.
 
-## 1. Eine Quelle
+## 1. Datengrundlage
 
 - **Quelle:** `docs/acc45/work-packages.json`, Schema 2. Je Paket: `id`, `titel`, `strang`, `prio`, `aufwandPT {min,max}`,
   optional `restPT` (Rest bei laufenden Paketen), `wartezeitAT` (nur extern), `abhaengigkeiten`, `status`
@@ -18,24 +18,24 @@ die sich mit dem Backlog ändern.
   `integriert = true` samt Beleg; `produktiv = true` nur bei DONE; jede erreichte Stufe mit Beleg; READY nur mit erfüllten
   Abhängigkeiten) und dass jede erzeugte Datei Zeichen für Zeichen zur Quelle passt.
 - **Werkzeug:** `status-schreiben`, `pruefen`, `bereit [--alle]`, `brief <id>`, `fortschritt`, `kritischer-pfad [strang]`,
-  `prognose`, `lokal` (siehe `AGENTS.md`). Das frühere Array `P` wird nur noch aus der JSON erzeugt (lesend, kompatibel).
+  `prognose`, `lokal`. Das frühere Array `P` wird nur noch aus der JSON erzeugt (lesend, kompatibel).
 
 ## 2. Kennzahlen und kritische Pfade
 
 <!-- AUTO:BEGIN kennzahlen -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 295 · BLOCKED 112 · READY 23 · IN_PROGRESS 24 · REVIEW 13 · INTEGRATED 120 · DONE 3
+**Pakete gesamt:** 336 · BLOCKED 99 · READY 33 · IN_PROGRESS 33 · REVIEW 24 · INTEGRATED 139 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 143 | 42 | 4 | 8 | 4 | 83 | 2 | 94,7–162,25 |
-| WP-19-Module | 15 | 12 | 0 | 2 | 0 | 1 | 0 | 62,5–97,5 |
-| Intelligence | 40 | 17 | 0 | 9 | 0 | 14 | 0 | 166–292 |
-| Folgepakete | 62 | 23 | 3 | 5 | 9 | 22 | 0 | 39,5–69,4 |
-| Extern/Entscheidungen | 35 | 18 | 16 | 0 | 0 | 0 | 1 | 20,35–46,1 |
+| ACC45 | 184 | 43 | 13 | 11 | 12 | 100 | 5 | 100,03–183,05 |
+| WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
+| Intelligence | 40 | 16 | 1 | 9 | 0 | 14 | 0 | 166–292 |
+| Folgepakete | 62 | 14 | 7 | 5 | 12 | 24 | 0 | 34,8–61,2 |
+| Extern/Entscheidungen | 35 | 20 | 12 | 0 | 0 | 0 | 3 | 13,1–29,6 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **362,7–621,15 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **363,33–633,75 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -74,73 +74,33 @@ Der vollständige Graph aller offenen Pakete steht als Mermaid in [`DEPENDENCIES
           E-24i Intelligence-Piloten (← E-24) ─► I21
 ```
 
-## 4. Ressourcen, Konfliktzonen, Parallelität
+## 4. Abhängigkeiten gemeinsamer Dateien
 
-- **Laptop:** 4 logische Kerne, ≈ 6 GB frei. Höchstens 3–4 gleichzeitige Entwicklungsagenten, Tests lokal nur einzeln
-  (`werkzeug/test-kurz.mjs --sperre`), Vollregression nur in CI.
-- **Ein Agent je Konfliktzone** (Dateibesitz, `AGENTS.md`): `src/App.jsx`, `server/funktionen/daten.mjs`,
-  `server/lib/rechte.mjs`, `server/lib/sicht.mjs`, `package.json`, `server/lib/stempelintegritaet.mjs`. Jedes Paket führt
-  seine Zonen im Feld `konfliktzonen`; die Ablaufsimulation startet nie zwei Pakete mit gemeinsamer Zone.
-- **`App.jsx` ist der Engpass aller Stränge.** Rund die Hälfte der offenen Intelligence-Pakete, WP-19.0/19.12 und
-  WP-15/18/21/35/38/39/40 berühren sie. WP-39 (Modularisierung) früh zu ziehen ist der größte Einzelhebel; nur das
-  optimistische Szenario nimmt an, dass danach Arbeiten an verschiedenen Ansichten parallel laufen können.
-- **Stempelpfade** (`daten.mjs`, `stempelintegritaet.mjs`): WP-16 → WP-14c / WP-07b / WP-16b → WP-19.7 → WP-19.6
-  nacheinander.
-- **Agenten arbeiten nur in aktiven Sitzungen.** Ein Arbeitstag (AT) ist ein Tag mit aktiver Koordinator-Sitzung.
+Die Simulation berücksichtigt die in `konfliktzonen` geführten Überschneidungen, darunter `src/App.jsx`, `server/funktionen/daten.mjs`, `server/lib/rechte.mjs`, `server/lib/sicht.mjs`, `package.json` und `server/lib/stempelintegritaet.mjs`.
 
 ## 5. Wellen (Ablaufsimulation, realistisches Szenario, Umfang C)
 
-Erzeugt aus der Simulation in Abschnitt 7: Startwoche je Paket bei 3 Agenten, einer Zone je Agent und Vorrang für die
-längste Restkette. Externe Pakete belegen keinen Agenten; sie starten, sobald ihre Abhängigkeiten erfüllt sind
-(Annahme: Beauftragung sofort am Tag 1). Vorrang: ACC45, Folgepakete und WP-19 vor Intelligence (Intelligence blockiert
-ACC45 nie), darin die längste Restkette.
+Die Tabelle zeigt die rechnerische Startwoche je Paket im damaligen Modell. Sie legt weder Arbeitsaufträge noch Personal, Werkzeuge, Freigaben oder externe Bestellungen fest.
 
 <!-- AUTO:BEGIN wellen -->
 | Welle (5 AT) | ab | Entwicklung (Start, Modell, Konfliktzonen) | extern / Entscheidungen (Start) |
 |---|---|---|---|
-| 1 | 2026-11-04 | ABN-A2 (opus) · WEBSITE-W3b (sonnet) · WP-48-GB (opus; daten.mjs, App.jsx) · OPT-4 (opus; daten.mjs) · V4-1 (opus; package.json) · WP-23 (opus) · ABN-S2 (opus) · WP-16 (opus; App.jsx, daten.mjs, stempelintegritaet.mjs, package.json) · WP-19.1 (sonnet + opus-review; rechte.mjs, sicht.mjs) · WP-16c (opus; App.jsx, daten.mjs, stempelintegritaet.mjs) · WP-19.4 (sonnet + opus-review) · WP-19.7 (opus; daten.mjs, stempelintegritaet.mjs) · WP-19.2 (opus; rechte.mjs) · WP-19.8 (sonnet) · WP-19.6 (opus; daten.mjs) · WP-21 (sonnet; App.jsx) | E-15 · E-17a · E-19 · E-20 · E-21 · E-22 · E-30 · E-31 · E-32 · E-9 · E-12 · E-13 · E-25 · E-26 · E-27 · E-28 · E-7 · E-10 · E-11 · E-16 · E-29 · E-14 |
-| 2 | 2026-11-11 | WP-19.9 (opus; sicht.mjs, rechte.mjs) · WP-19.3 (opus) · WP-19.10 (sonnet) · WP-19.5 (sonnet + opus-review) · WP-19.11 (sonnet) · WP-19.12 (sonnet; App.jsx) · WP-07b (opus; daten.mjs, stempelintegritaet.mjs) · WP-24b (opus) · WP-19.13 (opus (Rechte/Daten) / sonnet) · WP-14c (opus; App.jsx, daten.mjs) · WP-28b (sonnet) · WP-44 (opus) · WP-15 (opus; App.jsx, daten.mjs) · WP-19.R (sonnet + opus-review) · WP-30 (sonnet) · WP-16b (opus; daten.mjs) · WP-40 (sonnet; App.jsx) · WR-5 (sonnet; daten.mjs) · WP-42a (opus) · WP-48 (opus; daten.mjs, rechte.mjs, App.jsx, stempelintegritaet.mjs) · IMP-6 (sonnet) | E-8 |
-| 3 | 2026-11-18 | GATE-EW3 (sonnet) · K4-P1 (sonnet) · REL-2 (opus) · REL-3 (opus) · RST-2 (opus) · RST-5 (opus) · V4-3a (opus; App.jsx) · SSOT-UK1 (sonnet) · V4-4 (opus) · V4-3b (sonnet; src/ansichten) · V4-3 (opus; App.jsx) · V4-3c (sonnet) · WP-36 (sonnet) · WEBSITE-W4 (sonnet) · WP-ZEIT (opus; daten.mjs, rechte.mjs) · IMP-7 (sonnet) · DEP-3 (opus) · V4-5 (opus) · WR-7 (opus; daten.mjs) · WEBSITE-W5 (sonnet) · V4-3d (sonnet; src/ansichten) · WP-ST1 (opus) · ABN-A2-Folge (opus) | E-1 · E-2 · E-3 · E-4 · E-5 · E-6 · E-18 |
-| 4 | 2026-11-25 | ABN-A3 (opus) · ABN-C1 (opus) · ABN-S2-b (opus) · ABN-S2-de (haiku) · ABN-S2-H (haiku) · BE-3 (sonnet) · DEP-1 (opus) · DEP-2 (opus) · DEP-4 (opus) · FREIGABE-S2 (sonnet) · GATE-DEPLOY-DIGEST (opus) · GATE-EW6 (sonnet) · GATE-RUECKHALT-AU6 (opus) · GATE-VPS-SIGNATUR (opus) · IMP-8 (haiku) · K4-P2 (sonnet) · K4-P5 (sonnet) · K4-P6 (haiku) · K4-P8 (opus) · MODINERT-L3 (sonnet) · OPT-2 (opus; daten.mjs) · RB-P217 (sonnet + opus) · RC-WECHSEL (opus) · REL-0c (opus) · REL-4 (sonnet) · RST-1 (sonnet (Text) + opus (Gegenlesen)) · RST-3 (sonnet) · RST-4 (sonnet) · RST-6 (opus) · RST-8 (opus) | – |
-| 5 | 2026-12-02 | RST-9 (sonnet) · SI-P6b (opus; daten.mjs) · SSOT-UK2 (sonnet) · V4-4c (sonnet) · V4-4d (sonnet) · V4-6 (opus) · WEBSITE-W6 (opus) · WEBSITE-W7 (sonnet) · WEBSITE-W8 (sonnet) · WEBSITE-W8-1 (sonnet) · WP-09 (opus) · WP-19-B6 (sonnet) · WP-34 (sonnet) · WP-I4 (sonnet + opus-review; App.jsx, rechte.mjs) · WR-4 (opus; daten.mjs) · WP-I31 (sonnet + opus-review) · WR-8 (sonnet; daten.mjs) · WP-I19 (sonnet + opus-review; App.jsx) · WR-9 (opus; daten.mjs) · WP-I7 (sonnet) · WP-I25 (sonnet) · WP-I16 (opus; App.jsx, rechte.mjs) | E-17 |
-| 6 | 2026-12-09 | WP-I23 (haiku + sonnet) · WP-I1 (sonnet + opus-review) · WP-I8 (sonnet; App.jsx) · WP-I26 (sonnet) · WP-I28 (sonnet; App.jsx) | – |
-| 7 | 2026-12-16 | WP-PILOT (sonnet) · WP-I20 (sonnet + opus-review; App.jsx) · WP-I9 (sonnet + opus-review; App.jsx) · WP-42 (opus) · WP-I29 (sonnet; App.jsx) | E-23 |
-| 8 | 2026-12-23 | WP-I22 (sonnet; App.jsx) · WP-I33 (sonnet; App.jsx) · WP-I18 (sonnet) · WP-I27 (opus) · WP-I32 (sonnet; App.jsx) | E-24 |
-| 9 | 2027-01-05 | WP-I34 (sonnet + opus-review) · WP-I36 (sonnet; App.jsx) · WP-I24 (sonnet; App.jsx) · WP-I30 (sonnet; App.jsx) | – |
-| 10 | 2027-01-12 | – | E-24i |
-| 18 | 2027-03-09 | WP-I21 (sonnet) | – |
-| 19 | 2027-03-16 | WP-I37 (opus (Review) / sonnet) | – |
+| 1 | 2026-11-04 | ABN-A2 (opus) · WEBSITE-W3b (sonnet) · WP-48-GB (opus; daten.mjs, App.jsx) · V4-1 (opus; package.json) · WP-23 (opus) · WP48-9-MATRIX (sonnet) · ABN-S2 (opus) · OPT-4 (opus; daten.mjs) · WP-28b (sonnet) · WP-16 (opus; App.jsx, daten.mjs, stempelintegritaet.mjs, package.json) · WP-19.1 (sonnet + opus-review; rechte.mjs, sicht.mjs) · WP-19.7 (opus; daten.mjs, stempelintegritaet.mjs) · WP-19.4 (sonnet + opus-review) · WP-19.2 (opus; rechte.mjs) · WP-19.8 (sonnet) · WP-19.6 (opus; daten.mjs) | E-15 · E-19 · E-20 · E-22 · E-31 · E-32 · E-9 · E-12 · E-13 · E-25 · E-26 · E-7 · E-10 · E-16 · E-14 |
+| 2 | 2026-11-11 | WP-21 (sonnet; App.jsx) · WP-19.9 (opus; sicht.mjs, rechte.mjs) · WP-19.3 (opus) · WP-19.10 (sonnet) · WP-19.5 (sonnet + opus-review) · WP-19.11 (sonnet) · WP-19.12 (sonnet; App.jsx) · WP-16b (opus; daten.mjs) · WP-40 (sonnet; App.jsx) · WP-19.13 (opus (Rechte/Daten) / sonnet) · WP-44 (opus) · WP-14c (opus; App.jsx, daten.mjs) · WP-19.R (sonnet + opus-review) · WP-30 (sonnet) · WP-15 (opus; App.jsx, daten.mjs) · IMP-6 (sonnet) · WP-16c (opus; App.jsx, daten.mjs, stempelintegritaet.mjs) · E-DEPLOY-1 (opus) · WP-42a (opus) · WP-48 (opus; daten.mjs, rechte.mjs, App.jsx, stempelintegritaet.mjs) | E-8 |
+| 3 | 2026-11-18 | GATE-EW3 (sonnet) · K4-P1 (sonnet) · RECHT-1 (opus) · REL-2 (opus) · REL-3 (opus) · RST-2 (opus) · RST-5 (opus) · V4-3a (opus; App.jsx) · WR-5 (sonnet; daten.mjs) · SSOT-UK1 (sonnet) · V4-3b (sonnet; src/ansichten) · V4-3 (opus; App.jsx) · V4-3c (sonnet) · V4-4 (opus) · WEBSITE-W4 (sonnet) · WP-ZEIT (opus; daten.mjs, rechte.mjs) · IMP-7 (sonnet) · VARIANTE-C (sonnet) · DEP-3 (opus) · V4-5 (opus) · WR-7 (opus; daten.mjs) · WEBSITE-W5 (sonnet) · V4-3d (sonnet; src/ansichten) · WP-ST1 (opus) | E-1 · E-2 · E-3 · E-4 · E-5 · E-6 |
+| 4 | 2026-11-25 | A-AUSLEGUNG (sonnet) · ABN-A2-Folge (opus) · ABN-A3 (opus) · ABN-S2-b (opus) · ABN-S2-de (haiku) · ABN-S2-H (haiku) · AKTIVIERUNGEN (sonnet) · BE-3 (sonnet) · BETREIBER-NACHWEISE (sonnet) · BETREIBERSITZUNG (sonnet) · DEP-1 (opus) · DEP-2 (opus) · DEP-4 (opus) · E-DEPLOY-3 (sonnet) · E7W-LISTE (sonnet) · E8-ABNAHME (sonnet) · EXTERNE-PRUEFUNG (sonnet) · FREIGABE-S2 (sonnet) · GATE-DEPLOY-DIGEST (opus) · GATE-EW6 (sonnet) · GATE-RUECKHALT-AU6 (opus) · GATE-VPS-SIGNATUR (opus) · IMP-8 (haiku) · K4-P2 (sonnet) · K4-P5 (sonnet) · K4-P6 (haiku) · K4-P8 (opus) · MEHRSCHICHTIG-BETREIBER (sonnet) · MODINERT-L3 (sonnet) · N04-UI (sonnet) | – |
+| 5 | 2026-12-02 | N08C-EINSAETZE (sonnet) · N13-ENTLASTUNG (sonnet) · N14-REST (sonnet) · OPT-2 (opus; daten.mjs) · P2-38 (sonnet) · RB-P217 (sonnet + opus) · RC-WECHSEL (opus) · RECHT-1b (sonnet) · REL-0c (opus) · REL-4 (sonnet) · RST-1 (sonnet (Text) + opus (Gegenlesen)) · RST-3 (sonnet) · RST-4 (sonnet) · RST-6 (opus) · RST-8 (opus) · RST-9 (sonnet) · SI-P6b (opus; daten.mjs) · SSOT-UK2 (sonnet) · V4-4c (sonnet) · V4-4d (sonnet) · V4-6 (opus) · W225-LIEFERUNG (sonnet) · W226 (sonnet) · W227-BETRIEB (sonnet) · W234 (sonnet) · WEBSITE-W6 (opus) · WEBSITE-W7 (sonnet) · WEBSITE-W8 (sonnet) · WP-09 (opus) · WP-34 (sonnet) | – |
+| 6 | 2026-12-09 | WP-36 (sonnet) · WP40-TEXTABSTAND (sonnet) · WR-4 (opus; daten.mjs) · WP-I4 (sonnet + opus-review; App.jsx, rechte.mjs) · WP-I31 (sonnet + opus-review) · WR-8 (sonnet; daten.mjs) · WR-9 (opus; daten.mjs) · WP-I19 (sonnet + opus-review; App.jsx) · WP-I7 (sonnet) · WP-I25 (sonnet) · WP-I23 (haiku + sonnet) · WP-I1 (sonnet + opus-review) · WP-I16 (opus; App.jsx, rechte.mjs) · WP-I8 (sonnet; App.jsx) | – |
+| 7 | 2026-12-16 | WP-42 (opus) · WP-PILOT (sonnet) · WP-I26 (sonnet) · WP-I28 (sonnet; App.jsx) · WP-I20 (sonnet + opus-review; App.jsx) | E-23 · E-24 |
+| 8 | 2026-12-23 | WP-I9 (sonnet + opus-review; App.jsx) · WP-I29 (sonnet; App.jsx) · WP-I34 (sonnet + opus-review) · WP-I27 (opus) · WP-I18 (sonnet) · WP-I22 (sonnet; App.jsx) | – |
+| 9 | 2027-01-05 | WP-I33 (sonnet; App.jsx) · WP-I32 (sonnet; App.jsx) · WP-I36 (sonnet; App.jsx) | – |
+| 10 | 2027-01-12 | WP-I24 (sonnet; App.jsx) · WP-I30 (sonnet; App.jsx) | E-24i |
+| 18 | 2027-03-09 | WP-I21 (sonnet) · WP-I37 (opus (Review) / sonnet) | – |
 <!-- AUTO:END wellen -->
 
-## 6. Modellrouting und Engpässe
+## 6. Unsicherheiten des Modells
 
-**Modell je Paket** steht im Feld `modell` (Spalte „Modell“ in `DEPENDENCIES.md`), nach
-[`MODELL-ROUTING.md`](MODELL-ROUTING.md): Opus für serverseitige Sicherheit, Datenintegrität, Stempel-/Offline-Pfade,
-Rechte und Art. 9 sowie für unabhängige Reviews solcher Änderungen (WP-07b, 14c, 16b, 24b, 27c, 47b, WP-19.0/2/3/6/7/9,
-WP-I11, I16, I27, WP-42a); Sonnet für Oberfläche, Module ohne Rechteanteil, Werkzeuge, Doku (mit Opus-Review, wo
-`sonnet + opus-review` steht); Haiku nur für Recherche (WP-I23).
-
-**Engpässe**, die keine Agentenzahl auflöst:
-
-1. **Nutzerentscheidungen:** E-21 (warnen/sperren, Mindestbesetzung, Alarmweg, Vier-Augen, Feeds, JArbSchG/MuSchG-Auflagen;
-   WP-24b braucht den Stichtag bis 2026-12-01), E-21i (Freigabe des Intelligence-Blocks; ohne sie startet kein WP-I),
-   E-15 (Code-Rotation, P0), E-9 (Mail/Push fürs erste Release?).
-2. **Externe Stellen:** Pentest-Anbieter (E-17a/E-17 — in der realistischen Rechnung der Treiber von C1), Kanzlei
-   (E-18 Rechtstexte, E-19 Mitbestimmung, E-25…E-28 Intelligence), Fachberater/Tarif (E-22), Pilotbetrieb (E-24),
-   Intelligence-Piloten (E-24i, setzen Produktion voraus), Geräte (E-3 iPhone/Tablet beschaffen).
-3. **Betreiberhandlungen auf VPS/GitHub/DNS:** E-7, E-8, E-10…E-14, E-16, E-20 — kurz, aber nur mit Freigabe;
-   E-13 → E-14 → E-23 in fester Reihenfolge.
-4. **Konfliktzone `App.jsx`** (Abschnitt 4) und die serielle Stempelkette.
-5. **Review-Schleifen:** In der Messung hatte fast jedes Paket Auflagen, rund jedes dritte eine Ablehnung
-   (Abschnitt 7.1). Das Probleme-Szenario rechnet deshalb mit Aufschlag.
-6. **P0-Blocker aus Betreiberentscheidungen (2026-11-03):** WP-16c (Korrekturrevisionen nach bestätigtem Lohnexport;
-   WP-16 ist erst damit abnahmefähig) mit externer Prüfung E-29 (Kanzlei/Steuerberatung/Lohnbüro); WP-32d (Betreiber-2FA
-   Pflicht) mit E-10; WP-30 Mail/Push mit E-9. Alle hängen über WP-42a/WP-42 vor der Produktionsfreigabe. Geo bleibt
-   Pflichtumfang, wird aber erst nach E-4 (Echtgeräte) aktiviert — Blocker für die Aktivierung, nicht für den Code.
-   Die Kette WP-16 → WP-16c → E-29 → WP-42 hat in der realistischen Rechnung rund eine Woche Puffer zum Pentest-Pfad; sie
-   wird zum Treiber, wenn die externe Prüfung (E-29) länger als etwa 27 AT braucht oder spät angefragt wird.
-7. **Produktentscheidung offen:** WP-42 hängt an WP-19. Ein ACC45-Release mit Modulen auf „geplant“ (nicht einschaltbar)
-   wäre technisch möglich und würde C1 deutlich verkürzen — das ist eine Nutzerentscheidung, keine Annahme dieses Plans.
+Die damals gemessenen Review-Auflagen erhöhten die Bearbeitungszeit. Für die damalige Rechnung kamen Annahmen zu Code-Rotation, Korrekturrevisionen nach Lohnexport, Zwei-Faktor-Schutz, Zustellung, Geräteprüfungen, Rechtsprüfung und fachlicher Abnahme hinzu.
 
 ## 7. Zeitprognosen
 
@@ -192,9 +152,9 @@ Abhängigkeiten oder Konfliktzonen die Agenten nicht auslasten.
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 130,2 | 3,3 AT | **8 AT** | **2026-11-13** |
-| realistisch | 177,7 | 9,9 AT | **20 AT** | **2026-12-01** |
-| bei Problemen | 281,4 | 26,8 AT | **43 AT** | **2027-01-07** |
+| optimistisch | 130,8 | 3,3 AT | **9 AT** | **2026-11-16** |
+| realistisch | 184,3 | 10,2 AT | **23 AT** | **2026-12-04** |
+| bei Problemen | 297,2 | 28,3 AT | **50 AT** | **2027-01-18** |
 
 Treiberkette A (realistisch): OPT-4 (wartet auf Zone daten.mjs) → WR-9 (wartet auf Zone daten.mjs)
 
@@ -202,9 +162,9 @@ Treiberkette A (realistisch): OPT-4 (wartet auf Zone daten.mjs) → WR-9 (wartet
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 359,7 | 9 AT | **13 AT** | **2026-11-20** |
-| realistisch | 488,2 | 27,1 AT | **45 AT** | **2027-01-11** |
-| bei Problemen | 770,8 | 73,4 AT | **112 AT** | **2027-04-16** |
+| optimistisch | 360,3 | 9 AT | **15 AT** | **2026-11-24** |
+| realistisch | 494,8 | 27,5 AT | **48 AT** | **2027-01-14** |
+| bei Problemen | 786,6 | 74,9 AT | **119 AT** | **2027-04-27** |
 
 Treiberkette B (realistisch): WP-I30 (wartet auf Zone App.jsx) → WP-I37
 
@@ -212,19 +172,19 @@ Treiberkette B (realistisch): WP-I30 (wartet auf Zone App.jsx) → WP-I37
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 362,7 | 9,1 AT | **53 AT** | **2027-01-21** |
-| realistisch | 491,9 | 27,3 AT | **92 AT** | **2027-03-17** |
-| bei Problemen | 776,4 | 73,9 AT | **135 AT** | **2027-05-21** |
+| optimistisch | 363,3 | 9,1 AT | **48 AT** | **2027-01-14** |
+| realistisch | 498,5 | 27,7 AT | **89 AT** | **2027-03-12** |
+| bei Problemen | 792,2 | 75,4 AT | **134 AT** | **2027-05-20** |
 
 | Szenario | Produktiv-Deploy (E-23) | C1: ACC45 + WP-19 produktionsreif (Pilot E-24 bestanden) | C2: Intelligence produktionsreif (WP-I37) |
 |---|---|---|---|
-| optimistisch | 22 AT → 2026-12-03 | 32 AT → 2026-12-17 | 53 AT → 2027-01-21 |
-| realistisch | 36 AT → 2026-12-23 | 49 AT → 2027-01-15 | 92 AT → 2027-03-17 |
-| bei Problemen | 52 AT → 2027-01-20 | 67 AT → 2027-02-10 | 135 AT → 2027-05-21 |
+| optimistisch | 17 AT → 2026-11-26 | 27 AT → 2026-12-10 | 48 AT → 2027-01-14 |
+| realistisch | 33 AT → 2026-12-18 | 46 AT → 2027-01-12 | 89 AT → 2027-03-12 |
+| bei Problemen | 51 AT → 2027-01-19 | 66 AT → 2027-02-09 | 134 AT → 2027-05-20 |
 
-Treiberkette C1 (realistisch): E-32 → WP-36 (wartet auf freien Agenten) → E-18 → WP-42 → E-23 → E-24
+Treiberkette C1 (realistisch): E-22 → WP-42 → E-23 → E-24
 
-Treiberkette C2 (realistisch): E-32 → WP-36 (wartet auf freien Agenten) → E-18 → WP-42 → E-23 → E-24 → E-24i → WP-I21 → WP-I37
+Treiberkette C2 (realistisch): E-22 → WP-42 → E-23 → E-24 → E-24i → WP-I21 → WP-I37
 
 | Parameter | optimistisch | realistisch | bei Problemen |
 |---|---|---|---|
@@ -246,28 +206,16 @@ Intelligence-Pakete, die real ohne externe Voraussetzungen nicht fertig werden (
 Pilotdaten, WP-I27 ohne DSFA); B ist für diese Pakete eine Untergrenze. C trennt den **Produktiv-Deploy** (E-23), **C1** (ACC45 + WP-19
 produktionsreif: Pilot E-24 zwei Wochen ohne P0/P1 bestanden) und **C2** (Intelligence produktionsreif, WP-I37). C2
 wartet auf Intelligence-Piloten (E-24i), die eine laufende Produktion voraussetzen. In der realistischen Rechnung
-bestimmt der **Pentest-Vorlauf** (E-17a → E-17) den Deploy-Termin, nicht die Entwicklung: den Anbieter sofort anfragen
-ist der größte Hebel für C1. Zweiter Pfad: WP-16 → WP-16c → E-29 (externe Prüfung der Korrekturrevisionen) → WP-42.
-Intelligence-Branches dürfen laut Plan erst nach dem ACC45-Release in den Integrationsstand; die Simulation lässt ihre
-Entwicklung vorher laufen.
+bestimmte die im Modell angesetzte Wartezeit für E-17a und E-17 den berechneten Auslieferungstermin. Ein zweiter
+Pfad führte von WP-16 über WP-16c und E-29 zu WP-42.
 
 ### 7.4 Annahmen und Unsicherheiten
 
-- **Entwicklungszeit und Wartezeit sind getrennt:** Die Rest-PT-Spalte enthält nur Entwicklung; externe Wartezeiten
-  sind Annahmen je Paket `E-*` (`wartezeitAT`) und laufen parallel zur Entwicklung, sobald beauftragt. Jede Woche
-  späterer Beauftragung (Pentest, Kanzlei, Anbieter, Fachfreigaben) verschiebt C1/C2 um bis zu eine Woche.
-- **Externe Pakete** folgen der Nummerierung von [`EXTERNE-ABNAHMEN-UEBERGABE.md`](EXTERNE-ABNAHMEN-UEBERGABE.md)
-  (E-1…E-28); ergänzt sind E-17a (Pentest-Vorlauf als Teil von E-17), E-21i (Freigabe Intelligence) und E-24i
-  (Intelligence-Piloten). Die Übergabeliste nennt Arbeitsdauern, keine Wartezeiten; die `wartezeitAT` sind Annahmen
-  dieses Plans (Pentest-Vorlauf 10–30 AT, Durchführung bis Nachprüfung 5–15 AT; Kanzlei 10–60 AT; Fachnachweise
-  15–45 AT; Pilot E-24 10–15 AT; Intelligence-Piloten 20–60 AT). Nicht als Release-Abhängigkeit modelliert sind die
-  Einträge ohne Blocker (E-9, E-10, E-20) und die bedingte E-19 (Mitbestimmung); die bedingte E-16 steht vorsorglich vor E-1.
+- **Zeitarten:** Die Rest-PT-Spalte enthält Entwicklung. Die historischen Wartezeiten `wartezeitAT` beruhen auf Annahmen der Simulation.
 - **PT-Schätzungen** der Folgepakete sind eigene Schätzungen dieses Plans; WP-19 und Intelligence stammen aus ihren
   Plänen und sind dort als „nicht belegt“ markiert. Größte Einzelunsicherheiten: WP-I7/I8 (Planungsalgorithmus),
   WP-I12 (Extraktion aus `App.jsx`), WP-I19/I20 (reale Altpläne, neue Lösungswege), WP-21 (Gerätematrix).
-- **Durchsatz** ist aus zwei Tagen gemessen und nach oben verzerrt (7.1); nach den ersten WP-19-/Intelligence-Paketen neu
-  messen und `annahmen.szenarien` anpassen.
-- **Sitzungen:** Ohne aktive Koordinator-Sitzung arbeitet kein Agent; jeder ausgefallene AT verschiebt alles um einen AT.
+- **Durchsatz:** Die zwei Messtage aus Abschnitt 7.1 überschätzen den längerfristigen Durchsatz.
 - **Keine Statusschönung:** WP-16 (REVIEW), WP-09 (Staging/main offen), WP-33 (veralteter Branch) und die teilweise
   integrierten WP-19-Module zählen mit ihrem Rest; „geplant“, „vorbereitet“, „spezifiziert“ zählt nie als fertig.
 - **Nicht modelliert:** Ausfälle der CI, Flakes (bisher einzeln behoben, `ci-flakes-nachweis.md`), Rebase-Kosten langer

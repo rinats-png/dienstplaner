@@ -135,7 +135,7 @@ let codes = null;
 if (braucheApp) {
   const daten = await mkdtemp(path.join(tmpdir(), "centric-v4-daten-")); aufraeumen.push(daten);
   srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-    env: { ...process.env, PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
+    env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: dist, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
       CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development" } });
   let da = false;
   for (let i = 0; i < 60 && !da; i++) { try { da = (await fetch(BASE + "/gesund")).ok; } catch { await new Promise((r) => setTimeout(r, 200)); } }
@@ -313,8 +313,12 @@ async function importBlatt(p, ansicht, k) {
    berechneten Radius von Blatt und Griff und den Fokus per Tab im Blatt. Escape schließt; es wird nichts geändert
    (beim Schließen setzt die Schale Mitteilungen auf gelesen, wie bei jeder Nutzung; Wegwerfdaten). */
 async function telefonBlatt(p, ansicht, k) {
-  const knopf = p.locator(".m-postknopf:visible").first();
-  if (!(await knopf.count())) { hinweis("telefon-blatt", `${ansicht}: kein Postknopf (keine Telefonschale?)`); return; }
+  /* Seit dem Rahmen-Auftrag (Referenz 43–46) ohne Kopfleiste: „Mitteilungen“ liegt im Reiter „Mehr“. */
+  const mehr = p.locator(".m-tabs").getByRole("button", { name: /^Mehr/ }).first();
+  if (!(await mehr.count())) { hinweis("telefon-blatt", `${ansicht}: kein Reiter „Mehr“ (keine Telefonschale?)`); return; }
+  await mehr.click({ timeout: 4000 }).catch(() => melde("klick", `${ansicht}: Reiter „Mehr“ scheitert`));
+  const knopf = p.getByRole("button", { name: /^Mitteilungen/ }).first();
+  if (!(await knopf.count())) { hinweis("telefon-blatt", `${ansicht}: kein Eintrag „Mitteilungen“`); return; }
   await knopf.click({ timeout: 4000 }).catch(() => melde("klick", `${ansicht}: Postknopf scheitert`));
   const blatt = p.locator('.m-blattrahmen[role=dialog][aria-label="Mitteilungen"]');
   if (!(await blatt.waitFor({ state: "visible", timeout: 5000 }).then(() => true).catch(() => false))) { melde("telefon-blatt", `${ansicht}: Blatt öffnet nicht`); return; }
@@ -895,10 +899,9 @@ window.__bereit = true;
     const fix = await import(pathToFileURL(path.join(WT, "pruefungen/intelligence-gateway-fixture.mjs")).href);
     const { erzeugeGateway } = await import(pathToFileURL(path.join(WT, "server/lib/intelligence/gateway/gateway.mjs")).href);
     const { erzeugeAttrappe } = await import(pathToFileURL(path.join(WT, "server/lib/intelligence/gateway/attrappe.mjs")).href);
-    const { Limits } = await import(pathToFileURL(path.join(WT, "server/lib/intelligence/gateway/limits.mjs")).href);
     const { erzeugeAudit } = await import(pathToFileURL(path.join(WT, "server/lib/intelligence/gateway/audit.mjs")).href);
-    const antwort = (modus) => erzeugeGateway({ anbieter: erzeugeAttrappe({ modus }), ladeBestand: () => fix.bestand(), schluesselbund: fix.schluesselbundTest(), registry: fix.registryTest(), versionen: fix.VERSIONEN,
-      limits: new Limits({ betriebKontingentIE: 700, gesamtTagesIE: 1000, gesamtHartTagesIE: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
+    const antwort = (modus) => erzeugeGateway({ ...fix.KOSTEN_TEST, anbieter: erzeugeAttrappe({ modus }), ladeBestand: () => fix.bestand(), schluesselbund: fix.schluesselbundTest(), registry: fix.registryTest(), versionen: fix.VERSIONEN,
+      limits: fix.testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }), audit: erzeugeAudit({ senke: () => {} }),
       schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true, funktionenFreigegeben: ["F2"], faktenquelle: fix.vollQuelle,
       zeiten: { stufeMs: 250, deadlineMs: 2000, maxWiederholungen: 0, minRestMs: 0 }, schlafen: () => Promise.resolve() }).ausfuehren(fix.S.leitung, { funktion: "F2", eingabe: { zeitraum: fix.ZR } });
     const ok = await antwort("ok"), rueck = await antwort("fehler"), inj = await antwort("injektion");

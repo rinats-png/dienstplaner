@@ -99,6 +99,67 @@ describe("betriebstag / wanduhr (ZEIT-A)", () => {
       }
     }
   });
+
+  it("Minuten-Cache: Äquivalenz an DST-Kanten, ms < 0, Schaltjahren, Zeitsprüngen und 128er-Eviction", () => {
+    const refFmt = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Berlin", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const ref = (ms) => {
+      const p = Object.fromEntries(refFmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+      return [`${p.year}-${p.month}-${p.day}`, `${p.hour}:${p.minute}`];
+    };
+    const kanten = [
+      "2026-03-29T00:59:59.999Z", "2026-03-29T01:00:00.000Z", "2026-03-29T01:59:59.000Z",
+      "2026-10-25T00:59:59.999Z", "2026-10-25T01:00:00.000Z", "2026-10-25T01:59:59.999Z", "2026-10-25T02:00:00.000Z",
+      "2024-02-28T22:59:59.999Z", "2024-02-28T23:00:00.000Z", "2024-02-29T22:59:59.999Z", "2024-02-29T23:00:00.000Z",
+      "2000-02-29T12:00:00.000Z", "2100-02-28T22:59:59.000Z", "2100-02-28T23:00:00.000Z",
+      "1969-12-31T23:58:59.999Z", "1969-12-31T23:59:00.000Z", "1969-12-31T23:59:59.999Z", "1970-01-01T00:00:00.000Z",
+      "1900-01-01T00:00:00.000Z", "1893-03-31T23:06:31.000Z", "1893-03-31T23:06:32.000Z",
+    ];
+    for (const iso of [...kanten, ...kanten.slice().reverse()]) {
+      const ms = Date.parse(iso);
+      const [erwTag, erwUhr] = ref(ms);
+      vi.setSystemTime(new Date(ms));
+      expect(betriebstag(), iso).toBe(erwTag);
+      expect(wanduhr(), iso).toBe(erwUhr);
+      expect(betriebstag(ms), `${iso} (ms)`).toBe(erwTag);
+      expect(wanduhr(ms), `${iso} (ms)`).toBe(erwUhr);
+    }
+
+    expect(() => betriebstag(8.64e15 + 0.9)).toThrow(RangeError);
+    expect(() => betriebstag(-8.64e15 - 0.9)).toThrow(RangeError);
+    expect(betriebstag(8.64e15)).toBe(ref(8.64e15)[0]);
+    expect(betriebstag(-8.64e15)).toBe(ref(-8.64e15)[0]);
+    expect(() => betriebstag(NaN, "UTC")).toThrow("Zeitzone nicht zugelassen");
+
+    const spy = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+    try {
+      const basis = Date.parse("2028-05-01T10:00:00.000Z");
+      expect(betriebstag(basis)).toBe("2028-05-01");
+      const nachErst = spy.mock.calls.length;
+      expect(nachErst).toBe(1);
+      // 1-Slot-Treffer innerhalb derselben Minute (verschiedene Sekunden/ms, Date und Zahl)
+      expect(wanduhr(basis + 30500)).toBe("12:00");
+      expect(betriebstag(new Date(basis + 59999))).toBe("2028-05-01");
+      expect(spy.mock.calls.length).toBe(nachErst);
+      // Ungültige Zone/Zeitpunkt treffen weder Cache noch formatToParts
+      expect(() => betriebstag(basis, "UTC")).toThrow(RangeError);
+      expect(() => betriebstag(NaN)).toThrow(RangeError);
+      expect(spy.mock.calls.length).toBe(nachErst);
+      // 128er-Bounded-Map: 127 weitere Minuten lassen `basis` im Cache, die 128. verdrängt ihn (FIFO)
+      for (let i = 1; i <= 127; i++) betriebstag(basis + i * 60000);
+      expect(spy.mock.calls.length).toBe(nachErst + 127);
+      expect(wanduhr(basis)).toBe("12:00");
+      expect(spy.mock.calls.length).toBe(nachErst + 127);
+      for (let i = 128; i <= 130; i++) betriebstag(basis + i * 60000);
+      const vorWieder = spy.mock.calls.length;
+      expect(betriebstag(basis)).toBe("2028-05-01");
+      expect(spy.mock.calls.length).toBe(vorWieder + 1);
+      expect(betriebstag(basis + 1)).toBe("2028-05-01");
+      expect(spy.mock.calls.length).toBe(vorWieder + 1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("heute() der Planrechnung (ZEIT-C, Befund P2)", () => {

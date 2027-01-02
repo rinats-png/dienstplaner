@@ -55,9 +55,11 @@
    Löschvermerke (wie codes.mjs/zweifaktor.mjs; ohne ihn ungeschlüsselt, F4).
    ========================================================================== */
 import { createHash, createHmac, hkdfSync } from "node:crypto";
+import { pfefferAltFuerLesen } from "./pfeffer-pruefen.mjs";
 import { MODULWEGE_WP19 } from "./modul-wege.mjs";
 import { altmodulWache } from "./modul-altwege.mjs";
-import { BRANCHENMODULE, modulVon, modulNurLesen, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER } from "./branchenmodule.mjs";
+import { BRANCHENMODULE, modulVon, modulNurLesen, AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART,
+  BEREICH_LUECKE_ART } from "./branchenmodule.mjs";
 
 export { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, AKTENZEICHEN_MUSTER };
 
@@ -66,7 +68,7 @@ const hat = (o, k) => istObjekt(o) && Object.prototype.hasOwnProperty.call(o, k)
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * @typedef {{ sitzung?: any, rolle?: string, umfang?: string, darfOrgEdit?: boolean, ausnahme?: any, liste?: readonly any[] }} SchreibKontext
+ * @typedef {{ sitzung?: any, rolle?: string, umfang?: string, darfOrgEdit?: boolean, ausnahme?: any, liste?: readonly any[], berichtigungNachtrag?: boolean }} SchreibKontext
  * @typedef {{ modul: string, felder: readonly string[],
  *   zusammen: (altM: any, neuM: any, ktx: SchreibKontext) => ({ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }) }} ModulSchreibweg
  */
@@ -161,6 +163,82 @@ export function loeschvermerkHashOhneKennung(mandantId, feld, schluessel, geheim
   return createHash("sha256").update(text).digest("hex").slice(0, 32);
 }
 
+/* ---- Personenbezug im Bereichsprotokoll bei Löschung (Art. 17 DSGVO; E-2-Klarstellung 2026-12-03, Lücke 1) ----
+   A4 „dauerhaft“ hebt die Löschpflicht für Personendaten nicht auf. Einträge und Vermerke des Bereichsprotokolls bleiben als
+   Nachweis (Tag, Bereiche, Anzahl, Zeitpunkte); nur die Kennung der Person wird zum Pseudonym — mit dem Verfahren der
+   Löschvermerke (loeschvermerkHash: HMAC mit dem Schlüssel aus CENTRIC_PFEFFER, ohne ihn SHA-256 und damit nur pseudonym). */
+export const PSEUDONYM_PRAEFIX = "ps:";
+const BEREICH_ARTEN_PS = new Set([BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, BEREICH_LUECKE_ART]);
+
+/**
+ * Pseudonym einer Person im Bereichsprotokoll: je Betrieb und Person gleich, ohne Klartext.
+ * @param {any} mandantId @param {any} personId @param {Buffer | null} [geheim]
+ */
+export function personPseudonym(mandantId, personId, geheim = loeschvermerkSchluessel()) {
+  return PSEUDONYM_PRAEFIX + loeschvermerkHash(mandantId, "bereichsprotokoll-person", String(personId), geheim);
+}
+
+/**
+ * Entfernt den Personenbezug im Bereichsprotokoll (einstellungen.modulprotokoll), ohne Einträge zu entfernen:
+ *   personen  jede Zeile `zuordnungen[].person` und jedes `von` (Zuordnungseintrag, Lücken- und Archivvermerk) dieser Kennungen
+ *             (Anonymisierung der Person);
+ *   paare     „Person|Tag“ — nur die Zeilen dieses Tages (Ausnahmeweg Art. 17 auf den Bereichsplan; `von` bleibt).
+ * Wiederholbar: Ein Pseudonym wird nie erneut verarbeitet. Unverändert → dasselbe Objekt.
+ * L-12 (W10): Ohne Serverschlüssel (CENTRIC_PFEFFER) wäre das Pseudonym ein ungeschlüsselter Hash über Betrieb und Kennung und durch
+ * Durchprobieren auflösbar. Dann ändert die Funktion nichts und meldet in `offen`, wie viele Stellen zu pseudonymisieren wären (Befund).
+ * @param {any} m Betrieb
+ * @param {{ personen?: Iterable<any>, paare?: Iterable<string> }} o
+ * @param {Buffer | null} [geheim]
+ * @returns {{ mandant: any, anzahl: number, offen: number }}
+ */
+export function bereichsprotokollPseudonymisieren(m, { personen = [], paare = [] } = {}, geheim = loeschvermerkSchluessel()) {
+  const e = istObjekt(m) && istObjekt(m.einstellungen) ? m.einstellungen : null;
+  if (!e || !Array.isArray(e.modulprotokoll)) return { mandant: m, anzahl: 0, offen: 0 };
+  const ps = new Set([...personen].map(String).filter((p) => p && !p.startsWith(PSEUDONYM_PRAEFIX)));
+  const pt = new Set([...paare].map(String));
+  if (!ps.size && !pt.size) return { mandant: m, anzahl: 0, offen: 0 };
+  const pseudonym = (p) => (geheim ? personPseudonym(m.id, p, geheim) : PSEUDONYM_PRAEFIX);
+  let anzahl = 0;
+  const liste = e.modulprotokoll.map((x) => {
+    if (!istObjekt(x) || !BEREICH_ARTEN_PS.has(x.art)) return x;
+    let neu = x;
+    if (x.von !== undefined && x.von !== null && ps.has(String(x.von))) { neu = { ...neu, von: pseudonym(x.von) }; anzahl++; }
+    if (x.art === BEREICH_PROTOKOLL_ART && Array.isArray(x.zuordnungen)) {
+      let geaendert = false;
+      const z = x.zuordnungen.map((r) => {
+        if (!istObjekt(r) || r.person === undefined || r.person === null) return r;
+        const p = String(r.person);
+        if (p.startsWith(PSEUDONYM_PRAEFIX) || !(ps.has(p) || pt.has(`${p}|${r.tag}`))) return r;
+        geaendert = true; anzahl++;
+        return { ...r, person: pseudonym(p) };
+      });
+      if (geaendert) neu = { ...neu, zuordnungen: z };
+    }
+    return neu;
+  });
+  if (!anzahl) return { mandant: m, anzahl: 0, offen: 0 };
+  if (!geheim) return { mandant: m, anzahl: 0, offen: anzahl };
+  return { mandant: { ...m, einstellungen: { ...e, modulprotokoll: liste } }, anzahl, offen: 0 };
+}
+
+/**
+ * Kennungen der Personen, die in diesem Stand anonymisiert sind (`anonym: true`). Für den Schreibweg immer aus dem GESPEICHERTEN
+ * Stand lesen, nie aus der Übermittlung (H-1, W10: ein im Rumpf gesetztes `anonym` darf nichts unumkehrbar pseudonymisieren).
+ * @param {any} m @returns {string[]}
+ */
+export function anonymeKennungen(m) {
+  return istObjekt(m) && Array.isArray(m.personen) ? m.personen.filter((p) => istObjekt(p) && p.anonym === true).map((p) => String(p.id)) : [];
+}
+
+/**
+ * Wie oben für alle anonymisierten Personen des Betriebs (`anonym: true`) — nach dem Löschlauf und nach jedem vollen
+ * Schreiben (die Leitung anonymisiert auch von Hand). Zustandsbasiert und wiederholbar.
+ * @param {any} m @param {Buffer | null} [geheim]
+ */
+export function bereichsprotokollAnonymePseudonymisieren(m, geheim = loeschvermerkSchluessel()) {
+  return bereichsprotokollPseudonymisieren(m, { personen: anonymeKennungen(m) }, geheim);
+}
+
 /** Zeitpunkt in Millisekunden oder null (unbekannt/unlesbar). */
 const zeitMs = (w) => { if (typeof w !== "string" || !w) return null; const t = Date.parse(w); return Number.isNaN(t) ? null : t; };
 
@@ -187,55 +265,74 @@ export function loeschvermerkeAnwenden(m, jetzt, liste = BRANCHENMODULE, { siche
   const vermerke = Array.isArray(e.moduldatenLoeschvermerke) ? e.moduldatenLoeschvermerke.filter(istObjekt) : [];
   if (!istObjekt(m) || !vermerke.length) return { mandant: m, entfernt: 0, berichtigt: 0, unpruefbar: 0 };
   const geheim = loeschvermerkSchluessel();
-  const ab = zeitMs(sicherungsZeit);
-  /* Wirkt ein Vermerk auf diese Sicherung? Unbekannte Zeiten: ja. */
-  const wirkt = (v) => { const am = zeitMs(v.am); return ab === null || am === null || ab <= am; };
-  const geschluesselt = (v) => typeof v.h === "string" && v.h.startsWith("k1:");
-  /* Vierter Review N-3: Ein Vermerk mit Schlüsselkennung (`k1:<kennung>:…`) ist nur mit demselben Schlüssel
-     prüfbar — ein geänderter Pfeffer wirkt wie ein fehlender (Abweisung), nicht still wirkungslos. Alte
-     Vermerke ohne Kennung (`k1:<hash>`) bleiben mit dem Schlüssel lesbar. */
-  const kennungVon = (v) => { const t = /^k1:([0-9a-f]{8}):[0-9a-f]{32}$/.exec(String(v.h)); return t ? t[1] : null; };
-  const aktuelleKennung = geheim ? schluesselKennung(geheim) : null;
-  const unpruefbar = vermerke.filter((v) => geschluesselt(v) && wirkt(v)
-    && (!geheim || (kennungVon(v) !== null && kennungVon(v) !== aktuelleKennung))).length;
-  const loesch = new Set(vermerke.filter((v) => v.art === "loeschung" && wirkt(v)).map((v) => v.h));
-  const bericht = new Set(vermerke.filter((v) => v.art === "berichtigung" && wirkt(v)).map((v) => v.h));
-  if (!loesch.size && !bericht.size) return { mandant: m, entfernt: 0, berichtigt: 0, unpruefbar };
-  const id = jetzt.id;
-  let aus = m, entfernt = 0, berichtigt = 0;
-  for (const feld of new Set(liste.flatMap((x) => (x && Array.isArray(x.datenfelder) ? x.datenfelder : [])))) {
-    const w = m[feld];
-    if (!istObjekt(w) && !Array.isArray(w)) continue;
-    const jetzige = eintraegeVon(jetzt[feld]);
-    /** @returns {{ weg: boolean, ersatz?: any }} */
-    const urteil = (k) => {
-      /* Ungeschlüsselte Altvermerke (vor dem Pfeffer) und geschlüsselte gleichermaßen. */
-      const hs = [loeschvermerkHash(id, feld, k, null),
-        ...(geheim ? [loeschvermerkHash(id, feld, k, geheim), loeschvermerkHashOhneKennung(id, feld, k, geheim)] : [])];
-      if (hs.some((h) => loesch.has(h))) return { weg: true };
-      if (hs.some((h) => bericht.has(h))) return jetzige.has(k) ? { weg: false, ersatz: jetzige.get(k) } : { weg: true };
-      return { weg: false };
-    };
-    let neu;
-    if (Array.isArray(w)) {
-      neu = [];
-      for (const x of w) {
-        if (!istObjekt(x)) { neu.push(x); continue; }
-        const u = urteil(String(x.id));
-        if (u.weg) { entfernt++; continue; }
-        if (hat(u, "ersatz")) { berichtigt++; neu.push(u.ersatz); } else neu.push(x);
+  const altPfeffer = pfefferAltFuerLesen();
+  const altGeheim = altPfeffer !== null
+    ? Buffer.from(hkdfSync("sha256", Buffer.from(altPfeffer), Buffer.from("centric-loeschvermerk"), Buffer.from("loeschvermerk-v1"), 32))
+    : null;
+  try {
+    const ab = zeitMs(sicherungsZeit);
+    /* Wirkt ein Vermerk auf diese Sicherung? Unbekannte Zeiten: ja. */
+    const wirkt = (v) => { const am = zeitMs(v.am); return ab === null || am === null || ab <= am; };
+    const geschluesselt = (v) => typeof v.h === "string" && v.h.startsWith("k1:");
+    /* Vierter Review N-3: Ein Vermerk mit Schlüsselkennung (`k1:<kennung>:…`) ist nur mit demselben Schlüssel
+       prüfbar — ein geänderter Pfeffer wirkt wie ein fehlender (Abweisung), nicht still wirkungslos. Alte
+       Vermerke ohne Kennung (`k1:<hash>`) bleiben mit dem Schlüssel lesbar.
+       OP-13 PR-3 (dual-uebergang): Ist `CENTRIC_PFEFFER_ALT` explizit gesetzt, werden Vermerke des Alt-Pfeffers
+       rein lesend mitgeprüft, damit gelöschte Moduldaten nicht zurückkehren. Geschrieben wird nur mit aktivem Pfeffer. */
+    const kennungVon = (v) => { const t = /^k1:([0-9a-f]{8}):[0-9a-f]{32}$/.exec(String(v.h)); return t ? t[1] : null; };
+    const aktuelleKennung = geheim ? schluesselKennung(geheim) : null;
+    const altKennung = altGeheim ? schluesselKennung(altGeheim) : null;
+    const unpruefbar = vermerke.filter((v) => {
+      if (!geschluesselt(v) || !wirkt(v)) return false;
+      if (!geheim) return true;
+      const kv = kennungVon(v);
+      if (kv === null || kv === aktuelleKennung) return false;
+      if (altKennung !== null && kv === altKennung) return false;
+      return true;
+    }).length;
+    const loesch = new Set(vermerke.filter((v) => v.art === "loeschung" && wirkt(v)).map((v) => v.h));
+    const bericht = new Set(vermerke.filter((v) => v.art === "berichtigung" && wirkt(v)).map((v) => v.h));
+    if (!loesch.size && !bericht.size) return { mandant: m, entfernt: 0, berichtigt: 0, unpruefbar };
+    const id = jetzt.id;
+    let aus = m, entfernt = 0, berichtigt = 0;
+    for (const feld of new Set(liste.flatMap((x) => (x && Array.isArray(x.datenfelder) ? x.datenfelder : [])))) {
+      const w = m[feld];
+      if (!istObjekt(w) && !Array.isArray(w)) continue;
+      const jetzige = eintraegeVon(jetzt[feld]);
+      /** @returns {{ weg: boolean, ersatz?: any }} */
+      const urteil = (k) => {
+        /* Ungeschlüsselte Altvermerke (vor dem Pfeffer) und geschlüsselte (aktiv, ggf. Übergang) gleichermaßen. */
+        const hs = [loeschvermerkHash(id, feld, k, null),
+          ...(geheim ? [loeschvermerkHash(id, feld, k, geheim), loeschvermerkHashOhneKennung(id, feld, k, geheim)] : []),
+          ...(altGeheim ? [loeschvermerkHash(id, feld, k, altGeheim), loeschvermerkHashOhneKennung(id, feld, k, altGeheim)] : [])];
+        if (hs.some((h) => loesch.has(h))) return { weg: true };
+        if (hs.some((h) => bericht.has(h))) return jetzige.has(k) ? { weg: false, ersatz: jetzige.get(k) } : { weg: true };
+        return { weg: false };
+      };
+      let neu;
+      if (Array.isArray(w)) {
+        neu = [];
+        for (const x of w) {
+          if (!istObjekt(x)) { neu.push(x); continue; }
+          const u = urteil(String(x.id));
+          if (u.weg) { entfernt++; continue; }
+          if (hat(u, "ersatz")) { berichtigt++; neu.push(u.ersatz); } else neu.push(x);
+        }
+      } else {
+        neu = {};
+        for (const [k, v] of Object.entries(w)) {
+          const u = urteil(k);
+          if (u.weg) { entfernt++; continue; }
+          if (hat(u, "ersatz")) { berichtigt++; neu[k] = u.ersatz; } else neu[k] = v;
+        }
       }
-    } else {
-      neu = {};
-      for (const [k, v] of Object.entries(w)) {
-        const u = urteil(k);
-        if (u.weg) { entfernt++; continue; }
-        if (hat(u, "ersatz")) { berichtigt++; neu[k] = u.ersatz; } else neu[k] = v;
-      }
+      if (!gleich(neu, w)) aus = { ...aus, [feld]: neu };
     }
-    if (!gleich(neu, w)) aus = { ...aus, [feld]: neu };
+    return { mandant: aus, entfernt, berichtigt, unpruefbar };
+  } finally {
+    if (geheim) geheim.fill(0);
+    if (altGeheim) altGeheim.fill(0);
   }
-  return { mandant: aus, entfernt, berichtigt, unpruefbar };
 }
 
 /**
@@ -264,6 +361,9 @@ export function moduldatenBeiWiederherstellung(alt, zurueck, liste = BRANCHENMOD
   const lv = loeschvermerkeAnwenden(zurueck, alt, liste, { sicherungsZeit });
   Object.assign(zurueck, lv.mandant);                         // ändert nur Datenfelder
   delete zurueck.moduldatenAusnahme;
+  /* W81 F9: Nachträge nach Art. 16 kommen aus dem jetzigen Stand — eine ältere Sicherung bringt den Stand vor der Berichtigung
+     nicht zurück, und ein gelöschter Nachtrag nicht wieder. Ohne Nachträge (heute der Normalfall) ändert sich nichts. */
+  if (hat(alt, "modulBerichtigungen")) zurueck.modulBerichtigungen = alt.modulBerichtigungen; else delete zurueck.modulBerichtigungen;
   return { entfernt: lv.entfernt, berichtigt: lv.berichtigt, unpruefbar: lv.unpruefbar };
 }
 
@@ -298,11 +398,11 @@ function ausnahmeFormFehler(a, liste) {
  * @param {any} altM gespeicherter Betrieb
  * @param {any} neuM übermittelter Betrieb
  * @param {readonly any[]} [liste]
- * @param {{ darfOrgEdit?: boolean, sitzung?: any, jetzt?: string, ausnahme?: any }} [ktx]
+ * @param {{ darfOrgEdit?: boolean, sitzung?: any, jetzt?: string, ausnahme?: any, berichtigungNachtrag?: boolean }} [ktx]
  *   ausnahme: die Angabe, die der Schreibweg vor der Rückfüllung aus der Übermittlung gemerkt hat
  *   (rechte.mjs) — die einzige Quelle. `neuM.moduldatenAusnahme` (etwa ein gespeichertes Feld, das die
  *   Rückfüllung wieder eingesetzt hat) zählt nie und wird entfernt (zweiter Opus-Review H1).
- * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
+ * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrgEdit = false, sitzung = null, jetzt, ...ktx } = {}) {
   if (!istObjekt(neuM)) return { mandant: neuM };
@@ -311,6 +411,11 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
   if (!istObjekt(altM)) return { mandant: aus };
   /* Die Ausnahmeangabe ist nie Teil des gespeicherten Betriebs — nur aus dem Kontext. */
   const ausnahme = ktx.ausnahme;
+  /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Mit dem Berichtigungsweg als Nachtrag überschreibt der Ausnahmeweg nicht mehr — das
+     Original bleibt (modul-berichtigung.mjs, POST /api/modul-berichtigung). Die Löschung bleibt hier. Ohne Schalter wie bisher. */
+  if (ktx.berichtigungNachtrag === true && istObjekt(ausnahme) && ausnahme.art === "berichtigung")
+    return { grund: "Berichtigung nach Art. 16 DSGVO geht als Nachtrag über „Berichtigung nach Art. 16“ (Datenschutz): Das Original "
+      + "bleibt erhalten, der berichtigte Wert wirkt. Überschreiben über den Ausnahmeweg ist dafür geschlossen." };
   const stand = { ...altM, einstellungen: istObjekt(neuM.einstellungen) ? neuM.einstellungen : altM.einstellungen };
   let benutzt = false;
   /** @type {any[]} */
@@ -389,6 +494,13 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
     aus = { ...aus, einstellungen: { ...e, modulprotokoll: [...bisher,
       ...ereignisse.map((x) => ({ ...x, grund: ausnahme.grund, ...az, am, von }))],
       moduldatenLoeschvermerke: [...altV, ...vermerke.map((v) => ({ ...v, am }))] } };
+    /* Art. 17 auf den Bereichsplan: die gelöschten Person|Tag auch im Bereichsprotokoll nur noch pseudonym (Nachweis bleibt). */
+    if (ausnahme.art === "loeschung" && ausnahme.modul === "bereichsplan" && istObjekt(ausnahme.eintraege) && Array.isArray(ausnahme.eintraege.bereichsPlan)) {
+      const ps = bereichsprotokollPseudonymisieren(aus, { paare: ausnahme.eintraege.bereichsPlan });
+      /* L-12: ohne Serverschlüssel kein auflösbares Pseudonym — die Löschung wird abgewiesen (fail-closed), nichts geschrieben. */
+      if (ps.offen) return { grund: "Löschung nach Art. 17: Der Personenbezug im Bereichsprotokoll kann ohne Serverschlüssel (CENTRIC_PFEFFER) nicht sicher pseudonymisiert werden — bitte den Betreiber verständigen." };
+      aus = ps.mandant;
+    }
   }
   return { mandant: aus };
 }
@@ -399,18 +511,19 @@ export function moduldatenZusammen(altM, neuM, liste = BRANCHENMODULE, { darfOrg
  * @param {any} altM
  * @param {any} neuM
  * @param {SchreibKontext & { wege?: readonly ModulSchreibweg[], liste?: readonly any[] }} [o]
- * @returns {{ mandant: any, grund?: undefined } | { grund: string, mandant?: undefined }}
+ * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, mandant?: undefined, code?: string }}
  */
 export function modulSchreibwegeAnwenden(altM, neuM, { wege = MODUL_SCHREIBWEGE, liste = BRANCHENMODULE, ...ktx } = {}) {
-  const lesen = moduldatenZusammen(altM, neuM, liste, { darfOrgEdit: ktx.darfOrgEdit === true, sitzung: ktx.sitzung, ausnahme: ktx.ausnahme });
+  const lesen = moduldatenZusammen(altM, neuM, liste, { darfOrgEdit: ktx.darfOrgEdit === true, sitzung: ktx.sitzung, ausnahme: ktx.ausnahme,
+    berichtigungNachtrag: ktx.berichtigungNachtrag === true });
   if (lesen.grund) return lesen;
   let aus = lesen.mandant;
   /* WP-19 B1: die fünf älteren Module — Änderung nur bei wirkendem Modul (wie `weg` in modul-wege.mjs). */
   const wache = altmodulWache(altM, aus, { liste, ausnahme: ktx.ausnahme });
   if (wache) return wache;
   for (const w of wege) {
-    const r = w.zusammen(altM, aus, { ...ktx, liste });
-    if (!r || r.grund) return { grund: (r && r.grund) || `Branchenmodul ${w.modul}: Schreibweg ohne Ergebnis.` };
+    const r = /** @type {any} */ (w.zusammen(altM, aus, { ...ktx, liste }));
+    if (!r || r.grund) return { grund: (r && r.grund) || `Branchenmodul ${w.modul}: Schreibweg ohne Ergebnis.`, ...(r && r.code ? { code: r.code } : {}) };
     aus = r.mandant;
   }
   return { mandant: aus };

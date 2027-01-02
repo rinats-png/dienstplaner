@@ -205,21 +205,16 @@ describe("PUT /api/bestand: Steuerung je Rolle", () => {
     expect(spur).toContain("betriebsrat-konten +1 -0");
     expect(spur).toContain("pause-gesetzt");
   });
-  it("Schalter CENTRIC_KI_BR_PAUSE aus: der Betriebsrat schreibt nirgends (403 wie bisher), die Leitung kann weiter aufheben", async () => {
-    delete process.env[SCHALTER];
+  it("Schalter CENTRIC_KI_BR_PAUSE=aus: der Betriebsrat schreibt nirgends (403 wie bisher), die Leitung kann weiter aufheben", async () => {
+    process.env[SCHALTER] = "aus";
     try {
       const e = await schreibe("r1", (m) => setze({ ...ki(m), pause: { aktiv: true } })(m));
       expect(e.status).toBe(403);
       expect(ki(await gespeichert()).pause.aktiv).toBe(false);
-      for (const w of ["", "1", "TRUE", "yes"]) {
-        process.env[SCHALTER] = w;
-        const e2 = await schreibe("r1", (m) => setze({ ...ki(m), pause: { aktiv: true } })(m));
-        expect(e2.status, w).toBe(403);
-      }
-    } finally { process.env[SCHALTER] = "true"; }
-    /* Frage „ja“ setzt auch ohne den Schalter eine Leitung-Pause (Betreiberentscheidung 2026-11-26, spät), nicht die Pause des
+    } finally { delete process.env[SCHALTER]; }
+    /* Frage „ja“ setzt auch bei „aus“ eine Leitung-Pause (Betreiberentscheidung 2026-11-26, spät), nicht die Pause des
        Betriebsrats (die bleibt, wie sie war); die Leitung hebt sie wieder auf */
-    delete process.env[SCHALTER];
+    process.env[SCHALTER] = "aus";
     try {
       const vorher = ki(await gespeichert()).pause;
       await schreibe("l1", (m) => setze({ ...ki(m), betriebsratFrage: { antwort: "ja" } })(m));
@@ -230,7 +225,7 @@ describe("PUT /api/bestand: Steuerung je Rolle", () => {
       expect(e.status, e.roh).toBe(200);
       expect(ki(await gespeichert()).leitungPause.aktiv).toBe(false);
       expect(ki(await gespeichert()).pause).toEqual(vorher);
-    } finally { process.env[SCHALTER] = "true"; }
+    } finally { delete process.env[SCHALTER]; }
   });
   it("keine neue Route: /api/ki-steuerung und /ki/steuerung gibt es nicht", async () => {
     for (const p of ["/api/ki-steuerung", "/ki/steuerung"]) {

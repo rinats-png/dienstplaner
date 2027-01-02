@@ -246,7 +246,7 @@ nur synthetische Daten, nur 127.0.0.1.
 `migrationsprobe` am Kandidaten-Digest und keine Probe am Bild. **Nicht geprüft:** W-3 mit vorhandenen Betreibersitzungen im Sitzungsstore; W-6 bei
 vorhandener Epochendatei in `zustand/`; W-4 mit einem eigenen Test auf leerer Ablage (nur die Beobachtung); W-9 beim ersten echten Raum-Schreibvorgang
 im laufenden Server (nur der Test des Speicherkerns); die Prüfung `neu_geschrieben` von `deploy.sh`; alle Zeilen am Kandidaten statt am Integrationskopf.
-**Folge für den Bericht `migration.bericht`:** Das Gate prüft nur, dass das Feld gefüllt ist (G5 Teil B); der Bericht muss aber **wahr** sein. Bei Pfad
+**Folge für den Bericht `migration.bericht`:** Das Gate prüft nur, dass das Feld gefüllt ist (G5 Teil B = statischer Migrationsbericht gegen die Basis, `werkzeug/release-pruefung.mjs` ≈:986-1003; Teil A = RST-5/E6/E7-Staging-Nachweis `migrationsprobe`, ≈:1066-1076); der Bericht muss aber **wahr** sein. Bei Pfad
 0 gehört hinein, dass W-4, W-5, W-1, W-2, W-7 und W-8 auch auf leerem `data/` schreiben (Tabelle 3.2a), W-3, W-6 und W-9 beim Start nichts.
 
 ### 8b. Lücke Gate G5/G6 bei Pfad 0 (Hinweis an den Betreiber, nur Fakten)

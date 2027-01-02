@@ -6,7 +6,7 @@
    K1 a — arbeitswissenschaftliche Empfehlungen nur als Kennzahlen, keine
    Registerregel; K2 c — Abweichung ausweisen UND Freischichten vorschlagen,
    nie automatisch eintragen; K3 a — Hinweis auf die Ausnahmegrundlage für
-   Sonn- und Feiertagsarbeit. Das Modul bleibt „geplant".
+   Sonn- und Feiertagsarbeit. Das Modul ist seit 2026-12-02 „vorlaeufig" (Betreiberentscheidung, Live-Aktivierung).
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -32,10 +32,11 @@ const ZWEI_WOCHE = { gruppen: 2, versatzTage: 7, vollkonti: false, dienste: ["F"
   tage: ["F", "F", "F", "F", "F", "-", "-", "S", "S", "S", "S", "S", "-", "-"] };
 
 describe("Registry", () => {
-  it("das Modul ist registriert, gehört zur Industrie und bleibt bis zur Nutzerentscheidung „geplant“", () => {
+  it("das Modul ist registriert, gehört zur Industrie und ist „vorlaeufig“ (Live-Aktivierung 2026-12-02)", () => {
     const mod = modulVon("kontimodelle");
-    expect(mod.pakete).toEqual(["industrie"]);
-    expect(mod.status).toBe("geplant");
+    expect(mod.pakete).toEqual(["industrie", "logistik", "komplexe_wechselschicht"]);
+    expect(mod.status).toBe("vorlaeufig");
+    expect(mod.abnahme).toMatchObject({ datum: "2026-12-02" });
     expect(mod.regelIds).toEqual([]);        // K1 a: keine Registerregel
     expect(mod.parameter.sollWochenstunden).toMatchObject({ typ: "zahl", vorlaeufig: true });
     expect(pruefeModulRegistry()).toEqual([]);
@@ -125,5 +126,24 @@ describe("Oberfläche", () => {
     expect(html).toContain("42");
     expect(html).toContain("Freischichten");
     expect(uebernommen).toBeNull();
+  });
+});
+
+describe("geteilter Dienst (zweiterAbschnitt) in Konti-Kennzahlen", () => {
+  const GETEILT_DA = {
+    G: { start: "07:00", ende: "11:00", zweiterAbschnitt: { start: "19:30", ende: "23:30" } },
+    GN: { start: "08:00", ende: "12:00", zweiterAbschnitt: { start: "20:00", ende: "02:00" } },
+    F: { start: "06:00", ende: "14:00" },
+  };
+
+  it("berücksichtigt den zweiten Abschnitt bei Ruhezeit (< 11 h), Nachtserie und Sonntagsarbeit", () => {
+    const ruheModell = { tage: ["G", "F"], gruppen: 1, versatzTage: 0, vollkonti: false };
+    expect(kontiKennzahlen(ruheModell, GETEILT_DA).ruheUnter11).toBe(1); // 23:30 -> 06:00 = 6,5 h
+
+    const nachtModell = { tage: ["GN"], gruppen: 1, versatzTage: 0, vollkonti: false };
+    expect(kontiKennzahlen(nachtModell, GETEILT_DA).maxNacht).toBe(1); // 23:00–02:00 = 3 h >= 2 h
+    expect(kontiKennzahlen(nachtModell, GETEILT_DA, { stichtag: "2026-12-26" }).sonntagsarbeit).toBe(true); // Sa -> So 00:00–02:00
+    expect(kontiKennzahlen({ tage: ["GN", "-", "-", "-", "-", "-", "-"], gruppen: 1, versatzTage: 0, vollkonti: false },
+      GETEILT_DA, { stichtag: "2026-12-26" }).sonntagsarbeit).toBe(true); // nur Samstag, ragt in Sonntag
   });
 });

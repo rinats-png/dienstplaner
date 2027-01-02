@@ -251,6 +251,73 @@ describe("erlaubtAusPaket", () => {
   });
 });
 
+describe("W27-05 (54-F10): Komma-Liste mit Paket-Boolean-Fakten (einheit.pool/einheit.vorhanden) ohne P-02-Schwächung", () => {
+  const F10_PAKET = {
+    schemaVersion: "1.0",
+    funktion: "F10",
+    versionen: { schema: "1.0", positivliste: "1.0", engine: "1.0", regelstand: "2026-12", tarifstand: "2026-12" },
+    zeitraum: { von: "2026-12-31", bis: "2027-01-27" },
+    fakten: [
+      { id: "f.0", feld: "einheit.pool", art: "wahr", wert: false, alias: "E_HQWQRVMP" },
+      { id: "f.1", feld: "einheit.vorhanden", art: "wahr", wert: true, alias: "E_HQWQRVMP" },
+      { id: "f.2", feld: "kennzahl.wert", art: "zahl", wert: 140.8, ref: "kapazitaetStunden" },
+      { id: "f.3", feld: "kennzahl.wert", art: "zahl", wert: 0, ref: "qualOhneReserve" },
+    ],
+  };
+
+  it("akzeptiert exakte F10-4-Fakten-Ausgaben mit Boolean-Fakten nach einer Kennzahl in Komma-Liste", () => {
+    const gueltig = [
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.pool: false, einheit.vorhanden: true.",
+      "kapazitaetStunden: 140,8, qualOhneReserve: 0, einheit.pool: false, einheit.vorhanden: true.",
+      "kapazitaetStunden: 140.8 h, qualOhneReserve: 0, einheit.pool: false, einheit.vorhanden: true.",
+      "kapazitaetStunden: 140,8 Stunden, qualOhneReserve: 0, einheit.vorhanden: true, einheit.pool: false.",
+      "kapazitaetStunden: 140.8, einheit.pool: false, einheit.vorhanden: true, qualOhneReserve: 0.",
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.vorhanden ist true, einheit.pool ist false.",
+      "kapazitaetStunden beträgt 140.8, qualOhneReserve beträgt 0, einheit.pool ist false, einheit.vorhanden ist true.",
+      "einheit.pool: false, einheit.vorhanden: true, kapazitaetStunden: 140.8, qualOhneReserve: 0.",
+    ];
+    for (const t of gueltig) {
+      const r = ausgabePruefen({ ausgabe: { text: t }, paket: F10_PAKET, sperrliste: SPERR });
+      expect(r.ok, t).toBe(true);
+    }
+  });
+
+  it("weist fremde Felder, falsche Boolean-Werte, fehlende Paket-Fakten, angeklebte Einheiten und unbelegte Zahlen weiter mit P-02 ab", () => {
+    const gesperrt = [
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, euro: false.",
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, wochen: true.",
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.pool: true.",
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.vorhanden: false.",
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.pool: false, einheit.vorhanden: false.",
+      "einheit.pool: false, einheit.vorhanden: false.",
+      "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.pool: false, euro: true.",
+      "einheit.pool: false, euro: true.",
+      "einheit.pool: true, kapazitaetStunden: 140.8.",
+      "kapazitaetStunden: 140.8h, qualOhneReserve: 0.",
+      "f.2: 140.8, f.3: 0.",
+      "Alter 140.8, einheit.pool: false.",
+      "kapazitaetStunden: 999, qualOhneReserve: 0, einheit.pool: false.",
+    ];
+    for (const t of gesperrt) {
+      const r = ausgabePruefen({ ausgabe: { text: t }, paket: F10_PAKET, sperrliste: SPERR });
+      expect(r.ok, t).toBe(false);
+      expect(r.codes, t).toContain("P-02");
+    }
+
+    const ohneEinheitBool = {
+      ...F10_PAKET,
+      fakten: F10_PAKET.fakten.filter((f) => f.art === "zahl"),
+    };
+    const rOhne = ausgabePruefen({
+      ausgabe: { text: "kapazitaetStunden: 140.8, qualOhneReserve: 0, einheit.pool: false." },
+      paket: ohneEinheitBool,
+      sperrliste: SPERR,
+    });
+    expect(rOhne.ok).toBe(false);
+    expect(rOhne.codes).toContain("P-02");
+  });
+});
+
 describe("Zufallsprobe: nichts Beliebiges aus der Ausgabe wird angenommen", () => {
   it("1000 zufällige Zeichenketten mit Ziffern, Klammern, Tags und Namen bestehen nie, wenn sie ein Verbotenes enthalten", () => {
     let x = 12345;

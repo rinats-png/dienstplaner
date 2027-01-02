@@ -1,0 +1,42 @@
+[
+ [
+  "      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld. Sie filtern die Liste; aus Woche und\n          Monat führt ein Tipp dorthin. */}\n      <div className=\"reiterreihe reiterreihe-umbruch\" style={{ marginBottom: 16 }}>",
+  "      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld */}\n      <div className=\"reiterreihe reiterreihe-umbruch\" style={{ marginBottom: 16 }}>"
+ ],
+ [
+  "            {l}</button>))}\n      </div>\n",
+  "            {l}</button>))}\n      </div>\n"
+ ],
+ [
+  "            {!da && <div className=\"th-frage\">{gewaehlt.t.abwesenheit ? `${abwArt(gewaehlt.t.abwesenheit.art).label} bis ${fDatum(gewaehlt.t.abwesenheit.bis)}`\n              : gewaehlt.t.quelle === \"extern\" ? \"Nicht beschäftigt.\" : gewaehlt.t.quelle === \"entwurf\" ? \"Noch nicht veröffentlicht.\" : \"Kein Dienst.\"}</div>}\n",
+  ""
+ ],
+ [
+  "                </>) : gewaehlt.datum < heute() ? null : gewaehlt.frage ? (<>",
+  "                </>) : gewaehlt.frage ? (<>"
+ ],
+ [
+  "<MBlatt offen={blatt === \"melden\"} onClose={() => setBlatt(null)} titel=\"Benachrichtigungen\">",
+  "<MBlatt offen={blatt === \"melden\"} onClose={() => setBlatt(null)} titel=\"Mitteilungen\">"
+ ],
+ [
+  "    .filter((s) => s.stand === \"abgelaufen\" || s.stand === \"laeuft_ab\" || s.stand === \"fehlt\");",
+  "    .filter((s) => s.stand === \"abgelaufen\" || s.stand === \"laeuft_ab\");"
+ ],
+ [
+  "nachweise.map((x) => `${x.qual.name} ${x.stand === \"abgelaufen\" ? \"abgelaufen\" : x.stand === \"fehlt\" ? \"fehlt\" : \"läuft bald ab\"}`).join(\", \")",
+  "nachweise.map((x) => x.qual.name).join(\", \")"
+ ],
+ [
+  "s.stand === \"laeuft_ab\" || s.stand === \"fehlt\" ? \"warn\" : \"ok\";",
+  "s.stand === \"laeuft_ab\" ? \"warn\" : \"ok\";"
+ ],
+ [
+  "s.stand === \"laeuft_ab\" ? \"bald\" : s.stand === \"fehlt\" ? \"fehlt\" : \"abgelaufen\"}",
+  "s.stand === \"laeuft_ab\" ? \"bald\" : \"abgelaufen\"}"
+ ],
+ [
+  "onClick={() => { setSchnell(id); setAnsicht(\"liste\"); }}",
+  "onClick={() => setSchnell(id)}"
+ ]
+]

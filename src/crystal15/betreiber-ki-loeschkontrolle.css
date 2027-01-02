@@ -1,0 +1,112 @@
+/* Crystal 1.5 — Betreiber-Bereich: DATENSCHUTZ UND KI-LÖSCHKONTROLLE.
+   Ausschließlich --v4-* Tokens, 0 Farb-Literale, 0 Form-Literale. */
+
+.c15-kilk-seite {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.c15-kilk-aktionen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.c15-kilk-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+}
+
+.c15-kilk-hinweis {
+  color: var(--v4-text);
+  background: var(--v4-flaeche);
+  border-top: 1px solid var(--v4-line);
+  border-left: 3px solid var(--v4-danger);
+  padding: 12px var(--pad-x, 20px);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.c15-kilk-fehler {
+  color: var(--v4-danger);
+  background: var(--v4-danger-light);
+  border-left: 3px solid var(--v4-danger);
+  padding: 12px var(--pad-x, 20px);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.c15-kilk-kpi-zeile {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  padding: 14px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+}
+
+.c15-kilk-kpi {
+  display: grid;
+  gap: 4px;
+}
+
+.c15-kilk-kpi-label {
+  color: var(--v4-dim);
+  font-size: 12px;
+}
+
+.c15-kilk-kpi-wert {
+  color: var(--v4-text);
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.c15-kilk-zeile {
+  display: grid;
+  gap: 10px;
+  padding: 14px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  overflow-wrap: anywhere;
+}
+
+.c15-kilk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--v4-dim);
+}
+
+.c15-kilk-titel {
+  color: var(--v4-text);
+  font-weight: 620;
+  font-size: 14px;
+}
+
+.c15-kilk-dialog {
+  display: grid;
+  gap: 12px;
+  padding: 16px var(--pad-x, 20px);
+  border-top: 1px solid var(--v4-line);
+  background: var(--v4-bg);
+}
+
+.c15-kilk-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--v4-text);
+  line-height: 1.45;
+}
+
+.c15-kilk-status {
+  color: var(--v4-dim);
+  font-size: 13px;
+  padding: 0 var(--pad-x, 20px) 12px;
+}

@@ -78,28 +78,65 @@ const ohneModelle = (m) => { const n = kopie(m); delete n.schichtmodelle; n.pers
 
 /* ======================================================================== */
 describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODELL_WIRKUNG", () => {
-  it("W1 schichtmodellWirkungVerbinden liest die Umgebung bei jedem Aufruf; nur genau „true“ schaltet ein", async () => {
+  it("W1 schichtmodellWirkungVerbinden liest die Umgebung bei jedem Aufruf; Vorgabe an (§ 7.3), nur genau „aus“ schaltet ab, _AB bleibt fail-closed", async () => {
     const W = await import("../server/lib/schichtmodell-wirkung.mjs");
     const vorher = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
     try {
       W.schichtmodellWirkungVerbinden();
+      /* Ohne gültigen Stichtag bleibt auch die Vorgabe AN fail-closed aus. */
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
+      expect(FP.schichtmodellWirkungAktiv()).toBe(false);
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = "2027-02-01";
+      expect(FP.schichtmodellWirkungAktiv()).toBe(false);
       for (const w of [undefined, "", "1", "TRUE", "yes", " true", "true ", "an"]) {
         if (w === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = w;
-        expect(FP.schichtmodellWirkungAktiv(), String(w)).toBe(false);
+        expect(FP.schichtmodellWirkungAktiv(), String(w)).toBe(true);
       }
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "true";
+      /* P2-27 (Variante B): ohne gültigen Stichtag wirkt „true“ nicht (fail-closed). */
+      /* E-9 (2026-12-03): auch ein Tag mitten im Monat oder vor 2027-01-01 ist kein zulässiger Stichtag. */
+      for (const ab of [undefined, "", "2027-02-30", "2027-1-5", "morgen", "2027-01-10T00:00", "2027-01-10", "2026-12-01"]) {
+        if (ab === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = ab;
+        expect(FP.schichtmodellWirkungAktiv(), String(ab)).toBe(false);
+      }
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-02-01 ";
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
-      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
+      /* P16 (Stabilisierung 15.12.2026): ohne Betrieb gibt es am Server keine Wirkung und keinen Stichtag — der allgemeine
+         Stichtag umginge sonst die Freigabe je Betrieb (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE, fail-closed). Vorher stand hier
+         der allgemeine Stichtag; geprüft wird jetzt beides: ohne Betrieb gesperrt, mit freigegebenem Betrieb gilt der Stichtag. */
+      expect(FP.schichtmodellStichtag()).toBeNull();
+      expect(FP.schichtmodellWirkungAm("2027-02-01")).toBe(false);
+      expect(FP.schichtmodellWirkungAm("2027-02-01", null)).toBe(false);
+      const SP = await import("../server/lib/schichtmodell-sperre.mjs");
+      const vorherB = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE;
+      try {
+        process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "raum-a/b1=2027-02-01";
+        const mB = { id: "b1", [SP.WIRKUNG_AB_FELD]: "2027-02-01" };
+        SP.imWirkungsRaum("raum-a", () => {
+          expect(FP.schichtmodellStichtag(mB)).toBe("2027-02-01");
+          expect(FP.schichtmodellWirkungAm("2027-01-31", mB)).toBe(false);
+          expect(FP.schichtmodellWirkungAm("2027-02-01", mB)).toBe(true);
+        });
+        /* nicht freigegebener Betrieb: gesperrt */
+        SP.imWirkungsRaum("raum-a", () => expect(FP.schichtmodellWirkungAm("2027-02-01", { ...mB, id: "b2" })).toBe(false));
+      } finally {
+        if (vorherB === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = vorherB;
+      }
+      process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = "aus";
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);                   // ohne Neustart wieder aus
     } finally {
       if (vorher === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG = vorher;
+      delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB;
     }
   });
   it("W2 Server-Prozess und Datenweg binden den Einstieg ein (Quelltext); der Einstieg selbst setzt nur die Quelle", () => {
     expect(quelle("../server.mjs")).toMatch(/import "\.\/server\/lib\/schichtmodell-wirkung\.mjs";/);
     expect(quelle("../server/funktionen/daten.mjs")).toMatch(/import "\.\.\/lib\/schichtmodell-wirkung\.mjs";/);
     const q = quelle("../server/lib/schichtmodell-wirkung.mjs");
-    expect(q).toContain("schichtmodellWirkungSetzen(schichtmodellWirkungAn)");
+    expect(q).toContain("schichtmodellWirkungSetzen(schichtmodellWirkungWirksam)");
+    expect(q).toContain("schichtmodellStichtagSetzen(stichtagJeBetrieb)");   // E-9: Wirkungsbeginn je Betrieb (schichtmodell-sperre.mjs)
     expect(q).not.toMatch(/schichtmodellWirkungSetzen\(\s*true/);           // nie fest eingeschaltet
   });
   it("W3 Vorgabe bleibt AUS: .env.example nur auskommentiert, kein Workflow setzt den Schalter", () => {
@@ -133,8 +170,9 @@ describe("C. Client: der Merker kommt allein aus der Antwort des Servers", () =>
     FP2.schichtmodellWirkungSetzen(false);
     return { aktiv, r, m };
   }
-  it("C1 GET mit schichtmodellWirkung: true → an; ohne Angabe oder anderer Wert → aus (fail-closed)", async () => {
-    expect((await gelesen({ schichtmodellWirkung: true })).aktiv).toBe(true);
+  it("C1 GET mit schichtmodellWirkung: true und Stichtag → an; ohne Angabe, ohne Stichtag (P2-27) oder anderer Wert → aus (fail-closed)", async () => {
+    expect((await gelesen({ schichtmodellWirkung: true, schichtmodellWirkungAb: "2000-01-01" })).aktiv).toBe(true);
+    expect((await gelesen({ schichtmodellWirkung: true })).aktiv).toBe(false);
     expect((await gelesen({})).aktiv).toBe(false);
     for (const w of ["true", 1, {}, null]) expect((await gelesen({ schichtmodellWirkung: w })).aktiv, String(w)).toBe(false);
   });
@@ -323,7 +361,7 @@ describe("S. Auslöser der Schutzrechnung bei geänderten Modellen und Zuordnung
     const q = quelle("../server/lib/schutzdurchsetzung.mjs");
     expect(q).toMatch(/schichtmodellPlanfelder\(\)/);
     aus(); expect(FP.schichtmodellPlanfelder()).toEqual({ betrieb: [], person: [] });
-    an(); expect(FP.schichtmodellPlanfelder()).toEqual({ betrieb: ["schichtmodelle"], person: ["schichtmodellZuordnungen"] });
+    an(); expect(FP.schichtmodellPlanfelder()).toEqual({ betrieb: ["schichtmodelle", "schichtmodellFassungen"], person: ["schichtmodellZuordnungen"] });
   });
 });
 

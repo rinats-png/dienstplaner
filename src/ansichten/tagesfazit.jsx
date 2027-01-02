@@ -10,6 +10,16 @@ import { NUM } from "../ui/thema.js";
  * hier bereits verstanden und kann die Ansicht schließen.
  */
 export function Tagesfazit({ lage, onTag }) {
+  if (!lage.tage.length && lage.mitBedarf === false) {
+    return (
+      <Hinweisband ton="accent" titel={<>Für diesen Monat ist kein Bedarf festgelegt.{" "}
+        <span style={{ fontWeight: 400, color: C.dim }}>Ob der Dienstplan ausreichend besetzt ist, lässt sich deshalb nicht sagen. Der Bedarf steht bei den Dienstarten.</span></>} />);
+  }
+  if (!lage.tage.length && lage.ohneBedarf) {
+    return (
+      <Hinweisband ton="accent" titel={<>Keine Unterschreitung, wo ein Bedarf festgelegt ist.{" "}
+        <span style={{ fontWeight: 400, color: C.dim }}>Für einen Teil der Dienste ist kein Bedarf festgelegt.</span></>} />);
+  }
   if (!lage.tage.length) {
     return (
       <Hinweisband ton="ok" titel={<>Der Monat ist durchgehend besetzt.{" "}

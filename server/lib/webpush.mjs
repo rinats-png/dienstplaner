@@ -20,6 +20,8 @@
    ========================================================================== */
 
 import { pushEndpunktErlaubt } from "./pushziel.mjs";
+import { pushBetriebBeobachten } from "./push-betrieb.mjs";
+import { retryAfterSekunden } from "./post.mjs";
 
 /* Die Positivliste der Push-Dienste hat genau eine Quelle: ./pushziel.mjs
    (SI-01 + WP-30 + Parser-Gleichlauf S1). Hier nur weitergereicht, damit
@@ -63,12 +65,21 @@ async function pushBibliothek() {
  * @param {string} titel
  * @param {string} text
  * @param {string|null} ziel
- * @param {{topic?: string, dringend?: boolean}} [opt]  dringend: Urgency „high“ (Notruf, dringende Arten — Nachtrag 2, F4)
+ * @param {{topic?: string, dringend?: boolean, jetzt?: number}} [opt]  dringend: Urgency „high“ (Notruf, dringende Arten — Nachtrag 2, F4)
  * @returns {Promise<{ok: boolean, trocken?: boolean, erloschen?: boolean, klasse?: string, status?: number, fehler?: string}>}
  */
 export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
-  const oeff = process.env.VAPID_PUBLIC, priv = process.env.VAPID_PRIVATE;
-  if (!oeff || !priv) return { ok: true, trocken: true };
+  /* PUSH-1: Sicherheitsabschaltung — kein Web Push verlässt den Server, für keinen Aufrufer (lib/push-betrieb.mjs).
+     Kein Netz, keine Bibliothek; „gesperrt“ ist weder Trockenlauf noch Zustellung. */
+  if (pushBetriebBeobachten().zustellungGesperrt) return { ok: false, erloschen: false, klasse: "gesperrt", fehler: "push-gesperrt" };
+  const jetztMs = typeof opt.jetzt === "number" && Number.isFinite(opt.jetzt) ? opt.jetzt : Date.now();
+  if (anmeldung && typeof anmeldung === "object" && anmeldung.expirationTime !== undefined && anmeldung.expirationTime !== null
+    && (!Number.isFinite(anmeldung.expirationTime) || anmeldung.expirationTime <= jetztMs)) {
+    return { ok: false, erloschen: true, klasse: "erloschen", fehler: "push-abo-abgelaufen" };
+  }
+  const oeff = (process.env.VAPID_PUBLIC || "").trim(), priv = (process.env.VAPID_PRIVATE || "").trim();
+  if (!oeff && !priv) return { ok: true, trocken: true };
+  if (!oeff || !priv) return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" };
   /* Nie einen Host ansprechen, der kein Push-Dienst ist (SI-01) — auch nicht
      für Anmeldungen, die vor dieser Prüfung gespeichert wurden. „erloschen“:
      der Versand behandelt die Anmeldung dann wie eine abgelaufene. */
@@ -78,23 +89,40 @@ export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
   if (!bib) return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "push-modul" };
   /** @type {any} */
   let wecker;
+  /* W5: setVapidDetails prüft Kontakt (mailto:/https:) und Schlüssellängen und wirft vor jeder Verbindung.
+     Ein solcher Fehler liegt an der .env, nicht am Netz: Konfiguration, ohne den Text der Bibliothek. */
+  const kontakt = String(process.env.VAPID_KONTAKT ?? "").trim() || "mailto:kein-kontakt@example.invalid";
   try {
-    bib.setVapidDetails(
-      process.env.VAPID_KONTAKT || "mailto:kein-kontakt@example.invalid", oeff, priv);
+    bib.setVapidDetails(kontakt, oeff, priv);
+  } catch {
+    return { ok: false, erloschen: false, klasse: "konfiguration", fehler: "vapid" };
+  }
+  try {
     const zeitUm = new Promise((_, nein) => {
       wecker = setTimeout(() => nein(Object.assign(new Error("zeitueberschreitung"), { zeitUm: true })), PUSH_FRIST_MS + 1000);
+      if (wecker && typeof wecker.unref === "function") wecker.unref();
     });
-    await Promise.race([bib.sendNotification(anmeldung,
+    const sendP = Promise.resolve().then(() => bib.sendNotification(anmeldung,
       JSON.stringify({ titel, text, ziel }),
       { TTL: 24 * 60 * 60, urgency: opt.dringend ? "high" : "normal", timeout: PUSH_FRIST_MS,
-        ...(opt.topic ? { topic: opt.topic } : {}) }), zeitUm]);
+        ...(opt.topic ? { topic: opt.topic } : {}) }));
+    sendP.catch(() => {});
+    await Promise.race([sendP, zeitUm]);
     return { ok: true };
   } catch (e) {
     const status = e && Number.isInteger(e.statusCode) ? e.statusCode : undefined;
     const klasse = status === undefined ? "temporaer" : pushKlasse(status);
+    const retryRaw = e && e.headers && (e.headers["retry-after"] || e.headers["Retry-After"]);
+    const retryAfterS = (status === 429 || status === 503) ? retryAfterSekunden(retryRaw, 3600) : undefined;
     /* Nur der Statuscode — der Text des Dienstes enthält den Endpunkt. */
-    return { ok: false, erloschen: klasse === "erloschen", klasse, status,
-      fehler: status !== undefined ? `http-${status}` : e && e.zeitUm ? "zeit" : "netz" };
+    return {
+      ok: false,
+      erloschen: klasse === "erloschen",
+      klasse,
+      status,
+      fehler: status !== undefined ? `http-${status}` : e && e.zeitUm ? "zeit" : "netz",
+      ...(retryAfterS !== undefined ? { retryAfterS } : {}),
+    };
   } finally {
     clearTimeout(wecker);
   }

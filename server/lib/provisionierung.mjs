@@ -68,21 +68,38 @@
    Betrieb beweist nichts und wird hier nie gelesen.
    ========================================================================== */
 
+import { selbststartJeTag } from "./selbststart-grenze.mjs";
 import { randomBytes } from "node:crypto";
+import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
+import { bestandSchreiben, bestandLesen, bestandLesenStreng, bestandKernLesenStreng, raumBelegt } from "./bestand.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
-import { unterRaumsperre } from "./raumsperre.mjs";
+import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
+import { PILOT_FREITAGE } from "./testbetrieb.mjs";
+import {
+  dublettenPruefen,
+  kandidatenAusKern,
+  merkmaleLaden,
+  merkmaleSpeichern,
+  fallSpeichern,
+  neueFallId,
+  pilotHistorieAusMandant,
+} from "./dublettenpruefung.mjs";
 import {
   accountLesenPerId, accountAendern, testbetriebOffen, testbetriebVerbrauchen,
-  profilPruefen, mitgliedschaftAnlegen, mitgliedschaftLesen,
-  raummitgliedSchluessel,
+  profilPruefen, mitgliedschaftAnlegen, mitgliedschaftLesenStreng,
+  raummitgliedSchluessel, accountSchluessel,
 } from "./accounts.mjs";
+import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { ersteinrichtungscodeAnlegen } from "./zugangscode-ersteinrichtung.mjs";
 import { erstleitungRegimeVermerken } from "./erstleitung.mjs";
+import { istDemoStand } from "./einwilligung.mjs";
+import { BRANCHEN } from "./branchen.mjs";
+import { pilotStartVerknuepfen } from "./pilot-start.mjs";
+export { pilotStartVerknuepfen };
 
 const TAG_MS = 86400000;
 
@@ -94,26 +111,15 @@ const grundVon = (e) => (e && "grund" in e ? String(e.grund) : "");
 /* --------------------------------------------------------------------------
    RAUMKENNUNG
 
-   Wortwörtlich aus starten.mjs hierher gezogen, damit beide Wege dieselbe
-   Kennung bilden. Lesbarer Anteil aus dem Betriebsnamen, damit ein
-   Betreiber in seiner Konsole erkennt, wovon er spricht; danach fünf
-   Zeichen aus dem verwechslungsarmen Alphabet.
-
-   Der Zufallsanhang ist kein Geheimnis und soll keines sein: Ein Raumname
-   allein öffnet nichts. Er verhindert Kollisionen und macht den Namen nicht
-   erratbar genug, um ihn durchzuprobieren.
+   S-7 (Betreiberentscheidung 03.12.): Die Kennung eines neuen Selbststart-Raums ist zufällig und enthält keinen Teil
+   des Betriebsnamens (raumkennung.mjs). Bis dahin stand ein lesbarer Anteil aus dem Namen darin; bestehende Räume
+   behalten ihre Kennung. Die Vorsilbe „t-“ bleibt, weil testraum.mjs und kundenraumschutz.mjs Selbststart-Räume an
+   ihr erkennen. Der Betreiber erkennt den Raum an dem Namen, den die Konsole neben der Kennung zeigt.
    -------------------------------------------------------------------------- */
 
-const RAUM_ALPHABET = "acdefghjkmnpqrtuvwxy34679";
-
-/** Ein lesbarer Raumname aus dem Betriebsnamen, mit Zufallsanhang. */
+/** Die Kennung eines neuen Selbststart-Raums; `name` wird nur gemieden, nie verwendet. */
 export function raumKennung(name) {
-  const rein = String(name || "betrieb").toLowerCase()
-    .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 28) || "betrieb";
-  const anhang = Array.from(randomBytes(5))
-    .map((b) => RAUM_ALPHABET[b % RAUM_ALPHABET.length]).join("");
-  return `t-${rein}-${anhang}`;
+  return neueRaumKennung("t", name);
 }
 
 /** Eine Personenkennung nach dem Muster der Anwendung — aber aus dem
@@ -161,11 +167,16 @@ export async function testbetriebAnlegen(store, { name, branche, email, land,
     name: /** @type {string} */ (name), branche,
     email: /** @type {string} */ (email), land,
     raum: kennung, laeuftAb: laeuftAb.toISOString(), selbstAngelegt: true,
+    tarif: "basis",
   });
+  /* ANW-T01-1: Das Stundenkonto eines neuen Betriebs beginnt mit der Anlage — kein Soll für die Zeit davor
+     (stundenkonto-beginn.mjs). Verschieben kann es die Leitung (rechte.mjs kontobeginnZusammen). Hier und nicht in
+     leerbetrieb.mjs, dessen Ausgabe für Bestandsvergleiche byte-genau gepinnt ist. */
+  leer.mandanten[0].einstellungen = { ...leer.mandanten[0].einstellungen, kontobeginn: betriebstag(start) };
   const personen = personenBauen ? personenBauen(leer.mandanten[0]) : null;
   if (personen && personen.length) leer.mandanten[0].personen = personen;
 
-  /* Bei fünf Zufallszeichen praktisch ausgeschlossen, aber geprüft wird
+  /* Bei 16 Zufallszeichen (raumkennung.mjs) praktisch ausgeschlossen, aber geprüft wird
      trotzdem — und ein belegter Raum wird niemals überschrieben. Prüfung
      und Anlegen unter einer Sperre (raumsperre.mjs): Zwei gleichzeitige
      Anlagen desselben Raums sahen sonst beide einen freien Raum, und die
@@ -241,6 +252,59 @@ export function leitungsperson(profil, einheitId) {
 }
 
 /* --------------------------------------------------------------------------
+   PERSONEN HINTER DEN SELBSTSTART-CODES (Befund W1-L1, Live-Prüfung 2026-12-03)
+
+   Der öffentliche Selbststart (funktionen/starten.mjs) gibt Codes für Leitung,
+   Planung und auf Wunsch Schichtverantwortung, Beschäftigte, Betriebsrat aus.
+   Bis 2026-12 trug nur der Leitungscode eine Person (als Erstanmeldecode,
+   erstleitung.mjs); die übrigen öffneten in der Oberfläche nichts („Ihr Zugang
+   ist keiner Person zugeordnet“). Jetzt entsteht je Code eine Person — im
+   selben Schreibvorgang wie der Betrieb, wie die Leitungsperson des
+   Accountwegs oben.
+
+   Datenschutz: keine erfundenen Klarnamen. Nachname ist eine feste
+   Bezeichnung der Rolle („… (bitte umbenennen)“), Vorname und E-Mail bleiben
+   leer; die Kontaktadresse des Betriebs wird nie übernommen. Die Leitung
+   benennt die Personen unter „Personal“ um oder ersetzt sie. Platzhalter
+   stehen nicht im Schichtdienst, damit kein Plan sie verplant — außer den
+   Beschäftigten (Telefonansicht, siehe unten).
+   -------------------------------------------------------------------------- */
+
+/** Feste Bezeichnung je Rolle — der Leitung ohne Zusatz, wie die Erstanmeldung (erstleitung.mjs, BEZEICHNUNG). */
+export const SELBSTSTART_BEZEICHNUNG = Object.freeze({
+  leitung: "Organisationsleitung",
+  planer: "Planung (bitte umbenennen)",
+  subplaner: "Schichtverantwortung (bitte umbenennen)",
+  mitarbeiter: "Beschäftigte (bitte umbenennen)",
+  betriebsrat: "Betriebsrat (bitte umbenennen)",
+});
+
+/**
+ * Je Rolle eine Person für den neuen Betrieb, in der Reihenfolge der Rollen. Unbekannte Rollen: keine Person.
+ * Bereich: Leitung, Planung und Betriebsrat „ALLE“ (wie die Oberfläche sie vergibt), Schichtverantwortung und
+ * Beschäftigte die einzige Einheit (rechte.mjs, eigeneEinheit: „ALLE“ zählt dort nicht als Bereich).
+ * @param {string} einheitId
+ * @param {string[]} rollen
+ */
+export function selbststartPersonen(einheitId, rollen) {
+  const vergeben = new Set();
+  return rollen.filter((r) => Object.prototype.hasOwnProperty.call(SELBSTSTART_BEZEICHNUNG, r)).map((rolle) => {
+    /* Ohne `einfuehrung`: wie die Person der bisherigen Erstanmeldung (erstleitung.mjs, erstleitungPerson) — die
+       Oberfläche öffnet sonst bei jeder Rolle den Einführungsassistenten der Leitung über der Anwendung. */
+    const p = leitungsperson({ vorname: "", nachname: SELBSTSTART_BEZEICHNUNG[rolle] }, einheitId);
+    delete p.einfuehrung;
+    /* Doppelte Kennungen sind bei 28 Bit Zufall unwahrscheinlich — ausgeschlossen werden sie trotzdem. */
+    while (vergeben.has(p.id)) p.id = neuePersonId();
+    vergeben.add(p.id);
+    const funktion = rolle === "leitung" ? p.funktion : SELBSTSTART_BEZEICHNUNG[rolle];
+    const bereich = rolle === "subplaner" || rolle === "mitarbeiter" ? einheitId : "ALLE";
+    /* Befund W1-L3 (Live-Prüfung 2026-12-03): Beschäftigte im Schichtdienst — nur so öffnet die Oberfläche ihnen die
+       Telefonansicht mit Reitern (App.jsx, nurMitarbeiter); wer sie anlegt, will genau diese Sicht ausprobieren. */
+    return { ...p, funktion, rolle, bereich, imSchichtdienst: rolle === "mitarbeiter" };
+  });
+}
+
+/* --------------------------------------------------------------------------
    EINE REIHE JE ACCOUNT
 
    Achte Aufrufe für denselben Menschen dürfen nicht acht Betriebe ergeben.
@@ -279,11 +343,12 @@ const textVon = (e) => String((e && e.message) || e || "unbekannt").slice(0, 200
  *
  * @returns {Promise<{ok: boolean, grund?: string}>}
  */
-export async function zurueckrollen(store, sitzungen, accountId, raum) {
+export async function zurueckrollen(store, sitzungen, accountId, raum, opt = undefined) {
   let fehler = null;
   try {
+    const kiOpt = opt && typeof opt.kiBereinigen === "function" ? { kiBereinigen: opt.kiBereinigen } : undefined;
     /* Unter der Sperre des Raums — wie jede Löschung (raumsperre.mjs). */
-    const e = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum));
+    const e = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum, kiOpt));
     if (!e.vollstaendig) {
       fehler = e.fehler.map((f) => `${f.schluessel}: ${f.grund}`).join("; ").slice(0, 300);
     }
@@ -296,6 +361,411 @@ export async function zurueckrollen(store, sitzungen, accountId, raum) {
     catch (e) { fehler = `Vermerk blieb stehen: ${textVon(e)}`; }
   }
   return fehler ? { ok: false, grund: fehler } : { ok: true };
+}
+
+/** Höchstzahl der Einträge in der Nachfassliste (die neuesten bleiben). */
+export const SELBSTSTARTS_MAX = 500;
+
+/**
+ * Vermerk in der Betreiber-Nachfassliste `selbststarts` — für den öffentlichen
+ * Selbststart (funktionen/starten.mjs) und den Testbetrieb über ein Konto
+ * (funktionen/anmeldung.mjs), mit genau denselben Feldern. Keine Zugangscodes,
+ * keine Kontokennung, kein Name einer Person; `email` nur, wenn der
+ * Selbststart sie ausdrücklich angegeben hat (sonst null), `herkunft` ist die
+ * gehashte Kennung der Herkunft (schutz.mjs, kennung).
+ * @param {any} store  Ablage „centric"
+ * @param {{raum: string, name: unknown, branche: string, email?: unknown, zugaenge: number,
+ *   angelegt: string, laeuftAb: string, herkunft: string, einwilligung?: {stand: string, texte: string[], am: string}|null, demo?: boolean}} e
+ */
+export async function selbststartVermerken(store, { raum, name, branche, email = null, zugaenge, angelegt, laeuftAb, herkunft, einwilligung = null, demo = false }) {
+  await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
+    const liste = (await store.get("selbststarts", { type: "json" })) || [];
+    liste.unshift({
+      raum, name: String(name).trim(), branche,
+      email: email ? String(email).trim() : null,
+      zugaenge, angelegt,
+      laeuftAb, herkunft,
+      /* Nachweis der Zustimmung zu den Rechtstexten (einwilligung.mjs): Stand, Textkennungen, Zeitpunkt — kein Personenbezug. */
+      ...(einwilligung ? { einwilligung } : {}),
+      /* B1 (18.12.2026): ein Betrieb der Demo-Registrierung ist als solcher gekennzeichnet (Betreiberliste). */
+      ...(demo ? { demo: true } : {}),
+    });
+    await store.setJSON("selbststarts", liste.slice(0, SELBSTSTARTS_MAX));
+  });
+}
+
+/* --------------------------------------------------------------------------
+   W6e (Bedingung 3 aus dem Review W6d): EIN ANSPRUCH JE POSTFACH, UND EINE TAGESGRENZE
+
+   Der Anspruch hing am Konto, das Konto an der Adresse — und „max+1@…",
+   „max+2@…" sind für den Mailanbieter dasselbe Postfach, für CENTRIC drei
+   Konten mit drei Testbetrieben. Deshalb zählt der Anspruch je
+   Anspruchsadresse: kleingeschrieben, ohne +tag; bei gmail.com und
+   googlemail.com zusätzlich ohne Punkte im lokalen Teil (Google stellt
+   „m.a.x@gmail.com" an „max@gmail.com" zu, dokumentiert; ohne diese Regel
+   ergäbe eine Gmail-Adresse Hunderte Varianten). Bei anderen Anbietern
+   bleiben Punkte: Dort sind „m.a.x" und „max" verschiedene Menschen, und
+   eine Zusammenlegung nähme dem zweiten seinen Anspruch.
+
+   Vermerkt wird `testanspruch:<gepfefferter Prüfwert>` mit der Kontokennung —
+   nie die Adresse. Dasselbe Konto darf einen abgebrochenen Vorgang erneut
+   versuchen; ein anderes Konto derselben Anspruchsadresse nicht.
+
+   Dazu eine Tagesobergrenze (UTC) für Konto-Testbetriebe insgesamt:
+   KONTO_TESTBETRIEBE_JE_TAG, änderbar über CENTRIC_KONTO_TESTBETRIEBE_JE_TAG.
+   Catch-all-Domänen liefern beliebig viele echte Postfächer; die Grenze
+   deckelt, was daraus an Räumen entsteht. Fail-closed: Ist der Zähler nicht
+   lesbar oder nicht schreibbar, entsteht kein Betrieb.
+   -------------------------------------------------------------------------- */
+
+/** Vorgabe: Konto-Testbetriebe je Tag (UTC), insgesamt. */
+export const KONTO_TESTBETRIEBE_JE_TAG = 50;
+
+/** Die geltende Tagesgrenze. Nur ganze Zahlen ≥ 0; alles andere gilt als Vorgabe. */
+export function kontoTestbetriebeJeTag(env = process.env) {
+  const roh = env.CENTRIC_KONTO_TESTBETRIEBE_JE_TAG;
+  if (roh === undefined || roh === "" || !/^\d+$/.test(String(roh).trim())) return KONTO_TESTBETRIEBE_JE_TAG;
+  return Number(String(roh).trim());
+}
+
+/* --------------------------------------------------------------------------
+   SELBSTSTART-1 (Option B): TAGESGRENZE FÜR DEN ÖFFENTLICHEN SELBSTSTART
+
+   POST /starten bremst je Herkunft (3 je Stunde) und insgesamt (60 je Stunde). Ein verteilter, langsamer Ansturm
+   bliebe darunter und legte über Tage beliebig viele Räume an. Deshalb eine Tagesobergrenze (UTC) insgesamt, wie bei
+   den Konto-Testbetrieben: SELBSTSTART_JE_TAG. Der Wert 50 ist ein Platzhalter bis zur Betreiberentscheidung
+   (SELBSTSTART-R3); er steht im Code, nicht in der Umgebung (kein neuer Umgebungsname vor der Freigabe, deploy/ bleibt
+   unberührt) und ändert sich mit der Entscheidung per Commit. Fail-closed: Ist der Zähler
+   nicht lesbar oder nicht schreibbar, entsteht kein Betrieb. Gezählt wird, bevor angelegt wird; ein später
+   scheiternder Versuch gibt den Platz nicht zurück (so kann man die Grenze nicht durch Fehlversuche umgehen).
+   -------------------------------------------------------------------------- */
+/** Schlüssel des Tageszählers des Selbststarts für einen UTC-Tag (JJJJ-MM-TT). */
+export const selbststartTagSchluessel = (tag) => `selbststart-tag:${tag}`;
+
+/**
+ * Einen Platz der Tagesgrenze belegen.
+ * @param {any} store
+ * @param {{jetzt?: () => number}} [o]
+ * @returns {Promise<{ok: true}|{ok: false, grund: "tagesgrenze"|"tagesgrenze-nicht-pruefbar"}>}
+ */
+export async function selbststartTagReservieren(store, { jetzt = Date.now } = {}) {
+  return nacheinander("selbststart-tag", async () => {
+    const ts = selbststartTagSchluessel(new Date(jetzt()).toISOString().slice(0, 10));
+    let z;
+    try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+    /* Fail-closed (C1): Fehlt der Zähler ganz (null/undefined), beginnt der Tag bei 0. Ist er da, aber unlesbar oder falsch
+       typisiert (kein Objekt mit nichtnegativer ganzer Zahl n), ist die Grenze nicht prüfbar: kein Betrieb, der Zähler bleibt. */
+    if (z !== null && z !== undefined && !(typeof z === "object" && Number.isSafeInteger(z.n) && z.n >= 0))
+      return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+    const n = z ? z.n : 0;
+    if (n >= selbststartJeTag()) return { ok: false, grund: "tagesgrenze" };
+    try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+    return { ok: true };
+  });
+}
+
+const GMAIL = new Set(["gmail.com", "googlemail.com"]);
+
+/**
+ * Die Adresse, an der der Testbetrieb-Anspruch hängt; null bei unbrauchbarer Adresse.
+ * @param {unknown} email
+ * @returns {string|null}
+ */
+export function anspruchsAdresse(email) {
+  const m = mailNormieren(email);
+  if (!mailBrauchbar(m)) return null;
+  let [lokal, domain] = m.split("@");
+  const plus = lokal.indexOf("+");
+  if (plus > 0) lokal = lokal.slice(0, plus);
+  if (GMAIL.has(domain)) { domain = "gmail.com"; lokal = lokal.replace(/\./g, "") || lokal; }
+  return `${lokal}@${domain}`;
+}
+
+const anspruchSchluessel = (adresse) => `testanspruch:${accountSchluessel(adresse).slice("account:".length)}`;
+/** Schlüssel des Tageszählers der Konto-Testbetriebe für einen UTC-Tag (JJJJ-MM-TT); auch für die Überwachung. */
+export const testbetriebeTagSchluessel = (tag) => `testbetriebe-tag:${tag}`;
+const tagSchluessel = (ms) => testbetriebeTagSchluessel(new Date(ms).toISOString().slice(0, 10));
+
+/* W205 (A-8 „Missbrauchsschutz Testbetriebe minimiert 12 Monate“): Der Vermerk hält nur Kontokennung und Zeit. Nach
+   TESTANSPRUCH_MONATE geht er im Datenschutzlauf (datenschutzlauf.mjs) — an der Regel `testanspruch` der Löschtafel
+   (loeschregeln.mjs, S-8), heute VORLÄUFIG: gezählt und zurückgehalten, gelöscht erst nach Bestätigung durch den
+   Betreiber und nur im Modus „an“. Ein Vermerk ohne lesbare Zeit bleibt (fail-closed). Danach kann dieselbe
+   Adresse wieder einen Testbetrieb bekommen — der alte Raum ist dann längst gelöscht (30 + 90 Tage, aufraeumen.mjs). */
+export const TESTANSPRUCH_MONATE = 12;
+
+/**
+ * Abgelaufene Anspruchsvermerke zählen (Vorschau, zurückgehalten) oder löschen. Wirft nie; Fehler stehen im Vermerk.
+ * @param {any} store @param {{jetzt: Date, loeschen: boolean, zurueckhalten?: boolean, vermerk: any, abbruch?: () => boolean}} o
+ * @returns {Promise<boolean>} true, wenn kooperativ abgebrochen wurde
+ */
+export async function testansprueche(store, { jetzt, loeschen, zurueckhalten = false, vermerk, abbruch = () => false }) {
+  if (abbruch()) return true;
+  const grenze = new Date(jetzt.getTime());
+  grenze.setUTCMonth(grenze.getUTCMonth() - TESTANSPRUCH_MONATE);
+  const fehler = (e) => vermerk.fehler.push({ raum: null, grund: `testanspruch: ${String((e && e.message) || e).slice(0, 160)}` });
+  let schluessel;
+  try { schluessel = (await store.list({ prefix: "testanspruch:" })).blobs.map((/** @type {any} */ b) => b.key); }
+  catch (e) { fehler(e); return false; }
+  const abgelaufen = (v) => {
+    const t = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
+    return Number.isFinite(t) && t < grenze.getTime();
+  };
+  for (const k of schluessel) {
+    if (abbruch()) return true;
+    try {
+      if (!abgelaufen(await store.get(k, { type: "json" }))) continue;
+      vermerk.testanspruchFaellig += 1;
+      if (!loeschen) { if (zurueckhalten) vermerk.testanspruchZurueckgehalten += 1; continue; }
+      /* Unter derselben Folge wie die Reservierung: erneut lesen, erst dann löschen. */
+      let abgebrochen = false;
+      const weg = await nacheinander(k, async () => {
+        if (abbruch()) { abgebrochen = true; return false; }
+        if (!abgelaufen(await store.get(k, { type: "json" }))) return false;
+        await store.delete(k);
+        return true;
+      });
+      if (abgebrochen) return true;
+      if (weg) vermerk.testanspruchGeloescht += 1;
+    } catch (e) { fehler(e); }
+  }
+  return false;
+}
+
+/**
+ * Anspruch je Anspruchsadresse prüfen und die Tagesgrenze zählen — beides, bevor irgendetwas angelegt wird.
+ * @returns {Promise<{ok: true}|{ok: false, grund: string}>}
+ */
+async function anspruchReservieren(store, konto, jetzt) {
+  const adresse = anspruchsAdresse(konto.emailNorm || konto.email);
+  if (!adresse) return { ok: false, grund: "kein-vorgang" };
+  const schl = anspruchSchluessel(adresse);
+  return nacheinander(schl, async () => {
+    let vermerk;
+    try { vermerk = await store.get(schl, { type: "json" }); } catch { return { ok: false, grund: "anspruch-nicht-pruefbar" }; }
+    if (vermerk && vermerk.accountId !== konto.id) return { ok: false, grund: "verbraucht" };
+    if (vermerk) return { ok: true };
+    const tag = await nacheinander("testbetriebe-tag", async () => {
+      const ts = tagSchluessel(jetzt());
+      let z;
+      try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+      /* Fail-closed wie selbststartTagReservieren: Ein beschädigter Zähler setzt nie still auf 0 zurück. */
+      if (z !== null && z !== undefined && !(typeof z === "object" && !Array.isArray(z) && Number.isSafeInteger(z.n) && z.n >= 0))
+        return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+      const n = z ? z.n : 0;
+      if (n >= kontoTestbetriebeJeTag()) return { ok: false, grund: "tagesgrenze" };
+      try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
+      return { ok: true };
+    });
+    if (!tag.ok) return tag;
+    try { await store.setJSON(schl, { accountId: konto.id, zeit: new Date(jetzt()).toISOString() }); }
+    catch { return { ok: false, grund: "anspruch-nicht-pruefbar" }; }
+    return { ok: true };
+  });
+}
+
+import { AKTUELLE_PREISVERSION } from "./preise.mjs";
+/**
+ * Führt nach Einrichtung die mehrattributige Dublettenprüfung (BE-25) durch und
+ * startet den kostenlosen 60-Tage-Pilot (BE-22) nur bei geklärter Lage.
+ *
+ * - Demo-Räume erhalten niemals einen Piloten (`demo-kein-pilot`).
+ * - Reine Namensgleichheit sperrt niemals (`dubletteGeklaert: true`).
+ * - Bei glaubhaftem Treffer oder unlesbarer Ablage: fail-closed Prüffall
+ *   (`status: "pruefung_offen"`, `dubletteGeklaert: false`, `autoAblehnung: false`).
+ *
+ * @param {any} store
+ * @param {{
+ *   raum: string, mandantId: string, unternehmensdaten?: Record<string, any>|null,
+ *   name?: string, email?: string|null, demo?: boolean,
+ *   einrichtungAbgeschlossen: boolean, von?: string, grund?: string,
+ *   jetzt?: () => number, pilotNummer?: number|null, versionId?: string, durch?: string,
+ *   pilotBudgetInit?: ((store: any, daten: Record<string, any>) => Promise<any>)|null
+ * }} opt
+ */
+export async function pilotStartNachPruefung(store, opt = /** @type {any} */ ({})) {
+  const {
+    raum,
+    mandantId,
+    unternehmensdaten = null,
+    name = "",
+    email = null,
+    demo = false,
+    einrichtungAbgeschlossen = false,
+    von = "Pilotstart-Automatik",
+    grund = "BE-22 Pilotstart nach Dublettenpruefung",
+    jetzt = Date.now,
+    pilotNummer = null,
+    versionId = AKTUELLE_PREISVERSION,
+    durch = "Pilotstart",
+    pilotBudgetInit = null,
+  } = opt && typeof opt === "object" ? opt : {};
+
+  if (demo === true || (typeof raum === "string" && raum.startsWith("demo-"))) {
+    return { ok: false, gestartet: false, dubletteGeklaert: false, grund: "demo-kein-pilot" };
+  }
+  if (einrichtungAbgeschlossen !== true) {
+    return { ok: false, gestartet: false, dubletteGeklaert: false, grund: "einrichtung-offen" };
+  }
+  if (typeof raum !== "string" || !raum.trim() || typeof mandantId !== "string" || !mandantId.trim()) {
+    return { ok: false, gestartet: false, dubletteGeklaert: false, grund: "betrieb" };
+  }
+
+  const jetztMs = typeof jetzt === "function" ? jetzt() : Number(jetzt) || Date.now();
+  const seit = betriebstag(new Date(jetztMs));
+
+  const offenFall = async (grundText, merkmalKlassen = [], kandidaten = []) => {
+    const fallId = neueFallId();
+    try {
+      await fallSpeichern(store, {
+        fallId,
+        raum,
+        mandantId,
+        merkmalKlassen,
+        kandidaten,
+        grund: grundText,
+        jetzt: () => jetztMs,
+      });
+    } catch { /* Fail-closed Rückgabe auch bei nicht schreibbarer Ablage */ }
+    return {
+      ok: true,
+      gestartet: false,
+      dubletteGeklaert: false,
+      autoAblehnung: false,
+      status: "pruefung_offen",
+      grund: grundText,
+      fallId,
+    };
+  };
+
+  let eigenerMandant = null;
+  try {
+    const eigenGelesen = await bestandLesenStreng(store, raum);
+    if (!eigenGelesen || !eigenGelesen.bestand || !Array.isArray(eigenGelesen.bestand.mandanten)) {
+      return await offenFall("pruefung-nicht-pruefbar");
+    }
+    eigenerMandant = eigenGelesen.bestand.mandanten.find((x) => x && String(x.id) === String(mandantId)) || null;
+  } catch {
+    return await offenFall("pruefung-nicht-pruefbar");
+  }
+  if (!eigenerMandant) {
+    return { ok: false, gestartet: false, dubletteGeklaert: false, grund: "mandant-fehlt" };
+  }
+  if (eigenerMandant.demo === true) {
+    return { ok: false, gestartet: false, dubletteGeklaert: false, grund: "demo-kein-pilot" };
+  }
+
+  const eigenPilot = pilotHistorieAusMandant(eigenerMandant);
+  if (eigenPilot.status !== "keiner") {
+    const idemp = await pilotStartVerknuepfen(store, {
+      raum, mandantId, seit, von, grund,
+      dubletteGeklaert: true, einrichtungAbgeschlossen: true, pilotNummer, versionId, durch,
+      pilotBudgetInit,
+    });
+    if (!idemp.ok) return { ok: false, gestartet: false, dubletteGeklaert: true, grund: idemp.grund };
+    return { ...idemp, gestartet: false, dubletteGeklaert: true, autoAblehnung: false };
+  }
+
+  const meta = unternehmensdaten && typeof unternehmensdaten === "object" && !Array.isArray(unternehmensdaten)
+    ? unternehmensdaten : {};
+  const antrag = {
+    raum,
+    mandantId,
+    name: name || eigenerMandant.name || "",
+    email: email || eigenerMandant.kontakt || "",
+    anschrift: meta.anschrift || eigenerMandant.anschrift || "",
+    rechtsform: meta.rechtsform || "",
+    ustId: meta.ustId || "",
+    wirtschaftsIdNr: meta.wirtschaftsIdNr || meta.wirtschaftsId || "",
+    steuernummer: meta.steuernummer || "",
+    handelsregister: meta.handelsregister || "",
+  };
+
+  let ergebnis;
+  try {
+    const kernListe = await store.list({ prefix: "kern:" });
+    const kernKandidaten = [];
+    for (const b of kernListe.blobs || []) {
+      const raumP = b.key.slice("kern:".length);
+      const gP = await bestandKernLesenStreng(store, raumP);
+      if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) {
+        return await offenFall("pruefung-nicht-pruefbar");
+      }
+      kernKandidaten.push(...kandidatenAusKern(raumP, gP.bestand));
+    }
+    const merkmalKandidaten = await merkmaleLaden(store);
+    const prKern = dublettenPruefen(antrag, kernKandidaten);
+    const prHash = merkmalKandidaten.length
+      ? dublettenPruefen(antrag, merkmalKandidaten)
+      : { verdacht: false, stufe: "keiner", treffer: [] };
+
+    const zusammen = new Map();
+    for (const t of [...prKern.treffer, ...prHash.treffer]) {
+      const key = `${t.raum || ""}:${t.mandantId || ""}`;
+      const alt = zusammen.get(key);
+      if (!alt) {
+        zusammen.set(key, { ...t, merkmalKlassen: [...t.merkmalKlassen] });
+      } else {
+        const klassen = [...new Set([...alt.merkmalKlassen, ...t.merkmalKlassen])];
+        const stufe = alt.stufe === "pruefen" || t.stufe === "pruefen" ? "pruefen" : "hinweis";
+        const pilotHistorie = alt.pilotHistorie && alt.pilotHistorie.status !== "keiner"
+          ? alt.pilotHistorie : t.pilotHistorie;
+        zusammen.set(key, { ...alt, merkmalKlassen: klassen, stark: alt.stark || t.stark, stufe, pilotHistorie });
+      }
+    }
+    const treffer = [...zusammen.values()];
+    const verdacht = treffer.some((t) => t.stufe === "pruefen");
+    const hinweis = !verdacht && treffer.some((t) => t.stufe === "hinweis");
+    ergebnis = {
+      verdacht,
+      stufe: verdacht ? "pruefen" : (hinweis ? "hinweis" : "keiner"),
+      treffer,
+    };
+  } catch {
+    return await offenFall("pruefung-nicht-pruefbar");
+  }
+
+  if (ergebnis.verdacht) {
+    const klassen = [...new Set(ergebnis.treffer.filter((t) => t.stufe === "pruefen").flatMap((t) => t.merkmalKlassen))];
+    return await offenFall("verdacht", klassen, ergebnis.treffer.filter((t) => t.stufe === "pruefen"));
+  }
+
+  try {
+    await merkmaleSpeichern(store, {
+      raum,
+      mandantId,
+      antrag,
+      pilotStatus: "aktiv",
+      pilotSeit: seit,
+      pilotBis: null,
+      jetzt: () => jetztMs,
+    });
+  } catch {
+    return await offenFall("pruefung-nicht-pruefbar");
+  }
+
+  const ps = await pilotStartVerknuepfen(store, {
+    raum,
+    mandantId,
+    seit,
+    von,
+    grund,
+    dubletteGeklaert: true,
+    einrichtungAbgeschlossen: true,
+    pilotNummer,
+    versionId,
+    durch,
+    pilotBudgetInit,
+  });
+  if (!ps.ok) {
+    return { ok: false, gestartet: false, dubletteGeklaert: true, autoAblehnung: false, grund: ps.grund };
+  }
+  return {
+    ...ps,
+    gestartet: ps.bereitsGestartet !== true,
+    dubletteGeklaert: true,
+    stufe: ergebnis.stufe,
+    autoAblehnung: false,
+  };
 }
 
 /**
@@ -312,13 +782,16 @@ export async function zurueckrollen(store, sitzungen, accountId, raum) {
  *
  * @param {object} store      Ablage „centric"
  * @param {object} sitzungen  Ablage „centric-sitzungen" — nur für ein Rollback
- * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean}} [o]
+ * `branche` (B1, Demo-Registrierung): die gewählte Branche; nur eine bekannte Kennung gilt, sonst „sonstige“ wie bisher.
+ * Das Ergebnis trägt `demo: true`, wenn die Zustimmung des Kontos den Demo-Stand betraf (einwilligung.mjs).
+ *
+ * @param {{accountId?: unknown, jetzt?: () => number, ersteinrichtung?: boolean, branche?: unknown, kiBereinigen?: (raum: string) => Promise<any>, pilotBudgetInit?: ((store: any, daten: Record<string, any>) => Promise<any>)|null, pilotStart?: { von: string, grund: string, dubletteGeklaert: boolean, pilotNummer?: number|null, versionId?: string }|null}} [o]
  * @returns {Promise<{ok: boolean, grund?: string, raum?: string,
  *   mitgliedschaft?: object, person?: string, wiederaufgenommen?: boolean,
- *   rollback?: string, ersteinrichtung?: {code: string, bis: string}}>}
+ *   rollback?: string, ersteinrichtung?: {code: string, bis: string}, demo?: boolean, branche?: string, pilotStart?: any}>}
  */
 export async function testbetriebFuerAccountAnlegen(store, sitzungen,
-  { accountId, jetzt = Date.now, ersteinrichtung = false } = {}) {
+  { accountId, jetzt = Date.now, ersteinrichtung = false, branche = undefined, kiBereinigen = undefined, pilotBudgetInit = null, pilotStart = null } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "konto" };
 
   /* Vor der Reihe: Wer offensichtlich nicht berechtigt ist, wartet nicht
@@ -340,13 +813,26 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     const gepruef = profilPruefen(konto.profil);
     if (!gepruef.ok) return { ok: false, grund: `profil:${gepruef.grund}` };
     const profil = gepruef.profil;
+    const wahl = typeof branche === "string" && BRANCHEN.some((b) => b.id === branche) ? branche : "sonstige";
+    const demo = !!(konto.einwilligung && istDemoStand(konto.einwilligung.stand));
+    if (pilotStart !== null && pilotStart !== undefined) {
+      if (!pilotStart || typeof pilotStart !== "object" || Array.isArray(pilotStart)) {
+        return { ok: false, grund: "pilot-angaben" };
+      }
+      if (demo) return { ok: false, grund: "demo-kein-pilot" };
+      if (pilotStart.dubletteGeklaert !== true) return { ok: false, grund: "dublette-ungeklaert" };
+    }
 
     /* Ein begonnener Vorgang? Dann diesen zu Ende bringen, nicht einen
        zweiten anfangen. */
     if (konto.testbetriebRaum) {
-      const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt });
+      const wieder = await wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung, jetzt, kiBereinigen, pilotBudgetInit, pilotStart });
       if (wieder) return wieder;
     }
+
+    /* W6e: ein Anspruch je Anspruchsadresse und die Tagesgrenze — vor allem anderen, was schreibt. */
+    const reserviert = await anspruchReservieren(store, konto, jetzt);
+    if (!reserviert.ok) return reserviert;
 
     /* Die Kennung entsteht hier, damit sie vermerkt werden kann, bevor
        irgendetwas geschrieben ist. */
@@ -365,7 +851,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     let erstellt;
     try {
       erstellt = await testbetriebAnlegen(store, {
-        name: profil.betriebsname, branche: "sonstige", email: null, land: null,
+        name: profil.betriebsname, branche: wahl, email: null, land: null,
         raum, durch: "Selbstregistrierung", jetzt,
         personenBauen: (m) => [leitungsperson(profil, m.einheiten[0].id)],
       });
@@ -375,7 +861,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     if (!erstellt.ok) {
       /* Der Bestand kann halb geschrieben sein — abräumen und den Vermerk
          nur dann lösen, wenn wirklich nichts mehr steht. */
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: erstellt.grund || "bestand",
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -396,7 +882,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     }).catch((e) => ({ ok: false, grund: textVon(e) }));
 
     if (!mit.ok) {
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: `mitgliedschaft: ${grundVon(mit)}`,
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -404,11 +890,17 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     /* Beide Seiten müssen stehen, bevor der Anspruch verfällt. Gelesen wird
        nach, statt auf das Ergebnis zu vertrauen: Der Index ist ein zweiter
        Schreibvorgang. */
-    const nachgelesen = await mitgliedschaftLesen(store, konto.id, raum);
-    const index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" })
-      .catch(() => null);
+    let nachgelesen;
+    let index;
+    try {
+      nachgelesen = await mitgliedschaftLesenStreng(store, konto.id, raum);
+      index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" });
+    } catch {
+      /* Kein Rollback auf Basis eines Lesefehlers: Vermerk und Raum bleiben für Wiederaufnahme stehen. */
+      return { ok: false, grund: "mitgliedschaft-nicht-pruefbar" };
+    }
     if (!nachgelesen || !index) {
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: "mitgliedschaft-unvollstaendig",
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
@@ -428,7 +920,7 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
         accountId: konto.id,
       }).catch((e) => ({ ok: false, grund: textVon(e) }));
       if (!ec.ok || !ec.code) {
-        const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+        const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
         return { ok: false, grund: `ersteinrichtung: ${grundVon(ec)}`,
           ...(weg.ok ? {} : { rollback: weg.grund }) };
       }
@@ -446,15 +938,43 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
          beginnt sauber. Bleibt der Raum stehen, sagt das Ergebnis es — und
          der Vermerk bleibt, damit der nächste Versuch ihn wiederfindet und
          nicht einen zweiten Raum anlegt. */
-      const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+      const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: `verbrauch: ${grundVon(verbraucht)}`,
         ...(weg.ok ? {} : { rollback: weg.grund }) };
     }
 
+    let pilotStartErgebnis = null;
+    if (pilotStart) {
+      pilotStartErgebnis = await pilotStartVerknuepfen(store, {
+        raum,
+        mandantId: erstellt.mandantId,
+        seit: betriebstag(new Date(jetzt())),
+        von: pilotStart.von,
+        grund: pilotStart.grund,
+        dubletteGeklaert: pilotStart.dubletteGeklaert,
+        einrichtungAbgeschlossen: true,
+        pilotNummer: pilotStart.pilotNummer ?? null,
+        versionId: pilotStart.versionId || AKTUELLE_PREISVERSION,
+        durch: "Selbstregistrierung",
+        pilotBudgetInit,
+      });
+      if (!pilotStartErgebnis || pilotStartErgebnis.ok !== true) {
+        return { ok: false, grund: `pilotStart:${grundVon(pilotStartErgebnis) || "fehler"}`, raum,
+          mitgliedschaft: nachgelesen, person: person.id,
+          mandantId: erstellt.mandantId, betrieb: erstellt.betrieb,
+          laeuftAb: erstellt.laeuftAb, branche: wahl,
+          ...(demo ? { demo: true } : {}),
+          ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}),
+          pilotStart: pilotStartErgebnis };
+      }
+    }
+
     return { ok: true, raum, mitgliedschaft: nachgelesen, person: person.id,
       mandantId: erstellt.mandantId, betrieb: erstellt.betrieb,
-      laeuftAb: erstellt.laeuftAb,
-      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
+      laeuftAb: erstellt.laeuftAb, branche: wahl,
+      ...(demo ? { demo: true } : {}),
+      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}),
+      ...(pilotStartErgebnis ? { pilotStart: pilotStartErgebnis } : {}) };
   });
 }
 
@@ -462,27 +982,38 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
  * Bringt einen begonnenen Vorgang zu Ende — oder räumt ihn ab.
  * @returns {Promise<object|null>} ein Ergebnis, oder null für „neu beginnen"
  */
-async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now } = {}) {
+async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now, kiBereinigen = undefined, pilotBudgetInit = null, pilotStart = null } = {}) {
   const raum = konto.testbetriebRaum;
-  /* Nur ein Raum, den es wirklich nicht gibt, wird abgeräumt. Ein
-     vorübergehender Lesefehler hätte sonst den Vermerk gelöscht und einen
-     zweiten Testbetrieb angelegt (bestand.mjs, voruebergehend). */
-  const gelesen = await bestandLesen(store, raum).catch((e) => { if (voruebergehend(e)) throw e; return null; });
+  /* Nur ein Raum, den es wirklich nicht gibt (null), wird abgeräumt. Jeder
+     Ablage-, Lese- oder Beschädigungsfehler wird weitergereicht, damit der
+     Vermerk nicht gelöscht und kein zweiter Testbetrieb angelegt wird. */
+  const gelesen = await bestandLesen(store, raum);
   if (!gelesen) {
     /* Der Raum ist nicht (mehr) da: Der Vermerk ist eine Absicht, die nie
        Wirklichkeit wurde. Abräumen und neu beginnen. */
     await accountAendern(store, konto.id, { testbetriebRaum: null });
     return null;
   }
-  const m = await mitgliedschaftLesen(store, konto.id, raum);
-  const index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" })
-    .catch(() => null);
-  const person = m && m.person
-    ? (gelesen.bestand.mandanten[m.betrieb] || {}).personen?.some(
-      (p) => p && String(p.id) === String(m.person))
+  let m;
+  let index;
+  try {
+    m = await mitgliedschaftLesenStreng(store, konto.id, raum);
+    index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" });
+  } catch {
+    /* Lesefehler ist kein fehlender Eintrag: weder zurückrollen noch Raum löschen. */
+    return { ok: false, grund: "mitgliedschaft-nicht-pruefbar" };
+  }
+  const mandant = m ? gelesen.bestand.mandanten[m.betrieb] : null;
+  const mandantPasst = !!(m && mandant && mandant.id === m.mandantId);
+  const person = m && mandant && mandantPasst && m.person
+    ? mandant.personen?.some((p) => p && String(p.id) === String(m.person))
     : false;
 
-  if (m && index && person) {
+  if (m && index && mandantPasst && person) {
+    const laeuftAb = typeof mandant.laeuftAb === "string" && Number.isFinite(Date.parse(mandant.laeuftAb))
+      ? mandant.laeuftAb : undefined;
+    const branche = typeof mandant.branche === "string" && BRANCHEN.some((b) => b.id === mandant.branche)
+      ? mandant.branche : undefined;
     /* OPT-1-F (Review #166, Blocker 3): Verlangt der Aufrufer die Ersteinrichtung, liefert auch ein
        wiederaufgenommener Vorgang den an dieses Konto gebundenen Code — sonst bliebe die Leitung unter Pflicht
        ausgesperrt. Er entsteht vor dem Verbrauch des Anspruchs; scheitert er, bleibt alles, wie es war. */
@@ -491,7 +1022,7 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
       /** @type {{ok: boolean, grund?: string, code?: string, bis?: string}} */
       const ec = await ersteinrichtungscodeAnlegen(store, {
         raum, mandantId: String(m.mandantId), betrieb: m.betrieb, person: String(m.person),
-        name: (gelesen.bestand.mandanten[m.betrieb] || {}).name || raum, jetzt, accountId: konto.id,
+        name: mandant.name || raum, ...(laeuftAb ? { laeuftAb } : {}), jetzt, accountId: konto.id,
       }).catch((e) => ({ ok: false, grund: textVon(e) }));
       if (!ec.ok || !ec.code) return { ok: false, grund: `ersteinrichtung: ${grundVon(ec)}` };
       ersteinrichtungCode = { code: ec.code, bis: ec.bis };
@@ -499,12 +1030,39 @@ async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = fals
     /* Alles da, nur der Verbrauch fehlt: nachziehen. */
     const verbraucht = await testbetriebVerbrauchen(store, konto.id);
     if (!verbraucht.ok) return { ok: false, grund: `verbrauch: ${grundVon(verbraucht)}` };
+    let pilotStartErgebnis = null;
+    if (pilotStart) {
+      pilotStartErgebnis = await pilotStartVerknuepfen(store, {
+        raum,
+        mandantId: String(m.mandantId),
+        seit: betriebstag(new Date(jetzt())),
+        von: pilotStart.von,
+        grund: pilotStart.grund,
+        dubletteGeklaert: pilotStart.dubletteGeklaert,
+        einrichtungAbgeschlossen: true,
+        pilotNummer: pilotStart.pilotNummer ?? null,
+        versionId: pilotStart.versionId || AKTUELLE_PREISVERSION,
+        durch: "Selbstregistrierung",
+        pilotBudgetInit,
+      });
+      if (!pilotStartErgebnis || pilotStartErgebnis.ok !== true) {
+        return { ok: false, grund: `pilotStart:${grundVon(pilotStartErgebnis) || "fehler"}`, raum,
+          mitgliedschaft: m, person: m.person, wiederaufgenommen: true,
+          ...(laeuftAb ? { laeuftAb } : {}),
+          ...(branche ? { branche } : {}),
+          ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}),
+          pilotStart: pilotStartErgebnis };
+      }
+    }
     return { ok: true, raum, mitgliedschaft: m, person: m.person, wiederaufgenommen: true,
-      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}) };
+      ...(laeuftAb ? { laeuftAb } : {}),
+      ...(branche ? { branche } : {}),
+      ...(ersteinrichtungCode ? { ersteinrichtung: ersteinrichtungCode } : {}),
+      ...(pilotStartErgebnis ? { pilotStart: pilotStartErgebnis } : {}) };
   }
 
   /* Etwas fehlt: Der Raum wird abgeräumt, der Anspruch bleibt offen. */
-  const weg = await zurueckrollen(store, sitzungen, konto.id, raum);
+  const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
   return { ok: false, grund: "vorgang-unvollstaendig",
     ...(weg.ok ? {} : { rollback: weg.grund }) };
 }

@@ -95,7 +95,7 @@ gelöscht**. Er bleibt mindestens bis `NACHHOL-GO` für `v4-r1` erhalten. Kein `
 |---|---|---|---|
 | S-1 | Abschnitte 1–3 und N-1…N-4, N-5n…N-11 vollständig ohne Widerspruch | dieses Formular | [ ] |
 | S-2 | Dienst anhalten; Sicherung des Altbestands erneut geprüft („In Ordnung") und außer Haus vorhanden | N-2 | [ ] |
-| S-3 | `data/` beiseitelegen, neues leeres `data/` (Eigentümer, Rechte wie bisher). **Vor** `deploy.sh`, weil `deploy.sh` den aktuellen Stand sichert und am Ende dagegen abgleicht | [Datum, Ort des beiseitegelegten Bestands: nicht im Formular] | [ ] |
+| S-3 | `data/` beiseitelegen, neues leeres `data/` (Eigentümer, Rechte wie bisher). **Vor** `deploy.sh`, weil `deploy.sh` den aktuellen Stand sichert und am Ende dagegen abgleicht (ein Trockenlauf `deploy.sh --trocken` darf davor laufen, weil er nichts verändert; er verlangt nur, dass `data/` existiert, `deploy/deploy.sh` ≈Z. 165) | [Datum, Ort des beiseitegelegten Bestands: nicht im Formular] | [ ] |
 | S-4 | `zustand/`: neu und leer, uid 1000, 700. Ist `zustand/` vor T0 nicht leer, wird der Inhalt ebenfalls beiseitegelegt, nicht geleert. Ab T0 wird `zustand/` nie zurückgespielt und nie geleert, nur vereinigt | Vermerk | [ ] |
 | S-5 | Serverkonfiguration, Schlüssel, Proxy und Zugangsschutz unverändert; **`CENTRIC_PFEFFER` unverändert**; kein Aufräumen von Bildern | Vermerk | [ ] |
 | S-6 | Start nach Runbook (`deploy.sh` mit freigegebenem Digest, Vier-Augen-Schritt laut Runbook). T0 = erster Start auf leerem `data/` | Runbook | [ ] |

@@ -70,7 +70,7 @@ export const HANDBUCH = [
         text: "Die Werte, gegen die jede Prüfung läuft. Sie stammen aus dem Arbeitszeitgesetz und dem Tarif- oder Arbeitsvertrag.",
         schritte: [
           "Wochenarbeitszeit: die vertragliche Regelarbeitszeit einer Vollzeitkraft.",
-          "Ruhezeit zwischen zwei Diensten: gesetzlich elf Stunden, in Pflege und Klinik unter Bedingungen zehn.",
+          "Ruhezeit zwischen zwei Diensten: gesetzlich elf Stunden. CENTRIC nimmt Werte von 11 bis 24 Stunden an; eine Verkürzung lässt sich hier nicht einstellen (zu § 5 Abs. 2 ArbZG siehe „Verkürzte Ruhezeit“).",
           "Höchstzahl Dienste in Folge: üblich sechs, in manchen Modellen sieben.",
           "Ausgleichsgrenze für das Stundenkonto: ab wann wird gewarnt. Vierzig Stunden sind verbreitet.",
         ],
@@ -81,9 +81,9 @@ export const HANDBUCH = [
         titel: "Dienstarten anlegen",
         text: "Früh, Spät, Nacht — oder was auch immer bei euch gefahren wird. Jede Dienstart braucht Zeiten, eine Farbe und eine Mindestbesetzung.",
         schritte: [
-          "Verwaltung → Betrieb → Dienstarten.",
+          "Verwaltung → Dienstarten, dann „Dienstart anlegen“.",
           "Name, Kürzel, Beginn und Ende eintragen. Über Mitternacht laufende Dienste werden automatisch erkannt.",
-          "Dienstform wählen: Regeldienst, Bereitschaftsdienst, Rufbereitschaft oder geteilter Dienst.",
+          "„Art des Dienstes“ wählen: Regeldienst, Bereitschaftsdienst, Rufbereitschaft oder geteilter Dienst. Die Zeiten eines zweiten Abschnitts trägt diese Maske nicht ein; das geht nur mit dem Branchenmodul „Geteilte Dienste“.",
           "Mindestbesetzung je Wochentag — getrennt für Montag bis Donnerstag, Freitag, Samstag und Sonntag.",
           "Erforderliche Qualifikationen zuordnen, falls ein Dienst ohne bestimmte Kräfte nicht laufen darf.",
         ],
@@ -124,18 +124,29 @@ export const HANDBUCH = [
         pruefen: "Die Person erscheint im Monatsplan ab dem Eintrittsdatum mit Diensten.",
       },
       {
+        titel: "Urlaubsanspruch bei Ein- und Austritt",
+        text: "Nur Leitung. CENTRIC rechnet nach §§ 3–6 BUrlG und § 208 SGB IX einen Vorschlag mit Herleitung.",
+        schritte: [
+          "Personalakte öffnen → „Urlaubsanspruch berechnen (Vorschlag)“.",
+          "Arbeitstage prüfen, bei Bedarf Urlaub vom früheren Arbeitgeber und den Zeitraum der Schwerbehinderung speichern (nur für die Leitung sichtbar).",
+          "Steht „Mehrurlaub offen“, den Wert nach Vertrag oder Tarif eintragen.",
+          "Erst „übernehmen“ ändert das Urlaubskonto, und nur für dieses Jahr. Vergangene Jahre bleiben unverändert.",
+        ],
+        pruefen: "Das Urlaubskonto zeigt den übernommenen Anspruch.",
+      },
+      {
         titel: "Zugangsarten vergeben",
-        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern kostet das nichts extra — gerechnet wird je Standort, nicht je Kopf.",
+        text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [
           "In der Personalliste steht je Zeile ein Auswahlfeld für die Zugangsart.",
-          "Organisationsleitung: alles. Genau eine je Betrieb, kostenfrei.",
+          "Organisationsleitung: alles im eigenen Betrieb, kostenfrei. Ein Betrieb kann mehrere Leitungspersonen haben, alle mit denselben Rechten; eine Hauptleitung oder besondere Verantwortungsrolle kennt das Rollenmodell nicht. Jede Leitung sieht unter Personal die Liste aller Zugänge des Betriebs. Braucht ein neuer Zugang die Zustimmung einer weiteren Leitung, zählt sie nur zwischen Leitungspersonen, deren Identität der Betreiber bestätigt hat — eine gleiche oder fehlende Personalnummer klärt das nicht. Offene Klärungen stehen in der Zugangsliste; die Bestätigung verfällt bei geändertem Namen oder neuem Zugang. Ein Betrieb mit nur einer Leitung braucht keine Zustimmung.",
           "Planung: Schichtfolge, Monatsplan, Freigabe, alle Anträge. Sitzt im Geschäftszimmer und fährt keine Schicht.",
           "Schichtverantwortung: nur die eigene Einheit, fährt selbst mit.",
           "Beschäftigte: eigener Plan, Anträge, Zeiterfassung.",
           "Betriebsrat: rein lesend, kostenfrei.",
         ],
         pruefen: "Die geänderte Zugangsart erscheint sofort in der Liste, und die betroffene Person sieht beim nächsten Anmelden die neuen Ansichten.",
-        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Kosten spielen dabei keine Rolle — wer jemanden zur Planung befördert, zahlt keinen Aufpreis.",
+        merke: "Im Zweifel weniger Rechte vergeben. Nachträglich erweitern ist leicht, entziehen ist unangenehm. Beschäftigte, Betriebsrat und Leitung kosten nichts extra; Planer-Zugänge über dem Kontingent des Tarifs werden zusätzlich berechnet.",
       },
     ],
   },
@@ -150,25 +161,36 @@ export const HANDBUCH = [
         titel: "Qualifikationen anlegen",
         text: "Sachkunde, Schichtleitung, Erste Hilfe, Fachweiterbildungen — was in eurem Betrieb zählt.",
         schritte: [
-          "Team → Qualifikationen → Hinzufügen.",
-          "Bezeichnung und Kürzel eintragen.",
-          "Gültigkeitsdauer festlegen: unbefristet oder in Monaten. Erste Hilfe läuft üblicherweise nach 24 Monaten ab.",
-          "Nachweispflicht setzen, wenn ein Dokument vorliegen muss.",
-          "Zwei besondere Schalter: „zählt als Fachkraft\" für die Quote in Pflege und Klinik, „gesetzlich zwingend\" für Qualifikationen wie die Sachkunde nach § 34a.",
+          "Verwaltung → Betrieb, Karte „Qualifikationen“ → „Hinzufügen“ (Organisationsleitung). Unter Team → Qualifikationen steht nur die Übersicht.",
+          "Bezeichnung, Kürzel und Farbe eintragen.",
+          "Gültigkeitsdauer, Nachweispflicht, „zählt als Fachkraft“ und „gesetzlich zwingend“ lassen sich in der Oberfläche zurzeit nicht einstellen. Qualifikationen aus der Branchenvorlage bringen Gültigkeit, Nachweispflicht und Fachkraft-Kennzeichen mit.",
         ],
-        pruefen: "Bei einer Qualifikation mit Ablauf erscheint in der Personalakte ein Feld für das Ablaufdatum.",
-        merke: "„Gesetzlich zwingend\" wirkt hart: Ohne diese Qualifikation ist gar kein Einsatz zulässig, unabhängig vom Dienst. Nur dort setzen, wo es wirklich so ist.",
+        pruefen: "Team → Nachweise führt die Nachweise; bei befristeten Qualifikationen trägst du dort das Ablaufdatum ein.",
+        merke: "„Gesetzlich zwingend“ wirkt hart: Ohne diese Qualifikation lässt sich die Einteilung auch im Warndialog nicht bestätigen.",
       },
       {
         titel: "Personen zuordnen",
         text: "Ohne Zuordnung kann CENTRIC nicht erkennen, ob ein Dienst fachlich gedeckt ist.",
         schritte: [
           "Personalakte öffnen → Qualifikationen.",
-          "Zutreffende auswählen und bei befristeten das Ablaufdatum eintragen.",
-          "Bei vielen Personen ist der Weg über die Qualifikationsmatrix schneller: Team → Qualifikationen → Matrix.",
+          "Zutreffende auswählen. Das Ablaufdatum wird unter Team → Nachweise eingetragen.",
+          "Team → Qualifikationen zeigt die Übersicht; zugeordnet wird dort nicht.",
         ],
-        pruefen: "Die Matrix zeigt je Einheit und Qualifikation, wie viele Personen sie haben. Rot bedeutet: hängt an einer einzigen Person.",
-        merke: "Die Engpassanzeige der Matrix ist eine der nützlichsten Ansichten überhaupt — sie zeigt, wo ein einziger Ausfall den Betrieb lahmlegt.",
+        pruefen: "Die Übersicht zeigt je Einheit und Qualifikation, wie viele Personen sie haben. Rot bedeutet: weniger, als je Dienst gefordert sind.",
+        merke: "Die Engpassanzeige der Übersicht ist eine der nützlichsten Ansichten überhaupt — sie zeigt, wo ein einziger Ausfall den Betrieb lahmlegt.",
+      },
+      {
+        titel: "Stammdaten und Zugang einer Person",
+        text: "Namen, Funktion und Personalnummer lassen sich nach dem Anlegen ändern; den Zugang richtet die Organisationsleitung von der Person aus ein.",
+        schritte: [
+          "Team → Personal → Person öffnen → Stammdaten: Vorname, Nachname, Funktion und Personalnummer ändern, dann „Stammdaten speichern“. "
+            + "Das dürfen Leitung und Planung; die Daten einer Leitung ändert nur eine Leitung. Die E-Mail-Adresse ändert die Person selbst unter Einstellungen.",
+          "Die Personalnummer ist je Betrieb einmalig und kommt in die Lohnausgabe. Eine vergebene Nummer lässt sich ändern, aber nicht leeren; frühere Nummern vermerkt der Server.",
+          "Zugang (nur Organisationsleitung): in der Personalakte unter „Zugang dieser Person“ den Stand sehen, eine Einladung ausstellen, eine offene Einladung widerrufen "
+            + "oder den daraus entstandenen Zugang sperren. Der Code erscheint nur einmal, direkt nach dem Ausstellen.",
+        ],
+        pruefen: "Die Personalliste zeigt den neuen Namen; Prüfung → Abrechnungsdaten und die Lohnausgabe führen die Person mit ihrer Personalnummer.",
+        merke: "Eine Einladung ist ein Inhaberschlüssel: nur der Person selbst geben. Kam der Code nicht an, den Zugang sperren und neu einladen.",
       },
     ],
   },
@@ -183,10 +205,10 @@ export const HANDBUCH = [
         titel: "Modell wählen",
         text: "Neun geprüfte Modelle stehen bereit, jedes mit gerechneten Kennzahlen.",
         schritte: [
-          "Planung → Schichtfolge → Einrichtungsassistent.",
+          "Planen → Schichtfolge → „Neu einrichten“.",
           "Die Liste zeigt je Modell: Wochenstunden, Anzahl Gruppen, längste Dienstserie.",
           "Ein Klick öffnet die Vorschau mit dem tatsächlichen Zyklus.",
-          "Wenn keines passt: eigenen Zyklus bauen — Dienstart antippen, dann auf Tage klicken. Oder die Dienstart direkt auf einen Tag ziehen.",
+          "Wenn keines passt: eigenen Zyklus bauen — Dienstart antippen, dann auf die Tage klicken.",
         ],
         pruefen: "Die Kennzahl „Wochenstunden\" muss zur vertraglichen Arbeitszeit passen. Weicht sie um mehr als eine Stunde ab, entstehen dauerhaft Plus- oder Minusstunden.",
         merke: "Die Zahlen sind gerechnet, nicht geschätzt. Ein Modell mit 42 Stunden bei 40 Stunden Vertrag erzeugt zwei Plusstunden je Woche — je Person, jede Woche.",
@@ -197,10 +219,10 @@ export const HANDBUCH = [
         schritte: [
           "Anzahl Gruppen festlegen — meist gibt das Modell sie vor.",
           "Den Versatz je Gruppe prüfen. Bei gleichmäßigem Versatz deckt jede Gruppe reihum jede Dienstart ab.",
-          "Ankerdatum setzen: der Tag, an dem Gruppe 1 am Zyklusanfang steht.",
+          "Ankerdatum setzen („Erster Tag des Zyklus“): der Tag, an dem Gruppe 1 am Zyklusanfang steht.",
         ],
         pruefen: "Im Monatsplan durchlaufen alle Gruppen dieselbe Abfolge, nur zeitversetzt. Arbeiten zwei Gruppen gleichzeitig dieselbe Schicht, stimmt der Versatz nicht.",
-        merke: "Das Ankerdatum lässt sich später ändern, verschiebt dann aber den gesamten Plan. Vor der ersten Freigabe klären.",
+        merke: "Das Ankerdatum verschiebt den gesamten Plan; vor der ersten Freigabe klären. Achtung: „Neu einrichten“ ersetzt Gruppen und Dienstarten durch die Angaben aus dem Assistenten.",
       },
     ],
   },
@@ -215,7 +237,7 @@ export const HANDBUCH = [
         titel: "Die Prüfung lesen",
         text: "CENTRIC prüft laufend gegen Arbeitszeitgesetz, Mindestbesetzung und Qualifikationen.",
         schritte: [
-          "Auswertung → Prüfung öffnen.",
+          "Oben „Prüfung“ öffnen.",
           "Rote Befunde sind kritisch: Ruhezeitverstoß, Unterbesetzung, fehlende Pflichtqualifikation.",
           "Gelbe sind Hinweise: hohes Stundenkonto, viele Dienste in Folge, ablaufender Nachweis.",
           "Jeder Befund nennt Person, Datum und Grund. Ein Klick führt zum betroffenen Tag.",
@@ -224,27 +246,52 @@ export const HANDBUCH = [
         merke: "Gelbe Befunde müssen nicht verschwinden. Rote sollten es, bevor freigegeben wird.",
       },
       {
+        titel: "Ruhezeit beim geteilten Dienst",
+        text: "Die Ruhezeit wird ab dem Ende des letzten Abschnitts bis zum Beginn des nächsten Dienstes gerechnet.",
+        schritte: [
+          "Planst du von Hand und fehlt Ruhezeit erst durch den zweiten Abschnitt, warnt CENTRIC, sperrt aber nicht. Du änderst oder fährst dennoch fort; unter elf Stunden bestätigst du vorher, dass du den Hinweis gelesen hast.",
+          "In der Selbstplanung ist die Eintragung gesperrt, wenn dadurch weniger als elf Stunden Ruhe bleiben.",
+          "Ersatzsuche und Planungsvorschläge schlagen solche Einsätze nicht vor.",
+        ],
+        merke: "Die Bestätigung ändert nichts an der gesetzlichen Vorgabe. Besser ist es, den Dienst zu ändern.",
+      },
+      {
+        titel: "Verkürzte Ruhezeit (§ 5 Abs. 2 ArbZG)",
+        text: "Nur in Krankenhäusern und anderen Einrichtungen zur Behandlung, Pflege und Betreuung, in Gaststätten und Beherbergung, Verkehrsbetrieben, beim Rundfunk, in Landwirtschaft und Tierhaltung darf die Ruhezeit um höchstens eine Stunde verkürzt werden — und nur, wenn jede Verkürzung durch eine andere Ruhezeit von mindestens zwölf Stunden ausgeglichen wird.",
+        schritte: [
+          "Die Leitung trägt die Ausnahme unter Verwaltung, Betrieb, „Verkürzte Ruhezeit“ ein: Bereich und Nachweis (Art der Einrichtung, rechtliche Grundlage). Wer und wann, vermerkt CENTRIC. Die Eintragung ersetzt keine gesetzliche Voraussetzung; die Branche allein genügt nicht.",
+          "Ausgleichszeitraum — so legt CENTRIC das Gesetz aus: Beide Zeiträume gelten, der günstigere zählt. Kalendermonat heißt: derselbe Kalendermonat wie die verkürzte Ruhezeit, Ausgleich davor oder danach. Vier Wochen heißt: 28 Kalendertage nach dem Ende der verkürzten Ruhezeit, nicht „ein Monat“.",
+          "Jeder Ausgleich zählt für genau eine Verkürzung. Zwei Verkürzungen brauchen zwei Ruhezeiten von mindestens zwölf Stunden.",
+          "Beim Einteilen: Ist der Ausgleich erfüllt oder im Plan eingeplant, sperrt eine Ruhezeit zwischen zehn und elf Stunden nicht; du bestätigst sie im Warndialog. Fehlt der Ausgleich im Plan oder bleibt weniger als zehn Stunden Ruhe, bleibt die Einteilung gesperrt. Eine strengere Ruhezeit von Tarif oder Betrieb gilt daneben weiter und wird wie gewohnt gemeldet.",
+          "Prüfung und Planfreigabe zeigen je Verkürzung den Ausgleich: erfüllt (die Ausgleichsruhe liegt vor heute), geplant (nur im Plan), offen (noch keiner, Frist läuft) oder versäumt (Frist vorbei). Offene und versäumte zählen an der Freigabe als Ruhezeit unter elf Stunden.",
+          "Die Selbstplanung, Ersatzsuche und Planungsvorschläge nutzen die Ausnahme nicht.",
+        ],
+        pruefen: "Nimmt eine Einteilung einer früheren Verkürzung den Ausgleich, nennt der Warndialog beide Tage, und du bestätigst. Nach anderen Planänderungen die Prüfung ansehen: Fällt ein eingeplanter Ausgleich weg, steht die Verkürzung dort wieder rot als „Ausgleich offen“.",
+        merke: "Grundlage ist der Plan, nicht die erfasste Ist-Zeit. Freigegebene Monate behalten ihren Vermerk; die Ist-Erfassung bleibt immer möglich.",
+      },
+      {
         titel: "Lücken schließen",
         text: "Wenn ein Dienst unterbesetzt ist.",
         schritte: [
           "Lagebild öffnen oder den Tag im Monatsplan anklicken.",
-          "Bei der unterbesetzten Dienstart auf „Besetzen\".",
+          "Bei der unterbesetzten Dienstart auf „Besetzen oder anfragen“.",
           "CENTRIC schlägt Personen vor, geordnet nach Eignung. Wer nicht kann, steht unten mit Begründung.",
           "Der Knopf „warum?\" zeigt, weshalb jemand oben steht: Stundenkonto unter dem Mittel, Wunschdienst hinterlegt, lange nicht eingesprungen.",
           "Vor dem Eintragen zeigt CENTRIC die Folgen: Ruhezeit, Wochenstunden, nächste Dienste.",
         ],
         pruefen: "Die Zahl im Lagebild steigt von 8/10 auf 9/10.",
-        merke: "Wer abwesend ist, kann nicht eingeteilt werden — CENTRIC lehnt das ab statt es stillschweigend anzunehmen.",
+        merke: "Wer abwesend ist, lässt sich nur mit Aufheben der Abwesenheit für diesen Tag einteilen. CENTRIC fragt vorher; die Schichtverantwortung darf das nicht.",
       },
       {
         titel: "Freigeben",
         text: "Mit der Freigabe wird der Monat verbindlich.",
         schritte: [
-          "Planung → Monatsplan → Freigeben.",
+          "Planen → Monatsplan → „Plan freigeben“.",
           "Ab dann löst jede Änderung eine Mitteilung an die Betroffenen aus.",
           "Der Planstandvergleich zeigt, was sich seit der Freigabe geändert hat.",
+          "Plan als Datei für Excel: „Plan als CSV“ im Monatsplan (Organisationsleitung). Für das Schwarze Brett: „Aushang“.",
         ],
-        pruefen: "Unter dem Titel des Monatsplans steht „Freigegeben\" mit Datum und Name.",
+        pruefen: "Die Leiste im Monatsplan zeigt „Freigegeben“ mit Stand, Zeitpunkt und Name.",
         merke: "Vor der Freigabe ist alles Entwurf und niemand wird benachrichtigt. Danach zählt jede Änderung in die Planungssicherheit.",
       },
     ],
@@ -260,7 +307,7 @@ export const HANDBUCH = [
         titel: "Krankmeldung und Ersatz",
         text: "Der häufigste Vorgang überhaupt — und der eigentliche Prüfstein.",
         schritte: [
-          "Auf jeder Ansicht oben: Krankmeldung erfassen.",
+          "Heute → Lagebild → „Krankmeldung erfassen“; auf schmalen Bildschirmen „Krank“ in der unteren Leiste.",
           "Person und Zeitraum wählen. CENTRIC zeigt sofort alle entstehenden Lücken.",
           "Je Lücke Ersatz suchen. Wer möglich ist, steht oben; wer nicht, unten mit Grund.",
           "Findet sich niemand: erweiterte Anfrage an mehrere Personen gleichzeitig.",
@@ -272,7 +319,7 @@ export const HANDBUCH = [
         titel: "Offene Schichten ausschreiben",
         text: "Statt zehn Leute anzurufen: die Lücke sichtbar machen und warten, wer sich meldet.",
         schritte: [
-          "Anliegen → Offene Schichten.",
+          "Entscheiden → Offene Schichten.",
           "Oben stehen die Lücken der nächsten vierzehn Tage, die noch nicht ausgeschrieben sind.",
           "Auf „Ausschreiben\" — CENTRIC zeigt vorher, wie viele Personen die Schicht überhaupt übernehmen dürfen.",
           "Ein Satz zum Grund erhöht die Bereitschaft spürbar: „Krankmeldung, kurzfristig\".",
@@ -286,7 +333,7 @@ export const HANDBUCH = [
         titel: "Anträge entscheiden",
         text: "Urlaub, Tausch, Schulung — mit Blick auf die Folgen.",
         schritte: [
-          "Anliegen → Anträge öffnen.",
+          "Entscheiden → Anträge öffnen.",
           "Links die Liste, rechts die Kapazität der nächsten acht Wochen.",
           "Beim Markieren eines Antrags färben sich die betroffenen Wochen. Rot heißt: diese Woche kippt erst dadurch.",
           "Mehrere auswählen zeigt die Wirkung aller zusammen.",
@@ -299,10 +346,9 @@ export const HANDBUCH = [
         titel: "Checklisten an Schichten",
         text: "Was zu einem Dienst gehört, aber nicht im Plan steht: Rundgang, Schlüsselübergabe, Betäubungsmittelschrank.",
         schritte: [
-          "Verwaltung → Betrieb → Dienstarten → gewünschte Dienstart öffnen.",
-          "Auf „Vorlage übernehmen\" — je nach Branchenpaket erscheinen passende Punkte zum Anpassen.",
-          "Je Punkt festlegen: Zeitpunkt (Beginn, laufend, Ende oder feste Uhrzeit) und ob er Pflicht ist.",
-          "Beschäftigte sehen die Liste unter Heute, sobald sie im Dienst sind.",
+          "Eine Maske zum Anlegen oder Ändern von Checklisten gibt es in der Anwendung zurzeit nicht.",
+          "Ist für eine Dienstart eine Checkliste hinterlegt, finden Beschäftigte sie am Telefon unter „Mehr“ → „Checkliste heute“.",
+          "Jeder Punkt hat einen Zeitpunkt (Beginn, laufend, Ende oder feste Uhrzeit) und ist Pflicht oder freiwillig.",
         ],
         merke: "Ein gesetzter Haken lässt sich nicht zurücknehmen, und wer nachträglich abhakt, erzeugt einen Eintrag mit dem Vermerk „nachgetragen\". Eine rückwirkend änderbare Dokumentation wäre als Nachweis wertlos — und genau dafür wird sie gebraucht.",
       },
@@ -322,20 +368,40 @@ export const HANDBUCH = [
         text: "Was tatsächlich gearbeitet wurde.",
         schritte: [
           "Beschäftigte bestätigen ihre Zeiten in der Telefonansicht — „wie geplant\" oder mit Abweichung.",
-          "Auswertung → Abrechnungsdaten zeigt Zuschläge tagesgenau zerlegt.",
+          "Prüfung → Abrechnungsdaten zeigt Zuschläge tagesgenau zerlegt. Solange ein Monat noch nicht vorbei ist, "
+            + "enthalten die Stunden auch geplante Dienste; die Spalte heißt dann „Gearbeitet und geplant“.",
+          "Abrechnungsdaten → Zeitkonten zeigt Soll, Ist und Stundenkonto aller Konten, die die Rolle sehen darf, mit Ausgabe als CSV. "
+            + "In der Personalakte und unter „Mein Stundenkonto“ gibt es die Monatswerte der letzten zwölf Monate als Tabelle, ebenfalls als CSV.",
+          "Der Zeitnachweis zeigt die Zeiten einer Person im Monat Tag für Tag (Zeit, Pause, Dauer, was im Stundenkonto zählt, bestätigt oder noch geplant), "
+            + "mit Hinweis auf mehr als zehn Stunden an einem Tag und auf unterschrittene Ruhezeit, und lässt sich als CSV ausgeben. Beschäftigte finden ihn unter "
+            + "„Meine Schichten“ bzw. in der Telefonansicht unter „Mein Stundenkonto“, die Leitung in der Personalakte.",
+          "Planen → Jahresansicht → Tabelle: Urlaub (Anspruch, genommen, Rest) und Zeitkonto (Soll, Ist, Konto zum Jahresende) je Person des Jahres, mit Ausgabe als CSV. "
+            + "Es erscheinen nur Personen, deren Konten die eigene Rolle sehen darf.",
           "Lohnausgabe erzeugt eine CSV-Datei mit Stunden je Person und Lohnart — kein amtliches "
             + "DATEV-Importformat, sondern eine Spaltenliste zum Einlesen oder Übernehmen. "
             + "Die Lohnartennummern vorher mit der Lohnbuchhaltung abstimmen. Die Zuschlagsbasis ist vorläufig: "
             + "Die Prüfung durch das Lohnbüro steht aus.",
+          "Solange ein Monat noch nicht vorbei ist, enthält die Lohnausgabe nur einen Zwischenstand ohne künftige Planzeiten und ohne "
+            + "Mehrarbeit. „Vorläufig mit Planzeiten ausgeben“ erzeugt eine als vorläufig gekennzeichnete Datei — nicht zur Abrechnung.",
         ],
         pruefen: "Die Summe je Lohnart stimmt mit der Zuschlagsübersicht überein.",
         merke: "CENTRIC rechnet Stunden, keine Beträge. Stundensätze und Steuerfreibeträge gehören in die Lohnabrechnung.",
       },
       {
+        titel: "Korrektur nach dem Lohnexport",
+        text: "Ist der Lohnexport eines Monats bestätigt, ändert die Organisationsleitung ihn nur noch über eine Korrektur. Die Differenz gibt eine zweite, unbeteiligte Person frei.",
+        schritte: [
+          "Prüfung → Abrechnungsdaten → „Korrektur beginnen“, Anlass und Grund angeben.",
+          "„Korrektur verwerfen“ macht die Freigabe ungültig. Geänderte Ist-Zeiten bleiben stehen.",
+          "Danach geht „Korrektur neu beginnen“. Wer mitgewirkt hat, wird dabei nur zurückgesetzt, wenn der Stand wieder genau der exportierten Revision entspricht.",
+          "Wirken die Änderungen noch, gelten die Mitwirkenden weiter: Sie dürfen die Differenz nicht freigeben. Wer die verworfene Korrektur nur begonnen und nichts geändert hat, zählt nicht mehr dazu.",
+        ],
+      },
+      {
         titel: "Belastbarkeit im Blick behalten",
         text: "Die Frage vor dem Anruf, nicht danach.",
         schritte: [
-          "Auswertung → Belastbarkeit.",
+          "Prüfung → Belastbarkeit.",
           "Je Woche und Dienst: wie viele gleichzeitige Ausfälle verträgt die schwächste Schicht.",
           "Null bedeutet: der nächste Krankheitsfall führt zur Unterbesetzung.",
           "Darunter vier Ausfallszenarien von fünf bis dreißig Prozent.",
@@ -355,7 +421,7 @@ export const HANDBUCH = [
         text: "Beschäftigte landen automatisch in der Telefonansicht, unabhängig vom Gerät.",
         schritte: [
           "Heute: der Dienst des Tages mit großem Knopf zum Ein- und Ausstempeln.",
-          "Mein Plan: kommende Dienste als Liste oder Monatsansicht. Tippen öffnet Tausch, Antrag und Wunsch.",
+          "Mein Plan: kommende Dienste als Liste, Woche oder Monat. Tippen öffnet Tausch, Antrag und Wunsch.",
           "Anliegen: Anträge, Krankmeldung, Tauschbörse, Stundenkonto.",
           "Mehr: Verfügbarkeit, Wunschdienste, Nachweise, Schwarzes Brett, Feldmodus.",
         ],
@@ -367,7 +433,7 @@ export const HANDBUCH = [
         schritte: [
           "„Wann arbeite ich?\" — Reiter Heute, ganz oben.",
           "„Wie viele Urlaubstage habe ich noch?\" — Mehr, oben in den Kennzahlen.",
-          "„Kann ich tauschen?\" — Mein Plan, Tag antippen, Tausch suchen. Das Gesuch sehen alle.",
+          "„Kann ich tauschen?\" — Mein Plan, Tag antippen, „Tausch für diesen Tag suchen“. Alle im Betrieb sehen dann deinen Namen und den Tag.",
           "„Warum steht mein Konto im Minus?\" — Anliegen, Stundenkonto, mit Verlauf über sechs Monate.",
           "„Sieht der Chef, wo ich bin?\" — Nein. Ist die Standortprüfung eingeschaltet, sieht die Leitung nur, ob du beim Stempeln am Standort warst, grob gerundet wie weit entfernt und wie genau die Messung war.",
         ],
@@ -385,8 +451,8 @@ export const HANDBUCH = [
         titel: "Fachkraftquote",
         text: "Der Mindestanteil examinierter Kräfte je Dienst — als Anteil geführt, nicht als feste Zahl.",
         schritte: [
-          "Bei der Qualifikation den Schalter „zählt als Fachkraft\" setzen.",
-          "Bei jeder Dienstart den Mindestanteil wählen: 40 Prozent tagsüber, 50 Prozent nachts sind verbreitet.",
+          "Dienstarten, Dienstart bearbeiten: Unter „Fachkraft sind“ kennzeichnet die Leitung, welche Qualifikationen als Fachkraft zählen (gilt für den ganzen Betrieb).",
+          "Im Feld „Mindestanteil Fachkräfte in Prozent“ legen Leitung und Planung je Dienstart den Anteil fest (ganze Zahl von 1 bis 100); leer heißt: keine Quote. Die Vorlage bringt Vorschläge mit, die du ändern kannst; neu angelegte Dienstarten haben zunächst keine Quote.",
           "Die Prüfung meldet Unterschreitungen als kritischen Befund.",
         ],
         merke: "Eine feste Zahl wäre bei wechselnder Besetzungsstärke ohne Aussage. Zwei Fachkräfte bei vier Personen sind etwas anderes als zwei bei zehn.",
@@ -408,19 +474,19 @@ export const HANDBUCH = [
   /* ------------------------------------------------------------------ */
   {
     id: "sicherheit", titel: "Besonderheiten Sicherheitsdienst", dauer: "8 Minuten",
-    merkmale: ["sperreEigen", "posten"],
+    pakete: ["sicherheit"],   // Nr. 13: vorher Merkmal „sperreEigen“ (= Paket gebucht); kein Modul abfragen (G10)
     einleitung: "Was im Bewachungsgewerbe zusätzlich gilt.",
     abschnitte: [
       {
         titel: "Sachkunde nach § 34a",
-        text: "Gesetzlich zwingend — ohne sie ist der Einsatz ein Rechtsverstoß.",
+        text: "Wie CENTRIC Bewachungsaufgaben prüft.",
         schritte: [
-          "Bei der Qualifikation den Schalter „gesetzlich zwingend\" setzen.",
-          "CENTRIC warnt daraufhin bei jedem Einsatz ohne diese Qualifikation als Rechtsverstoß, unabhängig von der Dienstart.",
-          "Die Ersatzsuche führt betroffene Personen unter „Nur mit Abweichung“, mit Begründung.",
-          "Wer trotzdem einteilt, bestätigt im Warndialog; die Bestätigung steht im Protokoll und in der Prüfung.",
+          "Die Branchenvorlage legt Zuverlässigkeit, Unterrichtung, Sachkundeprüfung und gleichwertige Nachweise nach § 34a an.",
+          "Unter Verwaltung → Dienstarten bei „Davon mit Qualifikation“ eintragen, wie viele Personen je Dienst sie brauchen. Die Prüfung meldet, wenn sie fehlen.",
+          "Unter Team → Nachweise ordnet die Leitung jede Dienstart ein: keine Bewachungsaufgabe, Unterrichtung genügt oder Sachkundeprüfung. Nicht eingeordnet gilt als Bewachungsaufgabe.",
+          "Bei wirksamer Prüfung wird eine neue Einteilung ohne erforderlichen Nachweis abgewiesen. Neue Sicherheitsbetriebe starten damit; bestehende aktivieren sie nach der Bestandsprüfung selbst.",
         ],
-        merke: "CENTRIC sperrt nicht, es warnt und dokumentiert. Die Verantwortung für den Einsatz bleibt beim Arbeitgeber.",
+        merke: "Die Verantwortung für den Einsatz bleibt beim Arbeitgeber.",
       },
       {
         titel: "Außenposten",
@@ -429,6 +495,78 @@ export const HANDBUCH = [
           "Dienstart anlegen und „Außenposten\" setzen.",
           "Quelldienst wählen — aus welchem Dienst die Besetzung kommt.",
           "CENTRIC verteilt die Posten reihum, damit nicht immer dieselben dort stehen.",
+        ],
+      },
+    ],
+  },
+
+  /* ------------------------------------------------------------------
+     W7-7: Branchenmodule — nur Aussagen aus docs/handbuch, gegen den Code geprüft (W7-4) und in
+     pruefungen/modul-hilfetexte.test.js an die Konstanten gebunden. Erscheint, sobald ein Paket mit Modulen gebucht ist. */
+  {
+    id: "branchenmodule", titel: "Branchenmodule", dauer: "10 Minuten",
+    merkmale: ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst",
+      "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+      "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"],
+    einleitung: "Was die Module der gebuchten Branchenpakete tun, wer sie ein- und ausschaltet und wer darin arbeitet.",
+    abschnitte: [
+      {
+        titel: "Einschalten und ausschalten",
+        text: "Die Module der gebuchten Pakete stehen unter „Verwaltung“ → „Betrieb“ im Abschnitt „Branchenmodule“. Jedes ist zunächst aus.",
+        schritte: [
+          "Ein- und ausschalten kann nur die Organisationsleitung. Die Planung sieht den Stand, schaltet aber nicht.",
+          "Wachbuch, Objektbericht und Revierkontrolle sind mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG). Alle drei lassen sich nur mit einer dokumentierten Grundlage, etwa einer Betriebsvereinbarung, und einer Bestätigung einschalten.",
+          "Der Objektbericht wirkt nur zusammen mit „Objektbezogene Posten“, die Maschinenqualifikationen nur zusammen mit der Anlagenbindung.",
+          "Wann und von wem geschaltet und bestätigt wurde, setzt der Server und hält es im Modulprotokoll fest.",
+        ],
+        merke: "Die Bestätigung dokumentiert nur, dass die Voraussetzungen geklärt sind, und ersetzt keine Mitbestimmung des Betriebsrats und keine Betriebsvereinbarung.",
+      },
+      {
+        titel: "Nach dem Ausschalten und Datenschutz",
+        text: "Nach dem Ausschalten bleiben die Daten eines Moduls erhalten, sind nur lesbar und wirken nicht mehr auf Planung und Prüfungen.",
+        schritte: [
+          "Mit dem Recht „Daten exportieren“ lassen sich die Daten als JSON-Datei herunterladen.",
+          "Der Löschlauf löscht Moduldaten mit Personenbezug erst nach einer geprüften Aufbewahrungsregel, Wachbuch und Objektbericht vorerst gar nicht.",
+          "Anträge nach Art. 16, 17 oder 18 DSGVO bearbeitet die Leitung beim ausgeschalteten Modul über den Ausnahmeweg: genau die ausgewählten Datensätze, Grund als Kategorie, Aktenzeichen ohne Namen, mit Bestätigungsschritt.",
+        ],
+        merke: "Der Ausnahmeweg wird ohne Personenbezug protokolliert und bleibt auch nach dem Zurückspielen einer Sicherung wirksam.",
+      },
+      {
+        titel: "Arbeiten in den Modulen",
+        text: "Wer was darf, entscheidet der Server; die Oberfläche zeigt nur, was die Rolle bedienen kann.",
+        schritte: [
+          "Planung: Objekte und Posten samt Einteilung, Zuordnung zu Bereichen und deren Pflege, Einteilung in Bereitschaft und Funktionsdienste, Anlagen, Maschinenkompetenzen, zweiter Abschnitt geteilter Dienste, Objektbericht.",
+          "Leitung und Planung finden die Oberflächen der wirkenden Module unter „Planen“ → „Branchenmodule“. Eine Bereitschaft lässt sich mit „Bis“ für mehrere Tage eintragen; der Objektbericht zeigt vor dem Herunterladen eine Vorschau für den gewählten Zeitraum.",
+          "Nur die Leitung pflegt Bereitschaftsstufen, Funktionsbereiche, Pflegeniveaus und Rotationen.",
+          "Schichtverantwortung: unter „Heute“ → „Branchenmodule“ Personen der eigenen Einheit den Bereichen der Einheit zuordnen. Die Bereiche selbst pflegen Leitung und Planung. Das Wachbuch der eigenen Einheit liest sie nur.",
+        ],
+      },
+      {
+        titel: "Wachbuch für Beschäftigte",
+        text: "Unter „Heute“ → „Branchenmodule“, am Telefon unter „Mehr“, stehen die eigenen Einträge.",
+        schritte: [
+          "Eintragen geht für heute oder gestern, wenn du an dem Tag auf einem Posten eingeteilt bist, und nur für die Objekte dieser Posten. Einen Nachtrag zu einem Eintrag schreibst du bis 7 Tage danach; später nur die Leitung, mit Begründung.",
+          "Ein gespeicherter Eintrag lässt sich nicht ändern. Eine Korrektur oder Ergänzung trägst du als Nachtrag zu diesem Eintrag ein (Feld „Bezug“); das Original bleibt, wie es ist.",
+          "Andere Personen nur nennen, soweit es für den Vorfall nötig ist.",
+        ],
+      },
+      {
+        titel: "Mein Einsatz (Posten, Bereitschaft, Rotation)",
+        text: "Unter „Meine Schichten“, am Telefon unter „Plan“, steht die Karte „Mein Einsatz“, sobald der Betrieb eines dieser Module eingeschaltet hat.",
+        schritte: [
+          "Posten: an welchem Tag du auf welchem Posten eines Objekts eingeteilt bist, bei einem Postenwechsel mit der Uhrzeit des Wechsels, und ob der Posten Alleinarbeit ist.",
+          "Bereitschaft: das Fenster von Beginn bis Ende. Stufe und Anrechnung siehst du nicht; die pflegen Planung und Leitung.",
+          "Rotation: ein Einsatz in einer anderen Einheit mit Zeitraum und ein bestätigter Wechsel der Zugehörigkeit. Ziele und noch nicht bestätigte Wechsel stehen hier nicht.",
+          "Die Karte zeigt nur deine eigenen Einträge der kommenden 28 Tage und ändert nichts.",
+        ],
+      },
+      {
+        titel: "Für den Betriebsrat",
+        text: "Unter „Prüfung“ → „Branchenmodule“ steht, was der Betriebsrat für die Mitbestimmung bei technischen Einrichtungen braucht. Die Ansicht ist nur lesen.",
+        schritte: [
+          "Je Modul der gebuchten Pakete: der Stand, wann und von wem geschaltet wurde, und die Bestätigung der Mitbestimmung mit ihrer Grundlage.",
+          "Das Modulprotokoll, die neuesten Einträge zuerst.",
+          "Grund und Aktenzeichen eines Datenschutz-Ausnahmewegs stehen dort nicht, nur Art und Anzahl der Datensätze.",
         ],
       },
     ],
@@ -447,7 +585,7 @@ export const HANDBUCH = [
           "Wer den Dateiimport braucht, wendet sich an den Betreiber. Der Betrieb entscheidet vorher über Datenschutz und, falls vorhanden, über die Mitbestimmung.",
           "Einlesen dürfen Leitung und Planung. Schichtverantwortung, Beschäftigte und Betriebsrat können den Import nicht verwenden.",
         ],
-        merke: "Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben.",
+        merke: "Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.",
       },
       {
         titel: "Welche Dateien gehen",
@@ -475,7 +613,7 @@ export const HANDBUCH = [
       },
       {
         titel: "Erst ansehen, dann übernehmen",
-        text: "Nichts wird geschrieben, bevor Sie eine Vorschau geprüft und ausdrücklich bestätigt haben.",
+        text: "Nichts wird geschrieben, bevor du eine Vorschau geprüft und ausdrücklich bestätigt hast.",
         schritte: [
           "Datei wählen. Sie wird nur zum Lesen an den Server gesendet; danach arbeitet der Import mit dem gelesenen Inhalt, nicht mit der Datei.",
           "Spalten prüfen und bei Bedarf zuordnen. Für jede Zeile steht der Befund da: Fehler, mögliche Dublette, fehlende Einheit.",
@@ -491,7 +629,7 @@ export const HANDBUCH = [
         text: "Der Import überschreibt nie von selbst.",
         schritte: [
           "Die Personalnummer zählt, aber nur innerhalb des eigenen Betriebs. Eine gleiche Nummer in der Datei oder im Betrieb ergibt einen Treffer; ähnliche Schreibweisen („01001“, „1001“, „P-1001“) werden als möglicher Treffer gezeigt.",
-          "Treffer über die Personalnummer: Standard ist „Noch klären“. Aktualisieren geht nur mit Ihrer ausdrücklichen Bestätigung je Person. Leere Zellen überschreiben nichts. Geändert werden können Vorname, Nachname, E-Mail, Funktion, Wochenstunden und Urlaubsanspruch; nicht die Personalnummer, die Einheit, der Eintritt, die Rolle und die Qualifikationen.",
+          "Treffer über die Personalnummer: Standard ist „Noch klären“. Aktualisieren geht nur mit deiner ausdrücklichen Bestätigung je Person. Leere Zellen überschreiben nichts. Geändert werden können Vorname, Nachname, E-Mail, Funktion, Wochenstunden und Urlaubsanspruch; nicht die Personalnummer, die Einheit, der Eintritt, die Rolle und die Qualifikationen.",
           "Gleicher Vor- und Nachname ohne gleiche Nummer ist nur ein Vorschlag zur Prüfung. Über den Namen wird nie zusammengeführt oder aktualisiert.",
           "Steht dieselbe Personalnummer in der Datei mehrfach, werden alle betroffenen Zeilen markiert; sie lassen sich nur überspringen oder klären.",
           "Dieselbe Datei kann für denselben Betrieb 30 Tage lang nicht noch einmal übernommen werden.",
@@ -532,7 +670,7 @@ export const HANDBUCH = [
         titel: "Schichtzyklen aus einer Datei",
         text: "Noch nicht möglich.",
         schritte: [
-          "Das Einlesen von Schichtmodellen und Schichtzyklen aus einer Datei ist nicht freigegeben. Schichtfolgen legen Sie wie in Schritt 4 beschrieben an.",
+          "Das Einlesen von Schichtmodellen und Schichtzyklen aus einer Datei ist nicht freigegeben. Schichtfolgen legst du wie in Schritt 4 beschrieben an.",
         ],
       },
     ],
@@ -573,6 +711,17 @@ export const HANDBUCH = [
         merke: "Steht dort nichts, ist die Person schlicht schon eingeteilt.",
       },
       {
+        titel: "Eigenen Leitungszugang sperren",
+        text: "Zum Beispiel, wenn dein Zugangscode in falsche Hände geraten ist.",
+        schritte: [
+          "Team → Personal, Karte „Eigenen Zugang sperren“. Zur Bestätigung SPERREN eintippen.",
+          "Du wirst sofort auf allen Geräten mit diesem Code abgemeldet. Der Code gilt nie wieder; einen neuen gibt dir eine andere Leitung per Einladung.",
+          "Es geht nur, wenn eine andere Leitung des Betriebs einen nutzbaren Zugang hat, mit dem sie sich schon angemeldet hat. Der Betreiber und eine hinterlegte Vertretung zählen nicht.",
+          "Nach der Umstellung auf diese Fassung muss sich die zweite Leitung mit ihrem Zugangscode einmal neu anmelden. Frühere Anmeldungen mit Code sind nicht vermerkt.",
+        ],
+        merke: "Erst prüfen, ob die zweite Leitung hineinkommt, dann sperren.",
+      },
+      {
         titel: "Zwei Personen haben gleichzeitig gespeichert",
         text: "CENTRIC überschreibt nicht stillschweigend.",
         schritte: [
@@ -592,11 +741,11 @@ export const HANDBUCH = [
     abschnitte: [
       {
         titel: "Datenmitnahme",
-        text: "Jederzeit vollständig, in offenem Format, ohne Gebühr.",
+        text: "Jederzeit, in offenem Format, ohne Gebühr. Die CSV-Tabellen enthalten nicht jedes gespeicherte Feld.",
         schritte: [
           "Verwaltung → Datenmitnahme.",
           "Sieben Tabellen als CSV: Personalstamm, Dienstplan, Abwesenheiten, Zeiten, Anträge, Qualifikationen, Protokoll.",
-          "Der Dienstplan wird Tag für Tag ausgeschrieben — so lässt er sich in jedes andere System einlesen.",
+          "Der Dienstplan des laufenden Jahres wird Tag für Tag ausgeschrieben — so lässt er sich in andere Systeme übernehmen.",
         ],
         merke: "Eine Dienstplanung ist betriebskritisch. Die Frage, wie man wieder herauskommt, gehört an den Anfang eines Vertrags, nicht ans Ende.",
       },
@@ -605,7 +754,7 @@ export const HANDBUCH = [
         text: "Rechte nach der Datenschutz-Grundverordnung.",
         schritte: [
           "Verwaltung → Datenschutz → Auskunft nach Artikel 15 für eine einzelne Person erzeugen.",
-          "Aufbewahrungsdauer einstellen — nach Ablauf werden alte Daten anonymisiert.",
+          "Aufbewahrungsdauer einstellen. Anonymisiert wird nicht von selbst, sondern mit dem von Hand ausgelösten „Löschlauf“.",
           "Das Änderungsprotokoll hält fest, wer wann was geändert hat.",
         ],
       },

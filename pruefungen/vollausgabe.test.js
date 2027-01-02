@@ -12,8 +12,11 @@
    ========================================================================== */
 
 import { describe, it, expect } from "vitest";
-import { vollausgabeBetrieb, exportBetrieb, EXPORT_PERSON, EXPORT_GEHEIMNISSE } from "../server/lib/sicherungen.mjs";
-import { VOLL_BETRIEB } from "../server/lib/sicht.mjs";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { vollausgabeBetrieb, exportBetrieb, EXPORT_PERSON, EXPORT_GEHEIMNISSE, EXPORT_ENTWURFSMODELL } from "../server/lib/sicherungen.mjs";
+import { VOLL_BETRIEB, VOLL_BETRIEB_WEG } from "../server/lib/sicht.mjs";
 
 const GEHEIM = "darf-nicht-raus";
 const person = (id, rolle) => ({ id, vorname: "V", nachname: `N${id}`, rolle, email: `${id}@x.de`, telefon: `0151-${id}`,
@@ -45,7 +48,7 @@ const HR = ["iban", "steuerId", "sozialversicherung", "lohn", "gehalt", "notfall
 
 for (const [name, sitz, modus] of [["Leitung", LEITUNG, "leitung"], ["Sicherungsschlüssel", SCHLUESSEL, "sicherung"]]) {
   describe(name, () => {
-    const va = vollausgabeBetrieb(raum(), sitz);
+    const va = vollausgabeBetrieb(raum(), sitz, { freigabePflicht: false });
     const b = va.betrieb;
     it(`Umfang ${modus}, nur der eigene Betrieb`, () => {
       expect(va.modus).toBe(modus);
@@ -80,11 +83,11 @@ for (const [name, sitz, modus] of [["Leitung", LEITUNG, "leitung"], ["Sicherungs
 
 describe("Unterschied: Personaldaten des Kunden", () => {
   it("Leitung: keine Bank-, Steuer-, Sozialversicherungs-, Lohnangaben, kein Notfallkontakt, keine frühere Adresse — für niemanden", () => {
-    const b = vollausgabeBetrieb(raum(), LEITUNG).betrieb;
+    const b = vollausgabeBetrieb(raum(), LEITUNG, { freigabePflicht: false }).betrieb;
     for (const p of b.personen) for (const f of [...HR, "emailGeaendert"]) expect(p[f], `${p.id}/${f}`).toBeUndefined();
   });
   it("Sicherungsschlüssel: diese Personaldaten sind enthalten", () => {
-    const a = vollausgabeBetrieb(raum(), SCHLUESSEL).betrieb.personen.find((p) => p.id === "a1");
+    const a = vollausgabeBetrieb(raum(), SCHLUESSEL, { freigabePflicht: false }).betrieb.personen.find((p) => p.id === "a1");
     expect(a).toMatchObject({ iban: "IBAN-a1", steuerId: "ST-a1", sozialversicherung: "SV-a1", lohn: 3100, gehalt: 3200,
       notfallkontakt: "Mutter von a1", emailVorher: "alt-a1@x.de" });
   });
@@ -96,8 +99,8 @@ describe("Unterschied: Personaldaten des Kunden", () => {
   it("die Ausgabe verändert den gespeicherten Bestand nicht", () => {
     const g = raum();
     const vorher = JSON.stringify(g);
-    vollausgabeBetrieb(g, LEITUNG);
-    vollausgabeBetrieb(g, SCHLUESSEL);
+    vollausgabeBetrieb(g, LEITUNG, { freigabePflicht: false });
+    vollausgabeBetrieb(g, SCHLUESSEL, { freigabePflicht: false });
     expect(JSON.stringify(g)).toBe(vorher);
     expect(g.mandanten[0].personen[1].kalenderGeheim).toBe("kal-geheim-a1");
   });
@@ -139,7 +142,75 @@ describe("Vollständigkeit: alle Felder aus VOLL_BETRIEB", () => {
 
   it("Moduldaten gehen über vollausgabeBetrieb hinaus", () => {
     const g = { mandanten: [mandant()] };
-    const b = vollausgabeBetrieb(g, SCHLUESSEL).betrieb;
+    const b = vollausgabeBetrieb(g, SCHLUESSEL, { freigabePflicht: false }).betrieb;
     for (const f of MODULFELDER) expect(b[f], f).toEqual(marke(f));
+  });
+});
+
+/* ------------------------------------------------------------------------
+   T-09 Schema-Drift-Wächter: docs/handbuch/EXPORT-VOLLAUSGABE-SCHEMA.md
+   muss jedes Feld der Exportkataloge und Ausschlusslisten namentlich in
+   Backticks im jeweiligen Abschnitt dokumentieren.
+   ------------------------------------------------------------------------ */
+describe("Schema-Drift-Wächter: docs/handbuch/EXPORT-VOLLAUSGABE-SCHEMA.md", () => {
+  const MODULFELDER = ["objekte", "postenPlan", "bereichsPlan", "wachbuch", "bereitschaftStufen", "bereitschaft",
+    "funktionsbereiche", "funktionsPlan", "rotationen", "pflegeNiveaus", "betriebsmittel", "sondereinsaetze",
+    "touren", "tourenPlan", "lagerbereiche", "wellenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan"];
+  const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const schemaText = readFileSync(path.join(wurzel, "docs/handbuch/EXPORT-VOLLAUSGABE-SCHEMA.md"), "utf8");
+  const abschnitt = (ueberschrift) => {
+    const zeilen = schemaText.split("\n");
+    const start = zeilen.indexOf(ueberschrift);
+    expect(start, `Abschnitt fehlt: ${ueberschrift}`).toBeGreaterThanOrEqual(0);
+    const ebene = ueberschrift.match(/^#+/)[0].length;
+    const stop = new RegExp(`^#{1,${ebene}}\\s`);
+    let ende = zeilen.length;
+    for (let i = start + 1; i < zeilen.length; i++) if (stop.test(zeilen[i])) { ende = i; break; }
+    return zeilen.slice(start + 1, ende).join("\n");
+  };
+  const fehlend = (felder, text) => felder.filter((f) => !text.includes(`\`${f}\``));
+
+  it("dokumentiert jedes Feld aus VOLL_BETRIEB im Betriebsabschnitt", () => {
+    const bereich = abschnitt("## 3. Betriebsfelder (`VOLL_BETRIEB`)");
+    expect(fehlend(VOLL_BETRIEB, bereich)).toEqual([]);
+  });
+
+  it("dokumentiert alle 20 Branchenmodul-Felder im Modulabschnitt", () => {
+    expect(MODULFELDER).toHaveLength(20);
+    const bereich = abschnitt("### Branchenmodul-Sammlungen (20 Felder)");
+    expect(fehlend(MODULFELDER, bereich)).toEqual([]);
+  });
+
+  it("dokumentiert bedingte Zusatzfelder (EXPORT_ENTWURFSMODELL)", () => {
+    const bereich = abschnitt("### Bedingte Zusatzfelder (`EXPORT_ENTWURFSMODELL`)");
+    expect(fehlend(EXPORT_ENTWURFSMODELL, bereich)).toEqual([]);
+  });
+
+  it("dokumentiert jedes Feld aus EXPORT_PERSON.leitung und EXPORT_PERSON.sicherung", () => {
+    const gesamt = abschnitt("## 4. Personenfelder (`EXPORT_PERSON`)");
+    const leitung = abschnitt("### Umfang `leitung` (`EXPORT_PERSON.leitung`)");
+    const sicherung = abschnitt("### Umfang `sicherung` (`EXPORT_PERSON.sicherung`)");
+    const differenz = EXPORT_PERSON.sicherung.filter((f) => !EXPORT_PERSON.leitung.includes(f));
+    expect(fehlend(EXPORT_PERSON.leitung, leitung)).toEqual([]);
+    expect(fehlend(differenz, sicherung)).toEqual([]);
+    expect(fehlend(EXPORT_PERSON.sicherung, gesamt)).toEqual([]);
+    for (const f of EXPORT_GEHEIMNISSE) {
+      expect(leitung, `Geheimnis in leitung: ${f}`).not.toContain(`\`${f}\``);
+      expect(sicherung, `Geheimnis in sicherung: ${f}`).not.toContain(`\`${f}\``);
+    }
+  });
+
+  it("dokumentiert EXPORT_GEHEIMNISSE und VOLL_BETRIEB_WEG als ausgeschlossen", () => {
+    const geheimnisse = abschnitt("### Technische Geheimnisse (`EXPORT_GEHEIMNISSE`)");
+    const weg = abschnitt("### Ausgeschlossene Betreiberinterna und Nicht-Bestandsfelder (`VOLL_BETRIEB_WEG`)");
+    expect(fehlend(EXPORT_GEHEIMNISSE, geheimnisse)).toEqual([]);
+    expect(fehlend(VOLL_BETRIEB_WEG, weg)).toEqual([]);
+  });
+
+  it("nennt offene Rechts- und Vertragsfragen (O-15/E-30) und Fassung 2", () => {
+    expect(schemaText).toContain("`fassung` | `2`");
+    expect(schemaText).toContain("`umfang` | `\"betrieb\"`");
+    expect(schemaText).toContain("`O-15`");
+    expect(schemaText).toContain("`E-30`");
   });
 });

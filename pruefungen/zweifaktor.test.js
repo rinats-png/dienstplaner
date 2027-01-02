@@ -121,7 +121,10 @@ async function alleDateien(dir) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) aus.push(...(await alleDateien(p)));
-    else aus.push(await readFile(p, "utf8"));
+    else {
+      try { aus.push(await readFile(p, "utf8")); }
+      catch (err) { if (err?.code !== "ENOENT" || !p.includes(`${path.sep}centric-takt${path.sep}`)) throw err; }
+    }
   }
   return aus.join("\n");
 }
@@ -159,6 +162,14 @@ describe("Ablauf über /einrichten/zweifaktor", () => {
     const st = merke(await anfrage("/einrichten/zweifaktor"));
     expect(st.status).toBe(200);
     expect(st).toMatchObject({ aktiv: false, ausstehend: false, moeglich: true });
+    /* M-6 (E-9): Wirkungsbeginn je Betrieb — nur GET, gültiger Raumname, ein Raum ohne Bestand ist 404. */
+    expect(merke(await anfrage("/einrichten/wirkungsbeginn?bestand=raum-gibt-es-nicht")).status).toBe(404);
+    expect(merke(await anfrage("/einrichten/wirkungsbeginn?bestand=../etc")).status).toBe(400);
+    expect(merke(await anfrage("/einrichten/wirkungsbeginn?bestand=raum-a", { methode: "POST", rumpf: {} })).status).toBe(405);
+    /* W71 P6 (2): Vorprüfung je Betrieb — nur GET, gültiger Raumname, unbekannter Raum oder Betrieb 404. */
+    expect(merke(await anfrage("/einrichten/wirkungsvorpruefung?bestand=raum-gibt-es-nicht&betrieb=b1")).status).toBe(404);
+    expect(merke(await anfrage("/einrichten/wirkungsvorpruefung?bestand=../etc&betrieb=b1")).status).toBe(400);
+    expect(merke(await anfrage("/einrichten/wirkungsvorpruefung?bestand=raum-a&betrieb=b1", { methode: "POST", rumpf: {} })).status).toBe(405);
   });
 
   it("falscher Verwalterschlüssel kommt nicht an den zweiten Faktor heran", async () => {
@@ -192,7 +203,7 @@ describe("Ablauf über /einrichten/zweifaktor", () => {
 
   it("Pflicht: ohne Code 401 auf jedem Pfad, mit Code 200", async () => {
     for (const p of ["/einrichten/verwalter", "/einrichten/umgebung", "/einrichten/zweifaktor",
-      "/einrichten/uebersicht?bestand=raum-a"]) {
+      "/einrichten/uebersicht?bestand=raum-a", "/einrichten/wirkungsbeginn?bestand=raum-a", "/einrichten/wirkungsvorpruefung?bestand=raum-a&betrieb=b1"]) {
       const a = merke(await anfrage(p));
       expect(a.status, p).toBe(401);
       expect(a.zweifaktor, p).toBe("erforderlich");
@@ -273,7 +284,9 @@ describe("Ablauf über /einrichten/zweifaktor", () => {
     expect(a.status, a.roh).toBe(200);
     const neu = a.schluessel;
     for (const [p, m] of [["/einrichten/verwalter", "GET"], ["/einrichten/umgebung", "GET"],
-      ["/einrichten/uebersicht?bestand=raum-a", "GET"], ["/einrichten", "POST"], ["/einrichten/verwalter", "POST"]]) {
+      ["/einrichten/uebersicht?bestand=raum-a", "GET"], ["/einrichten/wirkungsbeginn?bestand=raum-a", "GET"],
+      ["/einrichten/wirkungsvorpruefung?bestand=raum-a&betrieb=b1", "GET"],
+      ["/einrichten", "POST"], ["/einrichten/verwalter", "POST"]]) {
       const r = await anfrage(p, { methode: m, schluessel: neu, rumpf: { name: "X", bestand: "raum-a", neuerName: "Y" } });
       expect(r.status, `${m} ${p}`).toBe(403);
       expect(r.zweifaktor, `${m} ${p}`).toBe("einrichten");

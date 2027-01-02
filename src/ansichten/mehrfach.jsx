@@ -13,8 +13,11 @@ import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { darfEinheit } from "../lib/fachlogik.js";
 import { between } from "../regelwerk.js";
+import { waehlbareDienstarten } from "../lib/dienstart-archiv.js";
 
 /* ========================== MEHRFACHBEARBEITUNG ======================== */
+const ZEITRAUM_HINWEIS = "Bitte den Zeitraum prüfen: „Von“ und „Bis“ ausfüllen, „Bis“ nicht vor „Von“, höchstens ein Jahr.";
+export const zeitraumTage = (von, bis) => { const n = von && bis ? between(von, bis) + 1 : 0; return n > 0 && n <= 366 ? n : 0; };
 export function Mehrfach({ sitz, akt, onClose }) {
   const m = sitz.mandant;
   const [f, setF] = useState({ von: heute(), bis: addDays(heute(), 6), dienstId: "-", personen: [] });
@@ -22,8 +25,14 @@ export function Mehrfach({ sitz, akt, onClose }) {
   const [abwArtId, setAbwArtId] = useState("schulung");
   const kandidaten = m.personen.filter((p) => imDienst(p, f.von) && p.imSchichtdienst !== false
     && (darf(sitz, "plan.edit.all") || darfEinheit(sitz, einheitAm(p, f.von))));
-  const tage = Math.max(0, between(f.von, f.bis) + 1);
-  const betroffen = f.personen.length * tage;
+  const waehlbareIds = new Set(kandidaten.map((p) => p.id));
+  const gewaehltePersonen = f.personen.filter((id) => waehlbareIds.has(id));
+  const waehlbareEinheiten = m.einheiten.filter((e) => !e.pool && kandidaten.some((p) => einheitAm(p, f.von) === e.id));
+  const tage = zeitraumTage(f.von, f.bis);   // 0: leer, verdreht oder über ein Jahr (vertippte Jahreszahl)
+  const betroffen = gewaehltePersonen.length * tage;
+  const personenWort = gewaehltePersonen.length === 1 ? "Person" : "Personen";
+  const tageWort = tage === 1 ? "Tag" : "Tage";
+  const eintraegeWort = betroffen === 1 ? "Eintrag" : "Einträge";
 
   return (
     <Sheet open onClose={onClose} titel="Mehrere Tage auf einmal ändern" width={680}>
@@ -44,29 +53,34 @@ export function Mehrfach({ sitz, akt, onClose }) {
           ? <Field label="Dienstart" hint={`„frei" nimmt die betroffenen Personen aus dem Plan.`}>
               <Sel value={f.dienstId} onChange={(e) => setF({ ...f, dienstId: e.target.value })}>
                 <option value="-">frei</option>
-                {m.dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel></Field>
+                {waehlbareDienstarten(m.dienstarten).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Sel></Field>
           : <Field label="Art der Abwesenheit" hint={entgeltHinweis(abwArt(abwArtId)) || undefined}>
               <Sel value={abwArtId} onChange={(e) => setAbwArtId(e.target.value)}>
                 {ABW.filter((a) => a.id !== "krank").map((a) => (
                   <option key={a.id} value={a.id}>{a.label}{entgeltZusatz(a)}</option>))}</Sel></Field>}
       </div>
 
-      <Lab style={{ marginBottom: 10 }}>Personen · {f.personen.length} gewählt</Lab>
-      <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-        <Btn size="sm" kind="quiet" onClick={() => setF({ ...f, personen: kandidaten.map((p) => p.id) })}>Alle</Btn>
-        <Btn size="sm" kind="quiet" onClick={() => setF({ ...f, personen: [] })}>Keine</Btn>
-        {m.einheiten.filter((e) => !e.pool).map((e) => (
-          <Btn key={e.id} size="sm" kind="quiet" onClick={() => setF({ ...f,
-            personen: kandidaten.filter((p) => einheitAm(p, f.von) === e.id).map((p) => p.id) })}>{e.name}</Btn>))}
-      </div>
+      <Lab style={{ marginBottom: 10 }}>Personen · {gewaehltePersonen.length} gewählt</Lab>
+      {kandidaten.length > 0 && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+          <Btn size="sm" kind="quiet" onClick={() => setF({ ...f, personen: kandidaten.map((p) => p.id) })}>Alle</Btn>
+          <Btn size="sm" kind="quiet" onClick={() => setF({ ...f, personen: [] })}>Keine</Btn>
+          {waehlbareEinheiten.map((e) => (
+            <Btn key={e.id} size="sm" kind="quiet" onClick={() => setF({ ...f,
+              personen: kandidaten.filter((p) => einheitAm(p, f.von) === e.id).map((p) => p.id) })}>{e.name}</Btn>))}
+        </div>)}
       <div style={{ maxHeight: 210, overflowY: "auto", marginBottom: 18 }}>
+        {kandidaten.length === 0 && (
+          <div style={{ fontSize: 13, color: C.dimmer, padding: "8px 0" }}>
+            Für den gewählten Zeitraum und deinen Zuständigkeitsbereich sind keine Personen wählbar.
+          </div>)}
         {kandidaten.map((p) => {
-          const an = f.personen.includes(p.id);
+          const an = gewaehltePersonen.includes(p.id);
           const e = m.einheiten.find((x) => x.id === einheitAm(p, f.von));
           return (
             <label key={p.id} style={{ display: "flex", alignItems: "center", gap: 11, padding: "7px 0", cursor: "pointer" }}>
               <input type="checkbox" checked={an} onChange={() => setF({ ...f,
-                personen: an ? f.personen.filter((x) => x !== p.id) : [...f.personen, p.id] })} />
+                personen: an ? gewaehltePersonen.filter((x) => x !== p.id) : [...gewaehltePersonen, p.id] })} />
               <span style={{ fontSize: 13.5, flex: 1 }}>{p.nachname}, {p.vorname}</span>
               <span style={{ fontSize: 12, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : ""}</span>
             </label>);
@@ -75,8 +89,8 @@ export function Mehrfach({ sitz, akt, onClose }) {
 
       <div className="karte" style={{ padding: 15, marginBottom: 18 }}>
         <div style={{ fontSize: 13.5, color: betroffen > 0 ? C.text : C.dimmer }}>
-          {betroffen === 0 ? "Noch nichts ausgewählt."
-            : <>Ändert <b>{betroffen}</b> Einträge: {f.personen.length} Personen × {tage} Tage
+          {betroffen === 0 ? (tage ? "Noch nichts ausgewählt." : ZEITRAUM_HINWEIS)
+            : <>Ändert <b>{betroffen}</b> {eintraegeWort}: {gewaehltePersonen.length} {personenWort} × {tage} {tageWort}
               {art === "dienst" ? ` auf „${f.dienstId === "-" ? "frei" : (m.dienstarten.find((d) => d.id === f.dienstId) || {}).name}"`
                 : ` als ${abwArt(abwArtId).label}`}.</>}
         </div>
@@ -85,10 +99,10 @@ export function Mehrfach({ sitz, akt, onClose }) {
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
         <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
         <Btn kind="primary" disabled={!betroffen} onClick={() => {
-          if (art === "dienst") akt.mehrfachDienst(f.personen, f.von, f.bis, f.dienstId);
-          else akt.mehrfachAbwesenheit(f.personen, f.von, f.bis, abwArtId);
+          if (art === "dienst") akt.mehrfachDienst(gewaehltePersonen, f.von, f.bis, f.dienstId);
+          else if (akt.mehrfachAbwesenheit(gewaehltePersonen, f.von, f.bis, abwArtId) === false) return;
           onClose(); }}>
-          {betroffen} Einträge ändern</Btn>
+          {betroffen} {eintraegeWort} ändern</Btn>
       </div>
     </Sheet>);
 }

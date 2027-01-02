@@ -1,0 +1,36 @@
+{
+  "hinweis": "100 % synthetische QA-Testdaten für die Enterprise-Großkundengrenze (499 bestehend -> +500. erlaubt, +501. Grenzfall).",
+  "betrieb": "CENTRIC QA – Enterprisebetrieb",
+  "ausgangsbestandMitarbeiter": 499,
+  "tarifGrenze": 500,
+  "datensaetze": [
+    {
+      "nachname": "Grosskunde",
+      "vorname": "Fuenfhundert",
+      "personalnummer": "QAE-0500",
+      "email": "qae-0500@example.invalid",
+      "funktion": "Fachkraft OP / Pflege",
+      "wochenstunden": 40,
+      "urlaubsanspruch": 30,
+      "eintritt": "2026-12-20",
+      "einheit": "Klinik West 1",
+      "standort": "Standort West (QA)",
+      "qualifikationen": ["Pflegefachkraft"],
+      "erwartung": "500. aktiver Mitarbeiter — im Enterprise-Tarif (bis 500) noch zulässig."
+    },
+    {
+      "nachname": "Grosskunde",
+      "vorname": "Fuenfhunderteins",
+      "personalnummer": "QAE-0501",
+      "email": "qae-0501@example.invalid",
+      "funktion": "Mitarbeiter Schichtbetrieb",
+      "wochenstunden": 38.5,
+      "urlaubsanspruch": 30,
+      "eintritt": "2026-12-20",
+      "einheit": "Fertigung Süd 2",
+      "standort": "Standort Süd (QA)",
+      "qualifikationen": ["Erste Hilfe"],
+      "erwartung": "501. aktiver Mitarbeiter — Überschreitung der Enterprise-Grenze (500), individuelles Angebot/Hinweis erwartet."
+    }
+  ]
+}

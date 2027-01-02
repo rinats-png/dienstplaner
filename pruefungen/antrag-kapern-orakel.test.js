@@ -234,7 +234,13 @@ function altAnfragenZusammen(alt, neu, ich) {
   const aus = [];
   for (const a of neueNachId.values()) {
     const vorher = alteNachId.get(a.id);
-    if (eigenerEintrag(a, ich)) {
+    /* Review W10 H-3 (bewusste Änderung, nachgezogen): eine eigene Einsatzanfrage legen Beschäftigte nicht an und ändern
+       sie nicht — die gespeicherte bleibt, eine neue fällt weg. */
+    if (eigenerEintrag(a, ich) && (a.typ === "einsatz" || (vorher && vorher.typ === "einsatz"))) {
+      if (vorher) aus.push(vorher);
+    } else if (eigenerEintrag(a, ich)) {
+      /* W13-B (bewusste Änderung, nachgezogen): bereits entschiedene oder zurückgezogene eigene Anträge bleiben unverändert. */
+      if (vorher && vorher.status !== undefined && vorher.status !== "offen") { aus.push(vorher); continue; }
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       aus.push(vorher
@@ -250,7 +256,7 @@ function altAnfragenZusammen(alt, neu, ich) {
     }
   }
   for (const v of alteNachId.values())
-    if (!neueNachId.has(v.id) && !eigenerEintrag(v, ich)) aus.push(v);
+    if (!neueNachId.has(v.id) && (!eigenerEintrag(v, ich) || v.typ === "einsatz" || (v.status !== undefined && v.status !== "offen"))) aus.push(v);   // Review W10 Info 3, W13-B (nachgezogen)
   return aus;
 }
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -285,6 +291,9 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
       if (!gleich(vorher[f], x[f]) && !(eigen(vorher.personId) && f !== "personId" && f !== "typ"))
         return nein("Ein bestehender Antrag lässt sich nicht auf eine andere Person, Art oder Zeit umschreiben.");
     if (eigen(vorher.personId)) {
+      /* W13-B (bewusste Änderung, nachgezogen): bereits entschiedene oder zurückgezogene eigene Anträge sind unveränderbar. */
+      if (vorher.status !== undefined && vorher.status !== "offen")
+        return nein("Ein bereits entschiedener oder zurückgezogener Antrag lässt sich nicht mehr ändern.");
       if (!ANTRAGSTATUS_SELBST.includes(x.status) && x.status !== vorher.status)
         return nein("Den eigenen Antrag entscheidet die Leitung oder eine andere zuständige Person.");
       ergebnis.push({ ...x, status: ANTRAGSTATUS_SELBST.includes(x.status) ? x.status : vorher.status,
@@ -302,7 +311,30 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
     const fN = Array.isArray(x.freigaben) ? x.freigaben : [];
     if (!gleich(fN.slice(0, fV.length), fV) || fN.length > fV.length + 1)
       return nein("Bestehende Freigaben eines Antrags sind nicht änderbar.");
-    const freigaben = fN.length > fV.length ? [...fV, { von: meinName, zeit: jetztText() }] : fV;
+    /* S2-04 (bewusste Änderung, nachgezogen): keine Doppel-Freigabe derselben Person, Stufenanzahl erzwingen. */
+    const STUFEN_STD = { urlaub: 1, tausch: 1, schulung: 2, sonder: 2, krank: 0, ausgleich: 1 };
+    const stufenSchluessel = vorher.art || vorher.typ;
+    const rawNoetig = Object.hasOwn(STUFEN_STD, stufenSchluessel) ? STUFEN_STD[stufenSchluessel] : 1;
+    const noetig = Number.isInteger(rawNoetig) && rawNoetig >= 0 ? rawNoetig : 1;
+    const hatVonId = (e) => e.vonId !== undefined && e.vonId !== null && String(e.vonId) !== "";
+    const bereitsFreigegeben = fV.some((e) => e && typeof e === "object"
+      && (hatVonId(e)
+        ? String(e.vonId) === ichId
+        : (meinName && typeof e.von === "string" && e.von.trim() === meinName)));
+    if (fN.length > fV.length && bereitsFreigegeben)
+      return nein("Jede Genehmigungsstufe muss von einer anderen Person erteilt werden.");
+    const eigeneFreigabe = { von: meinName, zeit: jetztText() };
+    const freigaben = fN.length > fV.length
+      ? [...fV, eigeneFreigabe]
+      : (noetig === 1 && fV.length === 0 && x.status === "genehmigt" && vorher.status !== "genehmigt"
+        ? [eigeneFreigabe]
+        : fV);
+    const eindeutigePersonen = new Set(freigaben.map((e) => e && typeof e === "object"
+      ? (hatVonId(e) ? `id:${e.vonId}` : typeof e.von === "string" ? `name:${e.von.trim()}` : "")
+      : "").filter((k) => k && k !== "name:")).size;
+    if (x.status === "genehmigt" && vorher.status !== "genehmigt"
+      && (freigaben.length < noetig || (noetig > 1 && eindeutigePersonen < noetig)))
+      return nein(`Für die Genehmigung sind ${noetig} Freigaben durch verschiedene Personen erforderlich.`);
     const entschieden = x.status !== vorher.status && x.status !== "offen";
     ergebnis.push({ ...vorher, status: x.status, freigaben,
       antwort: typeof x.antwort === "string" && x.antwort.length <= TEXT_MAX ? x.antwort : vorher.antwort,
@@ -313,9 +345,15 @@ function altSchichtAnfragen(a, n, { eigen, imBereich, fremdText, ichId, meinName
   for (const v of altL) {
     if (gesehen.has(String(v.id))) continue;
     if (!eigen(v.personId)) return nein("Fremde Anträge lassen sich nicht löschen.");
+    if (v.status !== undefined && v.status !== "offen")
+      return nein("Ein bereits entschiedener oder zurückgezogener Antrag lässt sich nicht löschen.");
   }
   return { ok: true, anfragen: ergebnis };
 }
+
+/** Der Tausch mit festem Partner trägt seit der Gegenseite-Zustimmung `partnerAntwort`/`partnerAntwortZeit` (server/lib/tausch-gegenseite.mjs,
+ *  geprüft in tausch-gegenseite.test.js). Die alten Fassungen unten kennen sie nicht: verglichen wird ohne diese zwei Felder. */
+const ohnePartnerAntwort = (x) => { if (!x || typeof x !== "object") return x; const { partnerAntwort, partnerAntwortZeit, ...rest } = x; return rest; };
 
 /** Fester Startwert (mulberry32) — wiederholbar. */
 function zufall(start) {
@@ -371,6 +409,8 @@ function anfragen24242(alt, neu, ich) {
       && !alt.some((e) => e && e.id === a.id && eigenerEintrag(e, ich))) {
       uebergangen.add(a.id);
     } else if (eigenerEintrag(a, ich)) {
+      /* W13-B (bewusste Änderung, nachgezogen): bereits entschiedene oder zurückgezogene eigene Anträge bleiben unverändert. */
+      if (vorher && vorher.status !== undefined && vorher.status !== "offen") { aus.push(vorher); continue; }
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
       aus.push(vorher
@@ -386,7 +426,7 @@ function anfragen24242(alt, neu, ich) {
     }
   }
   for (const v of alteNachId.values())
-    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && !eigenerEintrag(v, ich)) aus.push(v);
+    if ((!neueNachId.has(v.id) || uebergangen.has(v.id)) && (!eigenerEintrag(v, ich) || (v.status !== undefined && v.status !== "offen"))) aus.push(v);
   return aus;
 }
 
@@ -406,7 +446,7 @@ describe("Review #361 A1: gemischte Schreibweisen im Altbestand (fremd 5, eigen 
         else neu = veraendern(z, neu, ich, alt.filter((x) => x.personId !== ich).map((x) => x.id));
       }
       const vorher = anfragen24242(alt, neu, ich).map((x) => JSON.stringify(x));
-      const jetzt = eigenesZusammen({ anfragen: alt }, { anfragen: neu }, ich).anfragen.map((x) => JSON.stringify(x));
+      const jetzt = eigenesZusammen({ anfragen: alt }, { anfragen: neu }, ich).anfragen.map((x) => JSON.stringify(ohnePartnerAntwort(x)));
       for (const f of alt.filter((x) => x.personId !== ich)) {
         const s = JSON.stringify(f);
         if (vorher.includes(s)) expect(jetzt.includes(s), `Lauf ${lauf}: ${s}`).toBe(true);
@@ -415,7 +455,7 @@ describe("Review #361 A1: gemischte Schreibweisen im Altbestand (fremd 5, eigen 
          (Altbestand mit doppelter genauer Kennung fremd+eigen: wie bisher) */
       for (const x of eigenesZusammen({ anfragen: alt }, { anfragen: neu }, ich).anfragen.filter((y) => y.personId === ich))
         if (x.antwort !== undefined && !alt.some((g) => g.personId === ich && g.antwort === x.antwort))
-          expect(vorher.includes(JSON.stringify(x)), `Lauf ${lauf}`).toBe(true);
+          expect(vorher.includes(JSON.stringify(ohnePartnerAntwort(x))), `Lauf ${lauf}`).toBe(true);
     }
     expect(gemischt).toBeGreaterThan(1000);
   });
@@ -454,6 +494,7 @@ describe("Differenztest alt/neu: Beschäftigte (eigenesZusammen)", () => {
       const gespeichert = { anfragen: alt, wuensche: wAlt, einspruenge: wAlt, urlaubsrunde: { frist: "x", wuensche: wAlt } };
       const geschickt = { anfragen: neu, wuensche: wNeu, einspruenge: wNeu, urlaubsrunde: { frist: "x", wuensche: wNeu } };
       const n = eigenesZusammen(gespeichert, geschickt, ich);
+      n.anfragen = n.anfragen.map(ohnePartnerAntwort);
       const a = { anfragen: altAnfragenZusammen(alt, neu, ich), wuensche: altEigeneEintraege(wAlt, wNeu, ich) };
 
       /* Kapern-Fälle: ein „eigener" Eintrag unter einer gespeicherten fremden Kennung, ohne eigenen gleicher Kennung. */
@@ -514,7 +555,7 @@ describe("Differenztest alt/neu: Schichtverantwortung (einheitZusammen, anfragen
   };
   const verborgen = (h, v) => !h.eigen(v.personId) && !h.imBereich(v.personId, v.von)
     && !(v.typ === "tausch" && v.status === "offen" && !v.partnerId);
-  const urteil = (e) => (e.ok ? { ok: true, anfragen: e.mandant ? e.mandant.anfragen : e.anfragen } : { ok: false, grund: e.grund });
+  const urteil = (e) => (e.ok ? { ok: true, anfragen: (e.mandant ? e.mandant.anfragen : e.anfragen).map(ohnePartnerAntwort) } : { ok: false, grund: e.grund });
 
   it("3000 Zufallsbestände: gleich, außer bei geänderten verborgenen Anträgen — dort Antwort wie unbekannte Kennung, Antrag byte-gleich", () => {
     const z = zufall(4711);

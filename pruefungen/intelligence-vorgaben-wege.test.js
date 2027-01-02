@@ -57,7 +57,7 @@ const ROLLEN = {
 const ORG_EDIT = ["LT", "KU", "DL"];
 const OHNE_ORG_EDIT = ["PL", "SV", "MA", "BR", "DP"];
 const LESEN = ["LT", "KU", "DL", "PL", "DP"];
-const KEIN_LESEN = ["SV", "MA", "BR"];
+const KEIN_LESEN = ["SV", "MA"];
 const MARKE = "GEHEIM-PERSON-4711";
 const MARKE2 = "FREMDER-BETRIEB-0815";
 
@@ -158,6 +158,13 @@ describe("1. Lesen je Rolle", () => {
       expect(s, k).not.toContain(MARKE2);
       expect(g.bestand.mandanten[0].vorgaben || [], k).toEqual([]);
     }
+    /* Betriebsrat (19.12.2026, § 6.4 br-rechte=JA): Lesesicht ohne Personenbezug und ohne fremden Betrieb. */
+    const br = await anfrage("/api/bestand", { token: token.BR });
+    expect(br.status).toBe(200);
+    expect(br.bestand.mandanten[0].vorgaben).toHaveLength(1);
+    expect(JSON.stringify(br)).toContain("Freie Wochenenden");
+    expect(JSON.stringify(br)).not.toContain(MARKE);
+    expect(JSON.stringify(br)).not.toContain(MARKE2);
     const bt = await anfrage("/api/bestand", { token: token.BT });
     expect(JSON.stringify(bt)).not.toContain(MARKE);
     expect(JSON.stringify(bt)).not.toContain("Freie Wochenenden");
@@ -364,6 +371,10 @@ describe("4. Rundweg", () => {
     expect(a.status).toBe(200);
     expect(JSON.stringify(await anfrage("/api/bestand", { token: token.PL }))).toContain("Vorgabe erste");
     for (const k of KEIN_LESEN) expect(JSON.stringify(await anfrage("/api/bestand", { token: token[k] })), k).not.toContain("Vorgabe erste");
+    /* Betriebsrat (19.12.2026): sieht die Vorgabe ohne Personenkennungen. */
+    const br = await anfrage("/api/bestand", { token: token.BR });
+    expect(JSON.stringify(br)).toContain("Vorgabe erste");
+    expect(JSON.stringify(br)).not.toContain("geaendertVon");
   });
 });
 
@@ -460,7 +471,8 @@ describe("7. Teil 3: Deaktivieren, Protokoll, Test vor dem Aktivieren, Bezüge z
     expect(protokollVorgaben((await gespeichert(raum)).m1)).toEqual(nachher);
   });
   it("Aktivieren ohne bestehbaren Test lehnt der Server ab (über den echten Weg), als Entwurf geht es", async () => {
-    const OHNE = (id, status) => V(id, status, { regelart: "besetzungsregel", parameter: { anforderungen: [{ art: "quoteMit", merkmal: "fachkraft", min: 0.5 }] } });
+    /* W67 (R10): „quoteMit“ hat seitdem Beispielfälle; „verhaeltnis“ hat weiter keine — die Abweisung bleibt geprüft. */
+    const OHNE = (id, status) => V(id, status, { regelart: "besetzungsregel", parameter: { anforderungen: [{ art: "verhaeltnis", zaehler: "fachkraft", nenner: "hilfskraft", min: 0.5 }] } });
     const { raum, token } = await neuerRaum();
     const vorher = await gespeichert(raum);
     const a = await schreibeAls(raum, token, "LT", (m) => { m.vorgaben.push(OHNE("unprobiert", "aktiv")); });
@@ -492,6 +504,12 @@ describe("7. Teil 3: Deaktivieren, Protokoll, Test vor dem Aktivieren, Bezüge z
       const j = JSON.stringify(await anfrage("/api/bestand", { token: token[k] }));
       for (const marke of ["VORGABE-ALT", "vorgabe-deaktiviert", MARKE, "Freie Wochenenden"]) expect(j, `${k}: ${marke}`).not.toContain(marke);
     }
+    /* Betriebsrat (19.12.2026): sieht das Protokoll der Vorgaben ohne Person (kein `von`), keine Personenmarke. */
+    const br = await anfrage("/api/bestand", { token: token.BR });
+    const brEintrag = (br.bestand.mandanten[0].einstellungen.modulprotokoll || []).find((x) => x.modul === "vorgaben");
+    expect(brEintrag).toBeTruthy();
+    expect(brEintrag.von).toBeUndefined();
+    expect(JSON.stringify(br)).not.toContain(MARKE);
     const j = JSON.stringify(await anfrage("/api/bestand", { token: token.PL }));
     expect(j).toContain("Freie Wochenenden");
   });

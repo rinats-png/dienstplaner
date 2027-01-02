@@ -23,7 +23,7 @@ node werkzeug/staging-abnahme-3.mjs --ziel http://127.0.0.1:<Port>   # plus GET-
 - Nur `GET`, keine Anmeldung, keine Zugangscodes, keine Weiterleitungen; als Ziel nur Loopback (der Tunnel). Fremde Ziele und Adressen mit Zugangsdaten brechen ab.
 - Der Server führt für Lesezugriffe einen Bremszähler (`centric-takt`); sonst bleibt die Ablage unverändert (durch `pruefungen/staging-abnahme-3.test.js` belegt).
 - Das Werkzeug liegt bewusst nicht im Bild (Dockerfile unverändert); es läuft auf dem Rechner mit dem Tunnel.
-- Die schreibenden Proben (`staging-smoke`, `staging-geo`, danach `staging-aufraeumen`) bleiben unverändert im Staging-Container (Wegwerfräume `ppg-gate-a`/`-b`/`-geo`, Kennzeichnung „PPG-GATE“).
+- Die schreibenden Proben (`staging-smoke`, `staging-geo`, danach `staging-aufraeumen`) bleiben unverändert im Staging-Container (Wegwerfräume `ppg-gate-a`/`-b`/`-geo`, Kennzeichnung „WEGWERFPROBE“).
 
 ## 3. Testdaten
 

@@ -417,7 +417,18 @@ describe("4. Differenz alt/neu über Zufallsbestände (alle Rollen)", () => {
       const b = zufallsBestand(r);
       for (const rolle of ["planer", "leitung", "kunde", "betriebsrat", "betreiber"]) {
         const ids = ["betreiber", "kunde"].includes(rolle) ? [null] : b.mandanten[0].personen.map((p) => p.id);
-        for (const ich of ids) h.update(JSON.stringify(bestandFuerRolle(b, { rolle, person: ich, betrieb: 0, einheit: null })));
+        for (const ich of ids) {
+          const v = kopie(bestandFuerRolle(b, { rolle, person: ich, betrieb: 0, einheit: null }));
+          /* Variante C (01.01.2027): betriebSichtBetreiber liefert immer rein lesend lohnFreigabeStandard (Support-Sicht).
+             Exakt dieses Feld wird geprüft und vor dem unveränderten Pre-Q4-Golden-Hash entfernt. */
+          if (rolle === "betreiber" && Array.isArray(v.mandanten)) {
+            for (const m of v.mandanten) {
+              expect(m.lohnFreigabeStandard).toEqual({ aktiv: false, version: 0, seit: null, vorgemerkt: null });
+              delete m.lohnFreigabeStandard;
+            }
+          }
+          h.update(JSON.stringify(v));
+        }
       }
     }
     expect(h.digest("hex")).toBe(GOLDEN_ALT);

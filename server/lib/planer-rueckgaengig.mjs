@@ -8,10 +8,11 @@
    wirkungslos. Der Teilweg nimmt das Feld nie an (teilweg.mjs NUR_SERVER). Geschrieben wird es nur von der eigenen Server-Aktion
    (planer-aktion.mjs), im selben Schreibvorgang wie Patch, Änderungseinträge und Protokoll.
 
-   Aufbewahrung (ANNAHME, Betreiberentscheidung offen — nicht als gesetzt behandeln): ein Datensatz gilt bis zu seinem Gebrauch
-   (danach sofort entfernt, einmalig), längstens bis Monatsende des übernommenen Monats + RUECKGAENGIG_GRENZE.nachfristTage; ist der
+   Aufbewahrung (Block 2 #4, Betreiberentscheidung 2027-01-01; produktive Löschfreigabe nach S-9 § 11): ein Datensatz gilt bis zu seinem Gebrauch
+   (danach sofort entfernt, einmalig), längstens bis Monatsende des übernommenen Monats + RUECKGAENGIG_GRENZE.nachfristTage (7 Tage); ist der
    Monat vorher abgeschlossen, endet er dort (die Aktion räumt ihn beim nächsten Schreiben weg, der Datenschutzlauf nach Datum).
    Höchstens RUECKGAENGIG_GRENZE.saetze Datensätze je Betrieb; darüber fällt der älteste weg (kein Rückgängig mehr möglich).
+   Lesezugriffe verlängern die Aufbewahrungsfrist ausdrücklich nicht.
 
    Rein und ohne Uhr (Tag als Eingabe), wirft nie.
    ========================================================================== */
@@ -19,8 +20,12 @@ import { addDays, dim_, pad } from "./regelwerk.mjs";
 
 /** Feld am Betrieb (nur Server). */
 export const RUECKGAENGIG_FELD = "planerRueckgaengig";
-/** Grenzen: Datensätze je Betrieb, Nachfrist nach Monatsende in Tagen (Annahme, Betreiberentscheidung offen). */
-export const RUECKGAENGIG_GRENZE = Object.freeze({ saetze: 10, nachfristTage: 7 });
+/** Standard-Nachfrist nach Monatsende in Tagen (Block 2 #4: Monatsende + 7 Tage). Lesezugriffe verlängern nicht. */
+export const RUECKGAENGIG_NACHFRIST_TAGE = 7;
+/** Markierung: Lesezugriffe verlängern die Frist dieser Datenklasse nie. */
+export const RUECKGAENGIG_LESEN_VERLAENGERT_NICHT = true;
+/** Grenzen: Datensätze je Betrieb, Nachfrist nach Monatsende in Tagen (Monatsende + 7 Tage). */
+export const RUECKGAENGIG_GRENZE = Object.freeze({ saetze: 10, nachfristTage: RUECKGAENGIG_NACHFRIST_TAGE });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;

@@ -1,9 +1,10 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { koordinateGueltig, EINSATZORT_ARTEN, RADIUS_MIN, RADIUS_MAX, EINSATZORT_RADIUS_VORGABE, radiusGueltig } from "../../server/lib/geo.mjs";
+import { koordinateGueltig, EINSATZORT_ARTEN, RADIUS_MIN, RADIUS_MAX, EINSATZORT_RADIUS_VORGABE, radiusGueltig, einsatzortAmVerwendet } from "../../server/lib/geo.mjs";
+import { brancheVon } from "../../server/lib/branchen.mjs";
 import { C } from "../farben.js";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { fDatum, heute } from "../lib/datum.js";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { koordinatenFelder } from "../stempelvorgang.js";
 
 
@@ -31,6 +32,7 @@ export function KoordinatenStatus({ ort, onBestaetigen }) {
 export function Einsatzorte({ sitz, akt }) {
   const m = sitz.mandant;
   const liste = m.einsatzorte || [];
+  const pflegeBranche = brancheVon(m.branche).gruppe === "pflege";
   const [name, setName] = useState("");
   return (
     <Card style={{ marginBottom: 20 }}>
@@ -44,12 +46,17 @@ export function Einsatzorte({ sitz, akt }) {
         </div>
         {liste.map((o) => {
           const verwendet = (m.dienstarten || []).filter((d) => d.ortModus === "einsatzort" && d.einsatzortId === o.id);
+          const tagesAnzahl = einsatzortAmVerwendet(m, o.id);
           return (
             <div key={o.id} className="karte-still" style={{ borderRadius: "var(--r)", padding: 16 }}>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12 }}>
                 <Field label="Bezeichnung"><Inp value={o.name} onChange={(e) => akt.setzeEinsatzort(o.id, { name: e.target.value })} /></Field>
                 <Field label="Art"><Sel value={o.art || "sonstiger"} onChange={(e) => akt.setzeEinsatzort(o.id, { art: e.target.value })}>
-                  {EINSATZORT_ARTEN.map((a) => <option key={a} value={a}>{ART_TEXT[a]}</option>)}</Sel></Field>
+                  {EINSATZORT_ARTEN
+                    .filter((a) => pflegeBranche || a !== "patient" || o.art === "patient")
+                    .map((a) => (
+                      <option key={a} value={a} disabled={a === "patient" && !pflegeBranche}>{ART_TEXT[a]}</option>
+                    ))}</Sel></Field>
                 <GeoZahl label="Breitengrad" wert={o.lat} hinweis="−90 bis 90"
                   gueltig={(x) => koordinateGueltig(x, 0)} onCommit={(x) => akt.setzeEinsatzort(o.id, koordinatenFelder("lat", x))} />
                 <GeoZahl label="Längengrad" wert={o.lon} hinweis="−180 bis 180"
@@ -67,31 +74,59 @@ export function Einsatzorte({ sitz, akt }) {
                   ? <Pill size="sm" tone="ok">Prüfung möglich</Pill>
                   : <Pill size="sm">Ohne Koordinate „nicht bewertbar“</Pill>}
                 {verwendet.length > 0 && <Pill size="sm">verwendet von {verwendet.map((d) => d.name).join(", ")}</Pill>}
+                {tagesAnzahl > 0 && <Pill size="sm">{tagesAnzahl} {tagesAnzahl === 1 ? "Tageszuordnung" : "Tageszuordnungen"}</Pill>}
                 <span style={{ flex: 1 }} />
-                <Btn size="sm" kind="danger" disabled={verwendet.length > 0} onClick={() => akt.loescheEinsatzort(o.id)}>Entfernen</Btn>
+                <Btn size="sm" kind="danger" disabled={verwendet.length > 0 || tagesAnzahl > 0} onClick={() => akt.loescheEinsatzort(o.id)}>Entfernen</Btn>
               </div>
             </div>);
         })}
-        <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-          <Field label="Neuer Einsatzort" style={{ flex: "1 1 220px" }}>
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          const n = name.trim();
+          if (n.length < 2) return;
+          akt.einsatzortAnlegen(n);
+          setName("");
+        }} style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+          <Field label="Neuer Einsatzort" hint={name.trim().length === 1 ? "Mindestens 2 Zeichen." : undefined} style={{ flex: "1 1 220px" }}>
             <Inp value={name} placeholder="Baustelle Hafenstraße" onChange={(e) => setName(e.target.value)} /></Field>
-          <Btn kind="primary" disabled={name.trim().length < 2} onClick={() => { akt.einsatzortAnlegen(name.trim()); setName(""); }}>Anlegen</Btn>
-        </div>
+          <Btn type="submit" kind="primary" disabled={name.trim().length < 2}>Anlegen</Btn>
+        </form>
       </div>
     </Card>);
 }
 
-/** Zahlenfeld, das nur gültige Werte speichert (beim Verlassen). Leer = nicht gesetzt. */
+/** Zahlenfeld, das nur gültige Werte speichert (beim Ändern und Verlassen). Leer = nicht gesetzt. */
 export function GeoZahl({ label, wert, gueltig, hinweis, onCommit }) {
+  const norm = (v) => (v === null ? undefined : v);
   const [text, setText] = useState(wert === undefined || wert === null ? "" : String(wert));
-  useEffect(() => { setText(wert === undefined || wert === null ? "" : String(wert)); }, [wert]);
+  const zuletztGesendet = useRef(norm(wert));
+  useEffect(() => {
+    const w = norm(wert);
+    if (w !== zuletztGesendet.current) {
+      zuletztGesendet.current = w;
+      setText(w === undefined ? "" : String(w));
+    }
+  }, [wert]);
   const roh = text.trim().replace(",", ".");
   const zahl = roh === "" ? undefined : Number(roh);
-  const ok = zahl === undefined || gueltig(zahl);
+  const ok = zahl === undefined || (Number.isFinite(zahl) && gueltig(zahl));
+  const commit = (rohText) => {
+    const bereinigt = rohText.trim().replace(",", ".");
+    const z = bereinigt === "" ? undefined : Number(bereinigt);
+    if ((z === undefined || (Number.isFinite(z) && gueltig(z))) && z !== zuletztGesendet.current) {
+      zuletztGesendet.current = z;
+      onCommit(z);
+    }
+  };
   return (
     <Field label={label} hint={ok ? hinweis : "Ungültig — wird nicht gespeichert."}>
-      <Inp value={text} inputMode="decimal" onChange={(e) => setText(e.target.value)}
-        onBlur={() => { if (ok && zahl !== wert) onCommit(zahl); }}
+      <Inp value={text} inputMode="decimal" aria-invalid={!ok ? "true" : undefined}
+        onChange={(e) => {
+          const next = e.target.value;
+          setText(next);
+          commit(next);
+        }}
+        onBlur={() => commit(text)}
         style={ok ? undefined : { borderColor: C.danger }} /></Field>);
 }
 

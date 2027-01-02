@@ -14,7 +14,9 @@
    öffnen). Bremsen-Bilanz: 1 Anmeldung als Leitung je Lauf (nur Projekt 390x844; Breitenwechsel ohne neue Anmeldung).
    Code und Herkunft je Test aus dem Zugangspool (hilfen.mjs anmelden, e2e/herkunft.mjs). Zeitgrenze 150 s. */
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
-import { V4_RADIEN } from "../src/v4/tokens.js";
+import { V4_RADIEN, V4_RADIUS_MIKRO } from "../src/v4/tokens.js";
+
+const ERLAUBTE_STUFEN = { ...V4_RADIEN, mikro: V4_RADIUS_MIKRO };
 
 const PROJEKT = "390x844";
 const BREITEN = [{ width: 390, height: 844 }, { width: 1024, height: 768 }];
@@ -33,8 +35,8 @@ async function pruefeStufen(page, wurzel, min, wo) {
   const alle = await tokenRadien(page, wurzel);
   for (const r of alle) {
     if (!r.stufe) continue; /* Element mit --v4-r- in anderer Eigenschaft */
-    expect(Object.keys(V4_RADIEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
-    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(V4_RADIEN[r.stufe]);
+    expect(Object.keys(ERLAUBTE_STUFEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
+    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(ERLAUBTE_STUFEN[r.stufe]);
   }
   return alle;
 }
@@ -48,7 +50,7 @@ test.describe("V4-3b: Lage/Dashboard mit Radiusstufen aus den Tokens", () => {
     for (const breite of BREITEN) {
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
       await geheZu(page, "Ablauf");
       const a = await pruefeStufen(page, "main", 1, `${breite.width} px Ablauf`);
@@ -56,6 +58,20 @@ test.describe("V4-3b: Lage/Dashboard mit Radiusstufen aus den Tokens", () => {
         .toBeGreaterThanOrEqual(1);
 
       await geheZu(page, "Zeitachse");
+      /* Seit acfe7e40 (W8, Designreferenz 07) ist „Woche“ die waagerechte Wochenansicht mit Klassen statt Inline-Stil:
+         Spur Stufe gross, Dienstband Stufe mittel (uebersichten-stil.js) — beides hier berechnet geprüft. Die Inline-
+         Radien (Dienstbalken, Tagesspalte, Stufe klein) stehen in der Ansicht „Tag“. */
+      await page.getByRole("tab", { name: "Woche" }).click();
+      await expect(page.getByRole("tab", { name: "Woche" }), `${breite.width} px Zeitachse: Woche`).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator("main .uv-za-tag .spur"), `${breite.width} px Zeitachse Woche: Tageszeilen`).toHaveCount(7);
+      const woche = await page.evaluate(() => ({
+        spur: [...document.querySelectorAll("main .uv-za-tag .spur")].map((e) => getComputedStyle(e).borderTopLeftRadius),
+        band: [...document.querySelectorAll("main .uv-za-band")].map((e) => getComputedStyle(e).borderTopLeftRadius) }));
+      expect(woche.spur.length, `${breite.width} px Zeitachse Woche: Tageszeilen`).toBe(7);
+      for (const r of woche.spur) expect(r, `${breite.width} px Zeitachse Woche: Spur --v4-r-gross`).toBe(V4_RADIEN.gross);
+      for (const r of woche.band) expect(r, `${breite.width} px Zeitachse Woche: Band --v4-r-mittel`).toBe(V4_RADIEN.mittel);
+      await page.getByRole("tab", { name: "Tag" }).click();
+      await expect(page.getByRole("tab", { name: "Tag" })).toHaveAttribute("aria-selected", "true");
       const z = await pruefeStufen(page, "main", 1, `${breite.width} px Zeitachse`);
       expect(z.filter((r) => r.stufe === "klein").length, `${breite.width} px Zeitachse: Balken/Tagesspalte`)
         .toBeGreaterThanOrEqual(1);
@@ -67,7 +83,7 @@ test.describe("V4-3b: Lage/Dashboard mit Radiusstufen aus den Tokens", () => {
       testInfo.annotations.push({ type: `Legendenquadrate ${breite.width} px`,
         description: `${legende.length}, ${legende[0].b}×${legende[0].hh} px` });
       for (const l of legende) {
-        expect(l.r, "Legendenquadrat bleibt 5 px (Ausnahme)").toBe("5px");
+        expect(l.r, "Legendenquadrat über --v4-r-mikro (4 px, W-CRYSTAL-B)").toBe(V4_RADIUS_MIKRO);
         expect(parseFloat(V4_RADIEN.klein), `Kreis-Effekt: klein > halbe Kante ${Math.min(l.b, l.hh)}`)
           .toBeGreaterThan(Math.min(l.b, l.hh) / 2);
       }

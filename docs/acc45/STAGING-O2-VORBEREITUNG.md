@@ -1,12 +1,12 @@
 # Staging O2 — Vorbereitung (C1 Staging-VM, C2 Staging-Gate)
 
-Stand 2026-11-14. Auftrag: Betreiberentscheidung 2026-11-14 (verbindlich), Variante **O2 = eigene Staging-VM**.
+Technische Referenz der Variante O2 vom 14.11.2026. Es besteht kein Auftrag zur Beschaffung einer Staging-VM oder zur Aktivierung eines zusätzlichen Release-Gates.
 
 **Art dieses Dokuments:** reine Vorbereitung im Repository. **Nichts wurde ausgeführt.** Keine VM bestellt, kein DNS geändert,
 kein Docker gestartet, kein Bild veröffentlicht, keine GitHub-Einstellung, keine Branch-Schutzregel, kein Zugriff auf einen VPS, kein
 Geheimnis gelesen oder erzeugt (die Staging-Passwortdatei wurde nicht angefasst). Alle Werte in den Vorlagen sind Platzhalter.
 
-## 1. Was Claude vorbereitet hat
+## 1. Technischer Vorbereitungsstand
 
 | Neu | Ort | Inhalt |
 |---|---|---|
@@ -28,11 +28,11 @@ sichern, nie zurückspielen); Planungsgrundlage `docs/acc45/STAGING-PLAN-V4.md` 
 **Unverändert:** `deploy.yml`, `betrieb-deploy.yml`, `pruefung.yml` (bis auf einen zusätzlichen Schritt für die neue Offline-Prüfung),
 alle bestehenden Prüfungen. Das Gate ist nirgends angebunden.
 
-## 2. Was der Betreiber tun muss
+## 2. Voraussetzungen unter Betreiberkontrolle
 
-Reihenfolge; jeder Schritt ist eine Betreiberhandlung (Kosten, DNS, Rechte oder Geheimnisse).
+Voraussetzungen für einen gesondert freigegebenen Einsatz dieser Variante. Kosten, DNS, Rechte und Geheimnisse liegen beim Betreiber.
 
-1. **VM bestellen** (kostenpflichtig): Linux (Ubuntu LTS), 2 vCPU, 4 GB RAM, 40 GB; getrennt von der Produktion (anderes Konto/Projekt
+1. **Isolierte VM** mit Linux (Ubuntu LTS), 2 vCPU, 4 GB RAM, 40 GB; getrennt von der Produktion (anderes Konto/Projekt
    oder zumindest anderes Netz). Cloud-Firewall: eingehend 80/443 nur von `STAGING_ERLAUBT`, 22 nur von der Betreiberadresse.
 2. **Docker und Compose installieren**; Benutzer `admin` (uid 1000) anlegen, SSH nur mit Schlüssel.
 3. **DNS:** A-Eintrag `staging.<domain>` auf die VM-Adresse (Platzhalter bis zur Entscheidung über die Domain).
@@ -50,7 +50,7 @@ Reihenfolge; jeder Schritt ist eine Betreiberhandlung (Kosten, DNS, Rechte oder 
 9. **Weiterhin offen und Betreiberentscheidung:** Zeitpunkt der ersten Abnahme, Testadressen für Mail (Staging ohne Anbieter), wer die
    Nachweise freigibt, Umgang mit Branch-Schutz (`docs/acc45/BETREIBER-BRANCHSCHUTZ.md`).
 
-## 3. Was externe Stellen tun
+## 3. Technische Abhängigkeiten
 
 | Stelle | Aufgabe |
 |---|---|
@@ -82,7 +82,7 @@ Klartextadressen). Kein Tag, kein `latest`, kein `docker pull` ohne Digest; die 
   Sicherung der Produktion zurückgespielt, keine echte Person angelegt.
 - Daten entstehen ausschließlich synthetisch: Betrieb über `/einrichten` mit dem Staging-Verwalterschlüssel, Demo-Bestand mit
   erfundenen Personen (derselbe Weg wie `e2e/global-setup.mjs`), und die Gate-Proben `werkzeug/staging-smoke.mjs` (Räume
-  `ppg-gate-a`/`-b`, Kennzeichnung „PPG-GATE“, Entfernung nur über `werkzeug/staging-aufraeumen.mjs`).
+  `ppg-gate-a`/`-b`, Kennzeichnung „WEGWERFPROBE“, Entfernung nur über `werkzeug/staging-aufraeumen.mjs`).
 - Mail und Push: kein Anbieter im Staging; Zustellung nur an Testadressen nach Betreiberentscheidung. Geheimnisse (Verwalterschlüssel,
   Pfeffer, Zugangscodes) stehen nur in der `.env` auf der VM und in Gedächtnis oder Passwortverwaltung des Betreibers, nie im Repository.
 - Der CI-Lauf (C2) erzeugt Schlüssel und Pfeffer zufällig je Lauf, maskiert sie und wirft sie mit dem Runner weg.
@@ -133,18 +133,18 @@ und liefert nichts aus.
 
 ## 8. Checkliste
 
-Spalten: Erledigt von (Claude/Betreiber/Extern), Datum, Beleg.
+Spalten: Erledigt von (Entwicklung/Betreiber/Extern), Datum, Beleg.
 
-- [x] Compose, Caddyfile, Umgebungsvorlage, Betriebsskript im Repository (Claude, 2026-11-14)
-- [x] Staging-Gate-Workflow, dispatch-only, nur lesend, ausgeschaltet (Claude, 2026-11-14)
-- [x] Offline-Prüfung `pruefung:staging-o2` und Eintrag in der CI-Abdeckung (Claude, 2026-11-14)
-- [ ] VM bestellt, Firewall gesetzt (Betreiber)
+- [x] Compose, Caddyfile, Umgebungsvorlage, Betriebsskript im Repository (Entwicklung, 2026-11-14)
+- [x] Staging-Gate-Workflow, dispatch-only, nur lesend, ausgeschaltet (Entwicklung, 2026-11-14)
+- [x] Offline-Prüfung `pruefung:staging-o2` und Eintrag in der CI-Abdeckung (Entwicklung, 2026-11-14)
+- [ ] VM isoliert, Firewall gesetzt (Betreiber)
 - [ ] DNS `staging.<domain>` (Betreiber/DNS-Anbieter)
 - [ ] `.env` auf der VM mit eigenen Geheimnissen (Betreiber)
 - [ ] Bilder per Digest auf der VM, `./betrieb.sh pruefen` grün (Betreiber)
 - [ ] Variable `STAGING_GATE_AKTIV=true` (Betreiber)
-- [ ] Erster Gate-Lauf auf dem Commit des Kandidaten, Nachweis gespeichert (Betreiber/Claude)
-- [ ] K1 bis K12 mit Digest dokumentiert (Betreiber/Claude)
+- [ ] Erster Gate-Lauf auf dem Commit des Kandidaten, Nachweis gespeichert (Betreiber/Entwicklung)
+- [ ] K1 bis K12 mit Digest dokumentiert (Betreiber/Entwicklung)
 - [ ] Freigabe des Nachweises durch den Betreiber
 
 ## 9. Nicht Teil dieser Vorbereitung

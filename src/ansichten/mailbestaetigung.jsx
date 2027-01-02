@@ -5,7 +5,7 @@
    „angebot“ oder „pflicht“). Der Code kommt per Mail an die gespeicherte
    Adresse und wird hier eingegeben — angemeldet, als dieselbe Person.
    ========================================================================== */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { Btn, Inp } from "../ui/bausteine.jsx";
@@ -14,12 +14,35 @@ export function MailBestaetigung({ email }) {
   const [stand, setStand] = useState(/** @type {any} */ (null));
   const [code, setCode] = useState("");
   const [meldung, setMeldung] = useState("");
+  const [istFehler, setIstFehler] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
+  const laeuftRef = useRef(false);
+  const prevEmailRef = useRef(email);
 
-  /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt). */
+  /* Neu lesen, wenn sich die Adresse ändert (eine neue Adresse ist unbestätigt).
+     Nach einem Macrotask auf den Abschluss eines ausstehenden oder laufenden Autosaves
+     warten, damit App-Effekte (SP.schreib mit WARTE = 1200 ms) zuerst laufen und der
+     abgefragte Serverstand zur angezeigten Adresse passt. */
   useEffect(() => {
     let aktiv = true;
-    const t = setTimeout(() => { SP.mailBestaetigungStand().then((s) => { if (aktiv) setStand(s); }); }, 800);
+    const geaendert = prevEmailRef.current !== email;
+    prevEmailRef.current = email;
+    if (geaendert) {
+      setStand((s) => (s ? { ...s, adresse: false, bestaetigt: false, ausstehend: false } : null));
+      setCode("");
+      setMeldung("");
+      setIstFehler(false);
+    }
+    const t = setTimeout(() => {
+      Promise.resolve(SP.speicherFertig())
+        .then(() => {
+          if (!aktiv) return undefined;
+          if (geaendert && (SP.ausstehend() || SP.schreibenAusstehend())) return undefined;
+          return SP.mailBestaetigungStand();
+        })
+        .then((s) => { if (aktiv && s !== undefined) setStand(s); })
+        .catch(() => { /* Netzwerk-/Lesefehler ignorieren; keine unbehandelte Ablehnung. */ });
+    }, 0);
     return () => { aktiv = false; clearTimeout(t); };
   }, [email]);
 
@@ -34,18 +57,37 @@ export function MailBestaetigung({ email }) {
     return <><div style={{ fontSize: 13.5, color: C.dim, marginTop: 10 }} role="status">Adresse bestätigt.</div>{quote}</>;
 
   const anfordern = async () => {
+    if (laeuftRef.current) return;
+    laeuftRef.current = true;
     setLaeuft(true);
-    const r = await SP.mailBestaetigungAnfordern();
-    setLaeuft(false);
-    setMeldung(r.ok ? "Code verschickt. Er gilt 30 Minuten." : r.text || "");
-    if (r.ok) setStand({ ...stand, ausstehend: true });
+    try {
+      const r = await SP.mailBestaetigungAnfordern();
+      setIstFehler(!r.ok);
+      setMeldung(r.ok ? "Code verschickt. Er gilt 30 Minuten." : r.text || "Die Bestätigung konnte nicht angefordert werden.");
+      if (r.ok) setStand((s) => (s ? { ...s, ausstehend: true } : s));
+    } catch {
+      setIstFehler(true);
+      setMeldung("Die Verbindung ist unterbrochen. Bitte später erneut versuchen.");
+    } finally {
+      laeuftRef.current = false;
+      setLaeuft(false);
+    }
   };
   const einloesen = async () => {
+    if (laeuftRef.current || !code.trim()) return;
+    laeuftRef.current = true;
     setLaeuft(true);
-    const r = await SP.mailBestaetigen(code);
-    setLaeuft(false);
-    if (r.ok) { setCode(""); setMeldung(""); setStand({ ...stand, bestaetigt: true, ausstehend: false }); }
-    else setMeldung(r.text || "");
+    try {
+      const r = await SP.mailBestaetigen(code);
+      if (r.ok) { setCode(""); setIstFehler(false); setMeldung(""); setStand((s) => (s ? { ...s, bestaetigt: true, ausstehend: false, ...(s.quote && s.quote.unbestaetigt > 0 ? { quote: { ...s.quote, unbestaetigt: s.quote.unbestaetigt - 1 } } : {}) } : s)); }
+      else { setIstFehler(true); setMeldung(r.text || "Der Code konnte nicht bestätigt werden."); }
+    } catch {
+      setIstFehler(true);
+      setMeldung("Die Verbindung ist unterbrochen. Bitte später erneut versuchen.");
+    } finally {
+      laeuftRef.current = false;
+      setLaeuft(false);
+    }
   };
 
   return (
@@ -62,7 +104,7 @@ export function MailBestaetigung({ email }) {
             maxLength={20} onChange={(e) => setCode(e.target.value)} style={{ flex: "1 1 160px", minWidth: 0 }} />
           <Btn size="sm" kind="primary" onClick={einloesen} disabled={laeuft || !code.trim()}>Bestätigen</Btn>
         </div>)}
-      {meldung && <div role="status" style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>{meldung}</div>}
+      {meldung && <div role={istFehler ? "alert" : "status"} style={{ fontSize: 13, color: istFehler ? C.danger : C.dim, marginTop: 8 }}>{meldung}</div>}
       {quote}
     </div>);
 }

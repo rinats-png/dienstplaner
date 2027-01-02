@@ -13,7 +13,9 @@
    Breitenwechsel ohne neue Anmeldung). Code und Herkunft je Test aus dem Zugangspool (hilfen.mjs anmelden,
    e2e/herkunft.mjs). Zeitgrenze 150 s. */
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
-import { V4_RADIEN } from "../src/v4/tokens.js";
+import { V4_RADIEN, V4_RADIUS_MIKRO } from "../src/v4/tokens.js";
+
+const ERLAUBTE_STUFEN = { ...V4_RADIEN, mikro: V4_RADIUS_MIKRO };
 
 const PROJEKT = "390x844";
 const BREITEN = [{ width: 390, height: 844 }, { width: 1024, height: 768 }];
@@ -28,8 +30,8 @@ async function pruefeStufen(page, wurzel, wo) {
   const alle = await tokenRadien(page, wurzel);
   for (const r of alle) {
     if (!r.stufe) continue; /* Element mit --v4-r- in anderer Eigenschaft */
-    expect(Object.keys(V4_RADIEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
-    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(V4_RADIEN[r.stufe]);
+    expect(Object.keys(ERLAUBTE_STUFEN), `${wo}: Stufe ${r.stufe}`).toContain(r.stufe);
+    expect(r.oben, `${wo}: --v4-r-${r.stufe}`).toBe(ERLAUBTE_STUFEN[r.stufe]);
   }
   return alle;
 }
@@ -43,7 +45,7 @@ test.describe("V4-3b: Einstellungen/Verwaltung mit Radiusstufen aus den Tokens",
     for (const breite of BREITEN) {
       await page.setViewportSize(breite);
       await page.reload({ waitUntil: "load" });
-      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
 
       await geheZu(page, "Prüfung");
       await pruefeStufen(page, "main", `${breite.width} px Prüfung`);
@@ -55,7 +57,7 @@ test.describe("V4-3b: Einstellungen/Verwaltung mit Radiusstufen aus den Tokens",
       testInfo.annotations.push({ type: `Normmarken ${breite.width} px`,
         description: `${marken.length}, Höhe ${Math.min(...marken.map((m) => m.hoehe))}–${Math.max(...marken.map((m) => m.hoehe))} px` });
       for (const m of marken) {
-        expect(m.r, "Normmarke bleibt 5 px (Ausnahme)").toBe("5px");
+        expect(m.r, "Normmarke über --v4-r-mikro (4 px, W-CRYSTAL-B)").toBe(V4_RADIUS_MIKRO);
         expect(parseFloat(V4_RADIEN.klein), `Kapsel-Effekt: klein >= halbe Höhe ${m.hoehe} − 1`)
           .toBeGreaterThanOrEqual(m.hoehe / 2 - 1);
       }

@@ -29,13 +29,15 @@ import { betriebErzeugen, istEinfrierenSchema1 } from "../werkzeug/wp16-messung.
 const OKT = "2026-10";
 const HEUTE = "2026-11-19";
 const WER = { personId: "p1", name: "L", rolle: "leitung" };
-let FL, Monatsabschluss, Abrechnungsdaten;
+let FL, Monatsabschluss, Abrechnungsdaten, MeineSchichten, Personalakte;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${HEUTE}T09:00:00Z`));
   FL = await import("../src/lib/fachlogik.js");
   ({ Monatsabschluss } = await import("../src/ansichten/monatsabschluss.jsx"));
   ({ Abrechnungsdaten } = await import("../src/ansichten/abrechnungsdaten.jsx"));
+  ({ MeineSchichten } = await import("../src/ansichten/meineschichten.jsx"));
+  ({ Personalakte } = await import("../src/ansichten/personalakte.jsx"));
 }, 120000);
 afterAll(() => { vi.useRealTimers(); });
 
@@ -77,7 +79,7 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     for (const e of [PAUSE_GLEICH, PAUSE_LAENGER]) {
       const r = FL.pauseAnwesenheitFaelle({ ...m, erfassung: { [tag]: e } }, OKT);
       expect(r).toMatchObject({ anzahl: 1, faelle: [{ personId: "p2", datum }] });
-      expect(r.text).toMatch(/1 bestätigte Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit oder länger: Sie zählt mit 0 h/);
+      expect(r.text).toMatch(/1 Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit oder länger: Sie zählt mit 0 h/);
     }
     /* anderer Monat: nichts */
     expect(FL.pauseAnwesenheitFaelle({ ...m, erfassung: { [tag]: PAUSE_LAENGER } }, "2026-09")).toBeNull();
@@ -90,7 +92,7 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     expect(FL.lohnWarnung(ohne, OKT, null)).toBeNull();
     expect(FL.lohnWarnung(ohne, OKT, "W")).toBe("W");
     const z = FL.lohnPruefZeilen(mit, OKT);
-    expect(z[0]).toMatch(/^ACHTUNG: 1 bestätigte Ist-Zeit im Oktober 2026/);
+    expect(z[0]).toMatch(/^ACHTUNG: 1 Ist-Zeit im Oktober 2026/);
     expect(z[1]).toContain(datum);
     expect(z[1]).toContain(PAUSE_ANWESENHEIT_TEXT);
     expect(FL.lohnausgabeText(mit, OKT)).toContain(PAUSE_ANWESENHEIT_TEXT);
@@ -150,10 +152,53 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     const leer = text(h(Monatsabschluss, { sitz: sitz({ ...m, erfassung: { [tag]: NORMAL } }), ym: OKT, akt }));
     expect(leer).not.toMatch(/Pause so lang wie die Anwesenheit/);
     const offen = text(h(Monatsabschluss, { sitz: sitz({ ...m, erfassung: { [tag]: PAUSE_LAENGER } }), ym: OKT, akt }));
-    expect(offen).toMatch(/Prüffall: 1 bestätigte Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit/);
+    expect(offen).toMatch(/Prüffall: 1 Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit/);
     expect(offen).toContain("N2");
     const abg = text(h(Monatsabschluss, { sitz: sitz(zu({ ...m, erfassung: { [tag]: PAUSE_LAENGER } })), ym: OKT, akt }));
     expect(abg).toMatch(/Pause so lang wie die Anwesenheit.*berichtigen nur über Wiederöffnen/);
+  });
+  it("WP-14c A3: MeineSchichten zeigt eigene bestätigte Pause ≥ Anwesenheit, nie fremde; ohne Fall nichts", () => {
+    const { m, tag, datum } = grund();
+    const basis = { qualifikationen: [], ...m };
+    const fr = istEinfrieren(basis, OKT);
+    const fremdTag = Object.keys(fr).find((k) => k.startsWith("p3|") && fr[k].d !== undefined && k.split("|")[1] !== datum);
+    const fremdDatum = fremdTag.split("|")[1];
+    const akt = new Proxy({}, { get: () => () => {} });
+    const msSitz = (x) => ({ rolle: "kunde", zugangRolle: "mitarbeiter", mandant: x,
+      person: { ...x.personen.find((q) => q.id === "p2"), rolle: "mitarbeiter", bereich: "ALLE" } });
+    const datumKurz = `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`;
+    const fremdKurz = `${fremdDatum.slice(8, 10)}.${fremdDatum.slice(5, 7)}.`;
+    const leer = text(h(MeineSchichten, { sitz: msSitz({ ...basis, erfassung: { [tag]: NORMAL } }), ym: OKT, akt }));
+    expect(leer).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    const fremd = text(h(MeineSchichten, { sitz: msSitz({ ...basis, erfassung: { [fremdTag]: PAUSE_LAENGER } }), ym: OKT, akt }));
+    expect(fremd).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(fremd).not.toContain(fremdKurz);
+    const eigen = text(h(MeineSchichten, { sitz: msSitz({ ...basis, erfassung: { [tag]: PAUSE_LAENGER, [fremdTag]: PAUSE_LAENGER } }), ym: OKT, akt }));
+    expect(eigen).toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(eigen).toContain(datumKurz);
+    expect(eigen).not.toContain(fremdKurz);
+  });
+  it("WP-14c A3 Parität: Personalakte zeigt bestätigte Pause ≥ Anwesenheit der Person, nie fremde, und respektiert kontoSichtbar", () => {
+    const { m, tag, datum } = grund();
+    const basis = { qualifikationen: [], ...m };
+    const fr = istEinfrieren(basis, OKT);
+    const fremdTag = Object.keys(fr).find((k) => k.startsWith("p3|") && fr[k].d !== undefined && k.split("|")[1] !== datum);
+    const fremdDatum = fremdTag.split("|")[1];
+    const akt = new Proxy({}, { get: () => () => {} });
+    const datumKurz = `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`;
+    const fremdKurz = `${fremdDatum.slice(8, 10)}.${fremdDatum.slice(5, 7)}.`;
+    const paBild = (x, s = sitz(x)) => text(h(Personalakte, { sitz: s, personId: "p2", ym: OKT, onClose: () => {}, akt }));
+    expect(paBild({ ...basis, erfassung: { [tag]: NORMAL } })).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    const fremd = paBild({ ...basis, erfassung: { [fremdTag]: PAUSE_LAENGER } });
+    expect(fremd).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(fremd).not.toContain(fremdKurz);
+    const eigen = paBild({ ...basis, erfassung: { [tag]: PAUSE_LAENGER, [fremdTag]: PAUSE_LAENGER } });
+    expect(eigen).toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(eigen).toContain(datumKurz);
+    expect(eigen).not.toContain(fremdKurz);
+    const fremdSitz = (x) => ({ rolle: "kunde", zugangRolle: "mitarbeiter", mandant: x,
+      person: { ...x.personen.find((q) => q.id === "p3"), rolle: "mitarbeiter", bereich: "ALLE" } });
+    expect(paBild({ ...basis, erfassung: { [tag]: PAUSE_LAENGER } }, fremdSitz({ ...basis, erfassung: { [tag]: PAUSE_LAENGER } }))).not.toContain(PAUSE_ANWESENHEIT_TEXT);
   });
 });
 
@@ -250,6 +295,16 @@ describe("P (Einheit): erfassungPauseFehler", () => {
       expect(erfassungPauseFehler(b({ "a|2026-11-02": { start: "06:00", ende: "14:00", bestaetigt: true, ...e } })), JSON.stringify(e)).toBeNull();
     expect(erfassungPauseFehler(b({ "a|2026-11-02": { start: "22:00", ende: "06:00", bestaetigt: true, pause: 45 } }))).toBeNull();
     expect(erfassungPauseFehler(b({ "a|2026-11-02": { start: null, ende: null, bestaetigt: true, pause: 30 } }))).toBeNull();
+  });
+  it("N-14c-3: Pause mit einer Uhrzeit, die keine HH:MM ist (\"8:00\", \"abc\", Zahl), wird nicht übersprungen ⇒ PAUSE_UNGUELTIG; leer/null/fehlend bleibt \"wie geplant\"", () => {
+    for (const e of [{ start: "8:00", ende: "16:00" }, { start: "08:00", ende: "6:20" }, { start: "06:00", ende: "abc" }, { start: 600, ende: "14:00" }, { start: "25:00", ende: "14:00" }])
+      expect(erfassungPauseFehler(b({ "a|2026-11-02": { bestaetigt: true, pause: 30, ...e } }), null), JSON.stringify(e)).toMatchObject({ code: PAUSE_UNGUELTIG });
+    for (const e of [{ start: "", ende: "" }, { start: null, ende: "14:00" }, { ende: "14:00" }, { start: "24:00", ende: "24:00" }])
+      expect(erfassungPauseFehler(b({ "a|2026-11-02": { bestaetigt: true, pause: 30, ...e } }), null), JSON.stringify(e)).toBeNull();
+    /* ohne Pausenangabe und als unveränderter Alteintrag bleibt es wie bisher speicherbar */
+    expect(erfassungPauseFehler(b({ "a|2026-11-02": { bestaetigt: true, start: "8:00", ende: "16:00" } }), null)).toBeNull();
+    const ALT8 = b({ "a|2026-11-02": { bestaetigt: true, start: "8:00", ende: "16:00", pause: 30 } });
+    expect(erfassungPauseFehler(ALT8, ALT8)).toBeNull();
   });
   it("Alteintrag mit ungültiger Pause: unverändert (auch andere Schlüsselreihenfolge) ⇒ null; geändert ⇒ 422; gelöscht ⇒ null", () => {
     expect(erfassungPauseFehler(ALT, ALT)).toBeNull();
