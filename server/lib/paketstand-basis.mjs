@@ -337,6 +337,8 @@ export function pilotImZeitraum(m, stichtag) {
  *   - die Historie ist nur anhängbar: der gespeicherte Stand gilt, Mitgeschicktes nicht.
  * Übrige Felder der Preisgestaltung bleiben, wie der Client sie schickt.
  */
+const pilotTageGueltig = (v) => Number.isInteger(v) && v >= 1 && v <= 365;
+
 export function pilotNachServerregel(neuPg0, altPg, heute = paketTag()) {
   /* Review N-B: null, Liste, Text, Zahl sind kein Preisgestaltungsobjekt — wie {} behandeln: ein laufender
      Pilot endet mit Servertag, die Historie geht nie verloren. */
@@ -348,9 +350,15 @@ export function pilotNachServerregel(neuPg0, altPg, heute = paketTag()) {
   delete aus.pilot;
   delete aus.pilotHistorie;
   delete aus.pilotModus;
-  if (altP && neuP) aus.pilot = { seit: altP.seit, von: altP.von, grund: altP.grund };
-  else if (neuP) aus.pilot = { seit: heute, von: neuP.von.trim(), grund: neuP.grund.trim() };
-  else if (altP) hist.push({ seit: altP.seit, bis: altP.seit <= heute ? heute : altP.seit, von: altP.von, grund: altP.grund });
+  if (altP && neuP) {
+    const tage = pilotTageGueltig(altP.pilotTage) ? altP.pilotTage : null;
+    aus.pilot = { seit: altP.seit, von: altP.von, grund: altP.grund, ...(tage !== null ? { pilotTage: tage } : {}) };
+  } else if (neuP) {
+    const tage = pilotTageGueltig(neuP.pilotTage) ? neuP.pilotTage : null;
+    aus.pilot = { seit: heute, von: neuP.von.trim(), grund: neuP.grund.trim(), ...(tage !== null ? { pilotTage: tage } : {}) };
+  } else if (altP) {
+    hist.push({ seit: altP.seit, bis: altP.seit <= heute ? heute : altP.seit, von: altP.von, grund: altP.grund });
+  }
   if (aus.pilot && pilotModusGueltig(neuPg.pilotModus)) aus.pilotModus = neuPg.pilotModus;
   if (hist.length) aus.pilotHistorie = hist;
   return aus;

@@ -2369,15 +2369,49 @@ export function pilotStatusInfo(m, stichtag = betriebstag()) {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
+  /* W2-B / W2-C: Rücknahme vor W43-A2 / W42-S206 / W38-C06, damit nachgelagerte Nachträge exakt auf dem Stand vor Welle 2 greifen. */
+  const rohQuelleW2 = (() => {
+    const q0 = lies(datei);
+    if (datei === "src/ansichten/pakete.jsx") {
+      const neu = "                Zusätzlich zur Grundgebühr und den Zugängen. Neue Paketbuchungen und Herabstufungen werden ab dem Folgemonat\n"
+        + "                monatlich berechnet; autorisierte Tarif-Upgrades wirken sofort (bei Jahresvorauszahlung anteilig taggenau);\n"
+        + "                Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch";
+      const alt = "                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat\n"
+        + "                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch";
+      if (q0.split(neu).length !== 2) throw new Error("W2-B-Nachtrag in pakete.jsx nicht genau einmal");
+      return q0.replace(neu, () => alt);
+    }
+    if (datei === "src/ansichten/betreibermandanten.jsx") {
+      const paare = [
+        ['import { AKTUELLE_PREISVERSION, tarifImMonat, istTarifUpgrade } from "../../server/lib/preise.mjs";', 'import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";'],
+        ['  const [ab, setAb] = useState(monate[0]);\n  const [sofort, setSofort] = useState(false);\n  const [code, setCode] = useState("");\n  const [fehler, setFehler] = useState(null);\n  const [laeuft, setLaeuft] = useState(false);\n  const sperreRef = useRef(false);\n  const istUpgrade = istTarifUpgrade(AKTUELLE_PREISVERSION, aktuellTarif || "", zu);\n  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;\n  const senden = async () => {\n    if (sperreRef.current) return;\n    sperreRef.current = true;\n    setFehler(null); setLaeuft(true);\n    try {\n      const effSofort = istUpgrade && sofort;\n      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab: effSofort ? laufend : ab, ...(effSofort ? { sofort: true } : {}), zweifaktor: code.trim() });\n      setOffen(false); setZustimmung(""); setSofort(false);\n    } catch (e) { setFehler(e.message); } finally { sperreRef.current = false; setCode(""); setLaeuft(false); }\n  };',
+          '  const [ab, setAb] = useState(monate[0]);\n  const [code, setCode] = useState("");\n  const [fehler, setFehler] = useState(null);\n  const [laeuft, setLaeuft] = useState(false);\n  const sperreRef = useRef(false);\n  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;\n  const senden = async () => {\n    if (sperreRef.current) return;\n    sperreRef.current = true;\n    setFehler(null); setLaeuft(true);\n    try {\n      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });\n      setOffen(false); setZustimmung("");\n    } catch (e) { setFehler(e.message); } finally { sperreRef.current = false; setCode(""); setLaeuft(false); }\n  };'],
+        ['      <Field label="Wirkt ab" hint={istUpgrade ? "Upgrades können sofort (ab heute, bei Jahresvorauszahlung taggenau anteilig) oder ab einem Monatsersten wirken." : "Herabstufungen wirken frühestens ab dem Folgemonat, nie rückwirkend."}>\n        <Sel value={ab} disabled={istUpgrade && sofort} onChange={(e) => setAb(e.target.value)}>\n          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>\n      {istUpgrade && (\n        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, color: C.text }}>\n          <input type="checkbox" checked={sofort} onChange={(e) => setSofort(e.target.checked)} />\n          <span>Sofort wirksam (ab heute, Upgrade auf höheren Tarif)</span>\n        </label>\n      )}',
+          '      <Field label="Wirkt ab" hint="Frühestens ab dem Folgemonat, nie rückwirkend.">\n        <Sel value={ab} onChange={(e) => setAb(e.target.value)}>\n          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>'],
+        ['        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); setZustimmung(""); setSofort(false); setZu(tarife[0] ? tarife[0].id : ""); setAb(monate[0]); }}>Abbrechen</Btn>',
+          '        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); setZustimmung(""); setZu(tarife[0] ? tarife[0].id : ""); setAb(monate[0]); }}>Abbrechen</Btn>'],
+      ];
+      return paare.reduce((acc, [neu, alt]) => {
+        if (acc.split(neu).length !== 2) throw new Error(`W2-B-Nachtrag in betreibermandanten.jsx nicht genau einmal: ${neu.slice(0, 60)}`);
+        return acc.replace(neu, () => alt);
+      }, q0);
+    }
+    if (datei === "src/ansichten/betreiberrechnungen.jsx") {
+      const neu = '            <BankAbgleichKarte\n              rechnungen={rechnungen}\n              standardMonat={monat}\n              mandanten={betreiberMandantenAuswahl(db)}\n            />';
+      const alt = '            <BankAbgleichKarte\n              rechnungen={rechnungen}\n              standardMonat={monat}\n            />';
+      if (q0.split(neu).length !== 2) throw new Error("W2-C-Nachtrag in betreiberrechnungen.jsx nicht genau einmal");
+      return q0.replace(neu, () => alt);
+    }
+    return q0;
+  })();
   /* S2-38 (W39b): entfernte ungenutzte Variablen/Props in betreibermandanten.jsx & selbststarts.jsx exakt zurücksetzen. */
   const rohS238 = (() => {
-    const rohQuelle = lies(datei);
     const q = Object.hasOwn(W43_A2_PILOTSTATUS, datei)
       ? W43_A2_PILOTSTATUS[datei].reduce((acc, [neu, alt]) => {
         if (acc.split(neu).length !== 2) throw new Error(`W43-A2-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
         return acc.replace(neu, () => alt);
-      }, rohQuelle)
-      : rohQuelle;
+      }, rohQuelleW2)
+      : rohQuelleW2;
     if (datei === "src/ansichten/betreibermandanten.jsx") {
       const neu = 'export function BetreiberMandanten({ db, akt, oeffne }) {\n  const [neu, setNeu] = useState(false);\n  const monat = paketTag().slice(0, 7);';
       const alt = 'export function BetreiberMandanten({ db, akt, oeffne }) {\n  const [neu, setNeu] = useState(false);\n  const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });\n  const monat = paketTag().slice(0, 7);';

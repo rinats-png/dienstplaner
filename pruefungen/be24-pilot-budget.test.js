@@ -105,6 +105,7 @@ async function initMitFinanzierung(store, {
   pilotBeginn = "2027-01-01",
   pilotEnde = "2027-03-01",
   finanzierungMikroEuro = 400 * MIKRO_JE_EURO,
+  standardKostenLimitMikroEuro = undefined,
   globalesMonatsLimitMikroEuro = 100 * MIKRO_JE_EURO,
   gesamtBetriebsLimitMikroEuro = 400 * MIKRO_JE_EURO,
   bereitsVerbrauchtCredits = 0,
@@ -115,6 +116,7 @@ async function initMitFinanzierung(store, {
   await pilotBudgetKonfigAktualisieren(store, {
     von: "betreiber-test",
     begruendung: "Synthetische Pilotfinanzierung",
+    ...(standardKostenLimitMikroEuro !== undefined ? { standardKostenLimitMikroEuro } : {}),
     zugewiesenePilotFinanzierungMikroEuro: finanzierungMikroEuro,
     globalesMonatsLimitMikroEuro,
     gesamtBetriebsLimitMikroEuro,
@@ -298,9 +300,13 @@ describe("BE-24: Atomare Nebenläufigkeit, Abrechnung & Grenzen", () => {
     expect(resKosten.filter((r) => r.ok)).toHaveLength(2);
     expect(resKosten.filter((r) => !r.ok && r.code === "kostenlimit_erreicht")).toHaveLength(3);
 
-    // 3) Globales Monatslimit (100 EUR) über mehrere Betriebe
+    // 3) Globales Monatslimit (100 EUR) über mehrere Betriebe (BUG-11: std <= globalMonat <= gesamt)
     const sMonat = memStore();
-    await initMitFinanzierung(sMonat, { raum: "p1", mandantId: "m1", globalesMonatsLimitMikroEuro: 15 * MIKRO_JE_EURO });
+    await initMitFinanzierung(sMonat, {
+      raum: "p1", mandantId: "m1",
+      standardKostenLimitMikroEuro: 15 * MIKRO_JE_EURO,
+      globalesMonatsLimitMikroEuro: 15 * MIKRO_JE_EURO,
+    });
     await pilotBudgetEinmaligInitialisieren(sMonat, {
       raum: "p2", mandantId: "m2", pilotBeginn: "2027-01-01", pilotEnde: "2027-03-01",
     });
@@ -311,12 +317,14 @@ describe("BE-24: Atomare Nebenläufigkeit, Abrechnung & Grenzen", () => {
     expect(resMonat.filter((r) => r.ok)).toHaveLength(1);
     expect(resMonat.filter((r) => !r.ok && r.code === "globales_monatslimit_erreicht")).toHaveLength(1);
 
-    // 4) Gesamt-Betriebslimit (400 EUR -> skaliert)
+    // 4) Gesamt-Betriebslimit (400 EUR -> skaliert; BUG-11: std <= globalMonat <= gesamt, finanz <= gesamt)
     const sGesamt = memStore();
     await initMitFinanzierung(sGesamt, {
       raum: "p1", mandantId: "m1",
+      standardKostenLimitMikroEuro: 15 * MIKRO_JE_EURO,
+      globalesMonatsLimitMikroEuro: 15 * MIKRO_JE_EURO,
       gesamtBetriebsLimitMikroEuro: 15 * MIKRO_JE_EURO,
-      finanzierungMikroEuro: 400 * MIKRO_JE_EURO,
+      finanzierungMikroEuro: 15 * MIKRO_JE_EURO,
     });
     await pilotBudgetEinmaligInitialisieren(sGesamt, {
       raum: "p2", mandantId: "m2", pilotBeginn: "2027-01-01", pilotEnde: "2027-03-01",
@@ -420,7 +428,14 @@ describe("BE-24: Atomare Nebenläufigkeit, Abrechnung & Grenzen", () => {
 
   it("Monatswechsel setzt nur das globale Monatslimit zurück, niemals das individuelle 60-Tage-Kontingent", async () => {
     const store = memStore();
-    await initMitFinanzierung(store, { globalesMonatsLimitMikroEuro: 10 * MIKRO_JE_EURO });
+    await initMitFinanzierung(store, {
+      standardKostenLimitMikroEuro: 10 * MIKRO_JE_EURO,
+      globalesMonatsLimitMikroEuro: 10 * MIKRO_JE_EURO,
+    });
+    await pilotBudgetBetreiberAktion(store, {
+      raum: "pilot-a", mandantId: "m1", aktion: "kostenlimit_setzen", kostenLimitMikroEuro: 20 * MIKRO_JE_EURO,
+      grund: "Individuelles Testlimit über Monatslimit", von: "betreiber-test", jetzt: "2027-01-05T10:00:00.000Z",
+    });
     const rJan = await pilotBudgetReservieren(store, {
       raum: "pilot-a", mandantId: "m1", credits: 1000, kostenMaxMikroEuro: 10 * MIKRO_JE_EURO,
       jetzt: "2027-01-20T10:00:00.000Z",
@@ -821,7 +836,14 @@ describe("BE-24 § 9: Fail-Closed-Status, Auto-Heal, Anhebung, Rollover & Teilab
 
   it("pilotBudgetAnheben deckt Folgeversuche über alle Grenzen ab und stoppt bei fehlender Deckung", async () => {
     const store = memStore();
-    await initMitFinanzierung(store, { globalesMonatsLimitMikroEuro: 1_500_000 });
+    await initMitFinanzierung(store, {
+      standardKostenLimitMikroEuro: 1_500_000,
+      globalesMonatsLimitMikroEuro: 1_500_000,
+    });
+    await pilotBudgetBetreiberAktion(store, {
+      raum: "pilot-a", mandantId: "m1", aktion: "kostenlimit_setzen", kostenLimitMikroEuro: 20 * MIKRO_JE_EURO,
+      grund: "Individuelles Testlimit über Monatslimit", von: "betreiber-test", jetzt: "2027-01-05T10:00:00.000Z",
+    });
     const r = await pilotBudgetReservieren(store, {
       raum: "pilot-a", mandantId: "m1", funktion: "F2", credits: 1, kostenMaxMikroEuro: 600_000,
       jetzt: "2027-01-05T10:00:00.000Z",

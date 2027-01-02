@@ -53,6 +53,11 @@ import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
   ibanNormalisieren,
 } from "../server/lib/zahlungsadapter.mjs";
+import {
+  ibanReferenzAufloesen,
+  mandateBeiVertragsendeSperren,
+  zahlungsartFallbackHinweisFuerMandat,
+} from "../server/lib/sepa-mandat-ablage.mjs";
 
 const IBAN_SYNTH_DE = "DE89 3704 0044 0532 0130 00";
 const IBAN_SYNTH_DE_KOMPAKT = "DE89370400440532013000";
@@ -963,6 +968,57 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
         jetztIso: JETZT,
       });
       expect(fehlt).toEqual({ ok: true, dokumentiert: false, grund: "KEIN_PERSISTENTES_MANDAT" });
+    });
+
+    it("W2-C: mandateBeiVertragsendeSperren, zahlungsartFallbackHinweisFuerMandat & ibanReferenzAufloesen", async () => {
+      const store = erzeugeStore();
+      const verw = erzeugeSepaMandatVerwaltung({ store, raum: "standard", jetzt: () => JETZT });
+      await verw.mandatAnlegen(basisMandat({ vertragId: "v-end-1", mandatReferenz: "CENTRIC-END-001" }));
+      await verw.mandatStatusWechseln({
+        mandantId: "m-alpha",
+        vertragId: "v-end-1",
+        mandatReferenz: "CENTRIC-END-001",
+        zielStatus: "aktiv",
+        ereignisDatum: "2026-12-12",
+        pruefungBestaetigt: true,
+        nachweis: { art: "digital_signiert", referenz: "SIG-END-1", datum: "2026-12-10" },
+        idempotenzSchluessel: "idem-end-akt-001",
+        jetztIso: JETZT,
+      });
+
+      const sperre = await mandateBeiVertragsendeSperren(store, {
+        raum: "standard",
+        mandantId: "m-alpha",
+        vertragId: "v-end-1",
+        vertragsStatus: "gekuendigt",
+        ereignisDatum: "2026-12-20",
+        jetztIso: JETZT,
+      });
+      expect(sperre.ok).toBe(true);
+      expect(sperre.anzahl).toBe(1);
+      expect(sperre.gesperrteMandate[0].neuerStatus).toBe("widerrufen");
+      expect(sperre.zahlungsartFallback).toMatchObject({
+        zahlungsart: "ueberweisung",
+        preisUnveraendert: true,
+      });
+
+      const fb = zahlungsartFallbackHinweisFuerMandat("ausgesetzt", "AC04");
+      expect(fb).toMatchObject({ zahlungsart: "ueberweisung", preisUnveraendert: true });
+      expect(zahlungsartFallbackHinweisFuerMandat("aktiv", null)).toBeNull();
+
+      const ohneResolver = await ibanReferenzAufloesen(null, {
+        raum: "standard",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-END-001",
+      });
+      expect(ohneResolver.ok).toBe(false);
+      expect(ohneResolver.code).toBe(SEPA_ABLAGE_FEHLERCODES.IBAN_REFERENZ_NICHT_VERFUEGBAR);
+
+      const mitResolver = await ibanReferenzAufloesen(
+        async () => ({ ok: true, iban: IBAN_SYNTH_DE_KOMPAKT, bic: "COBADEFFXXX" }),
+        { raum: "standard", mandantId: "m-alpha", mandatReferenz: "CENTRIC-END-001", nurSynthetisch: true },
+      );
+      expect(mitResolver).toMatchObject({ ok: true, quelle: "sidecar_vault", iban: IBAN_SYNTH_DE_KOMPAKT });
     });
   });
 });

@@ -54,6 +54,7 @@ import {
 } from "../lib/preise.mjs";
 import { laufzeitAm } from "../lib/vertragslaufzeit.mjs";
 import { pilotImZeitraum } from "../lib/paketstand.mjs";
+import { monatsRechnung } from "../lib/selbstbuchung.mjs";
 import {
   effektiverPreisAufloesen,
   kundenOverrideLesen,
@@ -512,6 +513,7 @@ async function wachstumsschutzWechselSpeichern(store, { raum, mandantId, datum, 
  *   wiederhergestellt?: boolean,
  *   aktion?: "tarifwechsel_vollzogen"|"tarifwechsel_zustimmung",
  *   zustimmungRef?: string|null,
+ *   upgradeDifferenz?: Record<string, any>|null,
  * }} upd
  */
 export async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
@@ -553,6 +555,21 @@ export async function tarifwechselBuchhaltungMetadatenSpeichern(store, upd) {
         preisversion: upd.versionId || null,
         grund: upd.grund || null,
         ...(aktion === "tarifwechsel_zustimmung" && upd.zustimmungRef ? { zustimmungRef: String(upd.zustimmungRef).slice(0, 120) } : {}),
+        ...(upd.upgradeDifferenz && typeof upd.upgradeDifferenz === "object"
+          ? {
+            upgradeDifferenz: upd.upgradeDifferenz,
+            offeneRechnungsposition: {
+              art: "tarif_upgrade_differenz",
+              betragCent: upd.upgradeDifferenz.differenzCent,
+              restTage: upd.upgradeDifferenz.restTage,
+              gesamtTagePeriode: upd.upgradeDifferenz.gesamtTagePeriode,
+              wechselAm: upd.upgradeDifferenz.wechselAm,
+              zeitraumVon: upd.upgradeDifferenz.zeitraumVon,
+              zeitraumBis: upd.upgradeDifferenz.zeitraumBis,
+              status: "vorgemerkt_nicht_abgerechnet",
+            },
+          }
+          : {}),
         wiederhergestellt: upd.wiederhergestellt === true,
         rechnungErzeugt: false,
         zahlungAusgeloest: false,
@@ -835,6 +852,16 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
         if (bereitsInVerlauf && vmStatus === TARIFWECHSEL_STATUS.LAUFEND) {
           const vonTarifW = typeof bereitsInVerlauf.von_tarif === "string" ? bereitsInVerlauf.von_tarif : eintrag.tarif;
           const zuTarifW = typeof bereitsInVerlauf.zu_tarif === "string" ? bereitsInVerlauf.zu_tarif : vm.zielTarif;
+          const effWechselW = typeof bereitsInVerlauf.abDatum === "string" && datumGueltig(bereitsInVerlauf.abDatum)
+            ? bereitsInVerlauf.abDatum
+            : (bereitsInVerlauf.sofort === true ? stichtag : vm.wirksamAb);
+          const diffW = vm.upgradeDifferenz
+            || upgradeDifferenzFuerMandant(
+              mandantObj || { tarif: vonTarifW, preisversion: versionId },
+              versionId,
+              { hochstufung: true, istGrosskunde: false, aktuellerTarif: vonTarifW, zielTarif: zuTarifW },
+              effWechselW,
+            );
           const abschlussW = {
             ereignis: "angewendet",
             status: TARIFWECHSEL_STATUS.VOLLZOGEN,
@@ -846,6 +873,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             vollzogenAm: stichtag,
             grund: vm.grund,
             version: versionId,
+            ...(diffW ? { upgradeDifferenz: diffW } : {}),
             wiederhergestellt: true,
           };
           eintrag.tarif = zuTarifW;
@@ -893,6 +921,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             vollzogenAm: stichtag,
             versionId,
             grund: vm.grund,
+            ...(diffW ? { upgradeDifferenz: diffW } : {}),
             wiederhergestellt: true,
           });
           angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschlussW });
@@ -1105,6 +1134,14 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
         eintrag.vorgemerkt = null;
         eintrag.wechselStatus = TARIFWECHSEL_STATUS.VOLLZOGEN;
         if (aktuelleKennzahlen) eintrag.kennzahlen = aktuelleKennzahlen;
+        const effWechselDatum = vm.sofort === true ? stichtag : vm.wirksamAb;
+        const diffAnw = vm.upgradeDifferenz
+          || upgradeDifferenzFuerMandant(
+            mandantObj || { tarif: vonTarif, preisversion: versionId },
+            versionId,
+            { ...aktuell, aktuellerTarif: vonTarif },
+            effWechselDatum,
+          );
         const abschluss = {
           ereignis: "angewendet",
           status: TARIFWECHSEL_STATUS.VOLLZOGEN,
@@ -1116,6 +1153,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           vollzogenAm: stichtag,
           grund: aktuell.grund,
           version: versionId,
+          ...(diffAnw ? { upgradeDifferenz: diffAnw } : {}),
           ...(wsBewertung ? { wachstumsschutz: wsBewertung } : {}),
         };
         eintrag.letzterWechsel = { ...abschluss };
@@ -1159,6 +1197,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           vollzogenAm: stichtag,
           versionId,
           grund: aktuell.grund,
+          ...(diffAnw ? { upgradeDifferenz: diffAnw } : {}),
           wiederhergestellt: false,
         });
         angewendet.push({ mandantId: eintrag.mandantId, bestand: eintrag.bestand, ...abschluss });
@@ -1211,9 +1250,11 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
 
 function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechselAm) {
   if (!hochstufung || !hochstufung.hochstufung || hochstufung.istGrosskunde || !hochstufung.zielTarif) return null;
-  const jahresAb = mandantObj && mandantObj.preisgestaltung && mandantObj.preisgestaltung.jahresvorauszahlung
-    ? mandantObj.preisgestaltung.jahresvorauszahlung.ab
+  const jObj = mandantObj && mandantObj.preisgestaltung && typeof mandantObj.preisgestaltung === "object"
+    && mandantObj.preisgestaltung.jahresvorauszahlung && typeof mandantObj.preisgestaltung.jahresvorauszahlung === "object"
+    ? mandantObj.preisgestaltung.jahresvorauszahlung
     : null;
+  const jahresAb = jObj ? jObj.ab : null;
   if (typeof jahresAb !== "string" || !datumGueltig(jahresAb)) return null;
   const effWechselAm = typeof wechselAm === "string" && datumGueltig(wechselAm) ? wechselAm : null;
   if (!effWechselAm) return null;
@@ -1223,10 +1264,26 @@ function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechsel
   const abschnitt = laufzeitAm({ vertragsbeginn, jahresAb }, effWechselAm);
   if (!abschnitt || abschnitt.art !== "jahr") return null;
   const v = preisversion(versionId);
-  const altTarif = tarifVon(v, hochstufung.aktuellerTarif || (mandantObj && mandantObj.tarif));
+  const altTarifId = hochstufung.aktuellerTarif || (mandantObj && mandantObj.tarif);
+  const altTarif = tarifVon(v, altTarifId);
   const neuTarif = tarifVon(v, hochstufung.zielTarif);
   if (!altTarif || !neuTarif || typeof altTarif.grund !== "number" || typeof neuTarif.grund !== "number") return null;
-  if (neuTarif.grund < altTarif.grund) return null;
+  let altMonatsNetto = altTarif.grund;
+  let neuMonatsNetto = neuTarif.grund;
+  if (mandantObj && typeof mandantObj === "object") {
+    try {
+      const monat = effWechselAm.slice(0, 7);
+      const altBasisObj = { ...mandantObj, tarif: altTarifId, tarifVerlauf: [], preisversion: versionId };
+      const neuBasisObj = { ...mandantObj, tarif: hochstufung.zielTarif, tarifVerlauf: [], preisversion: versionId };
+      const altRech = monatsRechnung(altBasisObj, monat, effWechselAm);
+      const neuRech = monatsRechnung(neuBasisObj, monat, effWechselAm);
+      if (altRech && Number.isFinite(altRech.zwischensumme) && neuRech && Number.isFinite(neuRech.zwischensumme)) {
+        altMonatsNetto = Math.max(0, Math.round((altRech.zwischensumme - (Number(altRech.festbetrag) || 0)) * 100) / 100);
+        neuMonatsNetto = Math.max(0, Math.round((neuRech.zwischensumme - (Number(neuRech.festbetrag) || 0)) * 100) / 100);
+      }
+    } catch { /* Fallback auf Grundtarif bei unvollständigem Minimalobjekt */ }
+  }
+  if (neuMonatsNetto < altMonatsNetto) return null;
   const jahrProzent = v.rabatte && typeof v.rabatte.jahresvorauszahlungProzent === "number"
     ? v.rabatte.jahresvorauszahlungProzent
     : null;
@@ -1236,13 +1293,24 @@ function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechsel
     ? v.rabatte.pilot.prozent
     : 0;
   const effRabattProzent = Math.max(jahrProzent, pilotProzent);
+  const vorauszahlungCent = typeof jObj.vorauszahlungCent === "number" && Number.isSafeInteger(jObj.vorauszahlungCent) && jObj.vorauszahlungCent >= 0
+    ? jObj.vorauszahlungCent
+    : undefined;
+  const bereitsBasis = typeof jObj.bereitsAbgerechnetCent === "number" && Number.isSafeInteger(jObj.bereitsAbgerechnetCent) && jObj.bereitsAbgerechnetCent >= 0
+    ? jObj.bereitsAbgerechnetCent
+    : 0;
+  const vorgemerktBasis = typeof jObj.vorgemerkteDifferenzCent === "number" && Number.isSafeInteger(jObj.vorgemerkteDifferenzCent) && jObj.vorgemerkteDifferenzCent >= 0
+    ? jObj.vorgemerkteDifferenzCent
+    : 0;
   return jahresUpgradeDifferenzTaggenau({
-    altMonatsNetto: altTarif.grund,
-    neuMonatsNetto: neuTarif.grund,
+    altMonatsNetto,
+    neuMonatsNetto,
     zeitraumVon: abschnitt.von,
     zeitraumBis: abschnitt.bis,
     wechselAm: effWechselAm,
     rabattProzent: effRabattProzent,
+    ...(vorauszahlungCent !== undefined ? { vorauszahlungCent } : {}),
+    bereitsAbgerechnetCent: bereitsBasis + vorgemerktBasis,
   });
 }
 

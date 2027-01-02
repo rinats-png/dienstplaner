@@ -6,17 +6,15 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { KI_HINWEIS_CODES, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, mitKiHinweis, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
-import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
 import { tarifImMonat, TARIF_RANG_VOLL } from "../lib/preise.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
-import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { TAGE_GRENZEN, szenarioParameter } from "../lib/personalansatz.mjs";
 import { personalansatzMitDispatcher } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
 
@@ -58,17 +56,9 @@ const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligenc
 const HINWEIS = "Rein deterministische Berechnung ohne Modell und ohne Empfehlung zu Personalmaßnahmen.";
 const HINWEIS_KI = "Deterministische Berechnung mit gegengerechnetem KI-Entwurf (keine Empfehlung zu Personalmaßnahmen).";
 
-function creditsGesperrt(mandant, monat = betriebstag(new Date()).slice(0, 7)) {
-  const b = kiBuchungAuswerten(mandant, monat);
-  if (b.quelle === "keine") return false;
-  if (b.gesperrt) return true;
-  if (b.quelle === "preisgestaltung") return false;
-  const stand = geminiKundenCreditStand(b.standEingabe);
-  return !stand || stand.gesperrt === true;
-}
-
-function waehleDispatcher(optionen, mandant) {
-  if (creditsGesperrt(mandant)) return null;
+async function waehleDispatcher(optionen, s, mandant, tag) {
+  const sp = await istKiFuerMandantGesperrt(store(), s.bestand, mandant, tag);
+  if (sp.gesperrt) return null;
   const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
     && typeof optionen.dispatcher.status === "function"
     ? optionen.dispatcher
@@ -271,7 +261,7 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
     const sicht = sichtBestand.mandanten[0];
     const zeitraum = { von, bis: addDays(von, tage - 1) };
 
-    const dispatcher = waehleDispatcher(optionen, vorMandant);
+    const dispatcher = await waehleDispatcher(optionen, s, vorMandant, vorHeuteTag);
     const ergebnis = await personalansatzMitDispatcher({
       dispatcher,
       sitzung,
@@ -313,11 +303,12 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
       if (!personalansatzImTarif(nachMandant, betriebstag(new Date()))) {
         return tarifAbweisung();
       }
-      if (creditsGesperrt(nachMandant)) {
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nachMandant, betriebstag(new Date()));
+      if (nachSperre.gesperrt) {
         return antwort(mitKiHinweis({
           ok: false,
           code: "KI_KONTINGENT",
-          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+          fehler: nachSperre.istPilot ? pilotFehlerText(nachSperre.pilotStatus) : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
         }, KI_HINWEIS_CODES.creditsErschoepft), 402);
       }
     }

@@ -32,10 +32,14 @@ import {
   BUCHUNG_AKTIV,
   ADAPTER_FEHLERCODES,
   erzeugeMockZahlungsadapter,
+  liveZahlungVoraussetzungenPruefen,
   produktiverZahlungsadapterHolen,
   zahlungsadapterAuswahlPruefen,
+  zahlungsadapterVertragPruefen,
 } from "../server/lib/zahlungsadapter.mjs";
 import {
+  bankZuZahlungsAdapterBrueckeErstellen,
+  eingehendesWebhookEreignisNormalisieren,
   erzeugePersistenteIdempotenzSpeicher,
   erzeugePspHttpAdapter,
   pspAdapterAusUmgebung,
@@ -773,5 +777,64 @@ describe("ID 66 Gaps #2, #5 & #6 — Resolver, Registry & persistente PSP-Idempo
     expect(lockFetchCalls).toBe(1);
     // Ungültiges Präfix fällt sauber auf "psp-idempotenz" zurück
     expect([...fehlerStore.daten.keys()].every((k) => k.startsWith("psp-idempotenz:lock:"))).toBe(true);
+  });
+
+  it("W2-C: Bank-zu-PaymentAdapter-Brücke, kanalabhängige Voraussetzungen & lokale Webhook-Normalisierung", async () => {
+    const bankVor = liveZahlungVoraussetzungenPruefen({
+      bevorzugterKanal: "bank",
+      bankProfil: GRENKE_BANK_PROFIL,
+    });
+    expect(bankVor.kanal).toBe("bank");
+    expect(bankVor.pspErforderlich).toBe(false);
+    expect(bankVor.blocker).not.toContain("PSP_URL_PLATZHALTER_ODER_UNGUELTIG");
+    expect(bankVor.blocker).not.toContain("PSP_API_SCHLUESSEL_SYNTHETISCH_ODER_SCHWACH");
+    expect(bankVor.blocker).not.toContain("PSP_WEBHOOK_GEHEIMNIS_SYNTHETISCH_ODER_SCHWACH");
+    expect(bankVor.blocker).toContain("BANK_PROFIL_UNBESTAETIGT");
+
+    const uebVor = liveZahlungVoraussetzungenPruefen({ bevorzugterKanal: "ueberweisung" });
+    expect(uebVor.kanal).toBe("ueberweisung");
+    expect(uebVor.pspErforderlich).toBe(false);
+    expect(uebVor.blocker).not.toContain("PSP_URL_PLATZHALTER_ODER_UNGUELTIG");
+    expect(uebVor.blocker).not.toContain("BETREIBER_GLAEUBIGER_ID_MUSTER_ODER_UNGUELTIG");
+
+    const mockBank = erzeugeBankSchnittstelle({ treiber: erzeugeBankTestgegenstelle(), modus: "test", jetzt: () => FESTE_ZEIT });
+    const bruecke = bankZuZahlungsAdapterBrueckeErstellen(mockBank);
+    const vertrag = zahlungsadapterVertragPruefen(bruecke);
+    expect(vertrag.ok).toBe(true);
+    expect(vertrag.anbieterId).toBe(mockBank.anbieterId);
+
+    const hook = eingehendesWebhookEreignisNormalisieren({
+      ereignisId: "evt-lokal-1",
+      mandantId: "m-alpha",
+      typ: "ruecklastschrift",
+      datum: "2026-12-28",
+      grundcode: "MD06",
+      betragCent: 11900,
+      gebuehrCent: 350,
+    });
+    expect(hook).toMatchObject({
+      ok: true,
+      lokalNormalisiert: true,
+      daten: {
+        mandatPruefenEmpfohlen: true,
+        mandatZielStatus: "widerrufen",
+        zahlungsstatusUebergang: "ruecklastschrift",
+      },
+    });
+    const hookAusgesetzt = eingehendesWebhookEreignisNormalisieren({
+      ereignisId: "evt-lokal-2",
+      mandantId: "m-alpha",
+      typ: "ruecklastschrift",
+      datum: "2026-12-28",
+      grundcode: "MS02",
+    });
+    expect(hookAusgesetzt).toMatchObject({
+      ok: true,
+      lokalNormalisiert: true,
+      daten: {
+        mandatPruefenEmpfohlen: true,
+        mandatZielStatus: "ausgesetzt",
+      },
+    });
   });
 });

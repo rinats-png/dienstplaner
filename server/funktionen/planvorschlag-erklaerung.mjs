@@ -9,13 +9,11 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
-import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { KI_HINWEIS_CODES, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, mitKiHinweis, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
-import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { PLANERTEXT_AN } from "../lib/planer-erklaerung.mjs";
 import { berichtFuerAntwort } from "../lib/planer-aktion.mjs";
 import { planvorschlagMitDispatcher } from "../lib/intelligence/funktionen/planvorschlag-fakten.mjs";
@@ -80,15 +78,6 @@ const istEbeneObjekt = (x) => {
   return proto === Object.prototype || proto === null;
 };
 
-function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
-  const b = kiBuchungAuswerten(mandant, monat);
-  if (b.quelle === "keine") return false;
-  if (b.gesperrt) return true;
-  if (b.quelle === "preisgestaltung") return false;
-  const stand = geminiKundenCreditStand(b.standEingabe);
-  return !stand || stand.gesperrt === true;
-}
-
 /** Darf F13 in diesem Betrieb jetzt antworten (Notschalter, Steuerung des Betriebs)? */
 const betriebFrei = (s, mandant) => !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F13") === "OK";
 
@@ -104,8 +93,9 @@ function fremderMandantenVerweis(rumpf, s, mandant) {
   return false;
 }
 
-function waehleDispatcher(opt, mandant) {
-  if (creditsGesperrt(mandant)) return null;
+async function waehleDispatcher(opt, s, mandant) {
+  const sp = await istKiFuerMandantGesperrt(store(), s.bestand, mandant, laufenderTag());
+  if (sp.gesperrt) return null;
   const injiziert = opt && opt.dispatcher
     && typeof opt.dispatcher.status === "function"
     && typeof opt.dispatcher.ausfuehren === "function"
@@ -300,7 +290,7 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
     if (varianten === null) return antwort({ ok: false, fehler: "varianten_ungueltig" }, 400);
 
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
-    const dispatcher = waehleDispatcher(opt, frisch.mandant);
+    const dispatcher = await waehleDispatcher(opt, s, frisch.mandant);
     const ergebnis = await planvorschlagMitDispatcher({
       sitzung,
       bericht,
@@ -347,11 +337,12 @@ export async function planvorschlagErklaerungBehandeln(req, an = PLANERTEXT_AN, 
           fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
         }, 403);
       }
-      if (creditsGesperrt(nach.mandant)) {
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nach.mandant, laufenderTag());
+      if (nachSperre.gesperrt) {
         return antwort(mitKiHinweis({
           ok: false,
           code: "KI_KONTINGENT",
-          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+          fehler: nachSperre.istPilot ? pilotFehlerText(nachSperre.pilotStatus) : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
         }, KI_HINWEIS_CODES.creditsErschoepft), 402);
       }
     }

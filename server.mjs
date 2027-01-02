@@ -1004,6 +1004,23 @@ if (kiLoeschungNachholenQuelle && !beendet) {
   }, () => console.error("WARNUNG KI-Löschung nachholen: fehlgeschlagen")));
 }
 
+/* BE-24 (BUG-21): Verwaiste Pilotbudget-Reservierungen vor Prozessstart konservativ bereinigen (nicht-blockierend). */
+const prozessStartMs = Date.now();
+jobVerfolgen(
+  import("./server/lib/intelligence/monitoring/pilot-budget.mjs")
+    .then(({ pilotBudgetVerwaisteReservierungenBereinigen }) =>
+      pilotBudgetVerwaisteReservierungenBereinigen(
+        getStore({ name: "centric", consistency: "strong" }),
+        { prozessStartMs },
+      ))
+    .then((erg) => {
+      if (erg && (erg.bereinigt || (erg.fehler && erg.fehler.length))) {
+        console.log(`Pilotbudget-Startbereinigung: ${erg.bereinigt || 0} bereinigt, ${(erg.fehler || []).length} Fehler`);
+      }
+    })
+    .catch(() => console.error("WARNUNG Pilotbudget-Startbereinigung: fehlgeschlagen")),
+);
+
 /* Regelmäßige Zustandsprüfung mit Alarm (WP-05). Vorgabe: prüfen und im Log
    vermerken; ein Alarmkanal erst mit CENTRIC_ALARM_WEBHOOK. */
 const ueberwachungStoppen = (process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus"

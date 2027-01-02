@@ -19,6 +19,7 @@ import {
   AKTUELLE_PREISVERSION,
   preisversion,
   preisversionImMonat,
+  rabattEingaben,
   tarifImMonat,
   tarifVon,
   inklusivPaketeVon,
@@ -208,14 +209,59 @@ export function vorschauPostenFuerMandant(mandant, monat, preisErgebnis = null, 
     pakete = ["sicherheit"].filter((id) => Object.hasOwn(v.pakete, id));
   }
 
+  const rabatte = mandant && typeof mandant === "object" ? rabattEingaben(versionId, mandant, gültigerMonat) : {};
+  const indRabatt = mandant && typeof mandant === "object" && Number.isFinite(Number(mandant.rabattGrund)) && Number(mandant.rabattGrund) > 0
+    ? Math.min(1, Number(mandant.rabattGrund)) * 100
+    : undefined;
   const rechnung = preisRechnen(versionId, {
     tarif: t.id,
     planer: (t.planerInklusive || 1) + 1,
     standortPersonen: [],
     pakete,
     ...(inkl !== null ? { inklusivPakete: inkl } : {}),
+    ...rabatte,
+    ...(indRabatt !== undefined ? { individuellerRabattProzent: indRabatt } : {}),
   });
   return postenAusPreisRechnung(rechnung);
+}
+
+/**
+ * Liefert die nicht-kumulativen Basis-Konditionen (Jahresvorauszahlung, Pilot,
+ * `rabattGrund`) für einen Mandanten in `monat`, auch wenn kein vollständiges
+ * `preisErgebnis` vorliegt.
+ * @param {any} mandant
+ * @param {string} monat
+ * @param {any} [preisErgebnis]
+ */
+export function basisKonditionenFuerMandant(mandant, monat, preisErgebnis = null) {
+  const gültigerMonat = monatGueltig(monat) ? monat : betriebstag().slice(0, 7);
+  if (preisErgebnis?.tarifFehlt) return [];
+  if (preisErgebnis && preisErgebnis.rechnung) {
+    return basisKonditionenAusPreis(preisErgebnis, gültigerMonat);
+  }
+  if (!mandant || typeof mandant !== "object") return [];
+  const hatVersion = Boolean(mandant.preisversion)
+    || (Array.isArray(mandant.preisversionZustimmungen) && mandant.preisversionZustimmungen.length > 0);
+  const versionId = hatVersion ? preisversionImMonat(mandant, gültigerMonat) : AKTUELLE_PREISVERSION;
+  const v = preisversion(versionId);
+  const hatTarif = Boolean(mandant.tarif)
+    || (Array.isArray(mandant.tarifVerlauf) && mandant.tarifVerlauf.length > 0);
+  const tarifId = hatTarif ? tarifImMonat(mandant, gültigerMonat) : "pro";
+  const t = tarifVon(v, tarifId);
+  if (!t) return [];
+  const rabatte = rabattEingaben(versionId, mandant, gültigerMonat);
+  const indRabatt = Number.isFinite(Number(mandant.rabattGrund)) && Number(mandant.rabattGrund) > 0
+    ? Math.min(1, Number(mandant.rabattGrund)) * 100
+    : undefined;
+  const rechnung = preisRechnen(versionId, {
+    tarif: t.id,
+    planer: (t.planerInklusive || 1) + 1,
+    standortPersonen: [],
+    pakete: [],
+    ...rabatte,
+    ...(indRabatt !== undefined ? { individuellerRabattProzent: indRabatt } : {}),
+  });
+  return basisKonditionenAusPreis({ rechnung, gestaltung: {} }, gültigerMonat);
 }
 
 /**
@@ -245,13 +291,17 @@ export function basisKonditionenAusPreis(preisErgebnis, monat) {
   }
 
   const r = preisErgebnis.rechnung && preisErgebnis.rechnung.rabatt;
-  if (!r || !Number.isFinite(Number(r.prozent)) || Number(r.prozent) <= 0) return [];
+  if (!r) return [];
+  const basisRoh = r.kaskade === true && Number.isFinite(Number(r.basisProzent))
+    ? Number(r.basisProzent)
+    : Number(r.prozent);
+  if (!Number.isFinite(basisRoh) || basisRoh <= 0 || r.art === "zusatzrabatt") return [];
   const art = typeof r.art === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(r.art) ? r.art : "individuell";
   return [{
     id: `preismodell:${art}`,
     art: "prozentnachlass",
     status: "aktiv",
-    prozent: Math.min(100, Math.round(Number(r.prozent) * 100) / 100),
+    prozent: Math.min(100, Math.round(basisRoh * 100) / 100),
     anwendungsbereich: "gesamt",
     individuell: false,
     kombinationsModus: null,

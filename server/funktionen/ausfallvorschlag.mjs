@@ -6,13 +6,11 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis, istKiFuerMandantGesperrt, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
-import { pilotAktiv } from "../lib/paketstand-basis.mjs";
-import { pilotBudgetAktivPruefen } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { offenePersonenAm } from "../lib/klaerung.mjs";
 import { ausfallVorschlag, AUSFALL_GRENZEN } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -74,39 +72,8 @@ function kernFehler(e) {
   return null;
 }
 
-const PILOT_INTERN_LECK_RE = /(€|\bEUR\b|\beuro\b|mikroeuro|marge|finanzierung|global(?:es|en|er|e)?\s*(?:monats|betriebs|kosten)?limit|gesamt(?:betriebs)?limit|api-?budget)/i;
-
-function pilotFehlerText(pilotStatus) {
-  if (pilotStatus?.abgelaufen) {
-    return "Ihr 60-tägiger Pilotzeitraum ist beendet. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
-  }
-  if (pilotStatus?.pausiert) {
-    return "Ihr KI-Pilotkontingent ist derzeit pausiert. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
-  }
-  const hinweis = pilotStatus?.kundenStand?.erschoepfungsGrundKunde;
-  if (typeof hinweis === "string" && hinweis.trim() && !PILOT_INTERN_LECK_RE.test(hinweis)) {
-    return hinweis.trim();
-  }
-  return "Ihr verfügbares KI-Pilotkontingent ist ausgeschöpft. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
-}
-
-async function pilotStatusLaden(s, mandant) {
-  if (!s || !mandant || s.demo === true) return null;
-  const raum = typeof s.bestand === "string" ? s.bestand : "";
-  const mandantId = mandant.id !== undefined && mandant.id !== null ? String(mandant.id) : "";
-  if (!raum || !mandantId || raum.startsWith("demo-") || raum.startsWith("pt-") || mandantId.startsWith("pt-")) {
-    return null;
-  }
-  try {
-    return await pilotBudgetAktivPruefen(store(), { raum, mandantId });
-  } catch {
-    return pilotAktiv(mandant)
-      ? { istPilot: true, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null }
-      : null;
-  }
-}
-
 export function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7), pilotStatus = null) {
+  if (pilotStatus && (pilotStatus.ok === false || pilotStatus.gesperrt === true)) return true;
   if (pilotStatus && pilotStatus.istPilot === true) {
     return pilotStatus.aktiv !== true;
   }
@@ -218,25 +185,25 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen =
     /* RB-5: offene Krankmeldungsfälle gehören nicht in die Intelligence-Schicht. Der Weg liefert nur die Kennungen, die an dem Tag nie
        Kandidat sind — aus der Sicht der Rolle UND aus dem eigenen Betrieb (Vereinigung: im Zweifel wird mehr ausgeschlossen, nie weniger). */
     const ausgeschlossenAm = (sicht, tag) => [...offenePersonenAm(sicht, tag), ...offenePersonenAm(vor.mandant, tag)];
-    const vorPilot = await pilotStatusLaden(s, vor.mandant);
+    const vorSperre = await istKiFuerMandantGesperrt(store(), s.bestand, vor.mandant, laufenderTag());
     const r = await ausfallVorschlag({
       sitzung, anfrage: { ausfaelle: rumpf.ausfaelle }, heute: laufenderTag(), ladeBestand: async () => vor.bestand, rohMandant: vor.mandant, ausgeschlossenAm,
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: ["F3"],
-      dispatcher: waehleDispatcher(optionen, vor.mandant, vorPilot),
+      dispatcher: vorSperre.gesperrt ? null : waehleDispatcher(optionen, vor.mandant, vorSperre.pilotStatus),
       creditsFreigabe,
     });
     /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r && r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
       const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F3"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: null, nachAufruf: true, antwort });
       if (!nach.ok) return nach.response;
-      const nachPilot = await pilotStatusLaden(s, nach.mandant);
-      if (creditsGesperrt(nach.mandant, undefined, nachPilot)) {
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nach.mandant, laufenderTag());
+      if (nachSperre.gesperrt) {
         return antwort(mitKiHinweis({
           ok: false,
           code: "KI_KONTINGENT",
-          fehler: nachPilot?.istPilot === true
-            ? pilotFehlerText(nachPilot)
+          fehler: nachSperre.istPilot
+            ? pilotFehlerText(nachSperre.pilotStatus)
             : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
         }, KI_HINWEIS_CODES.creditsErschoepft), 402);
       }

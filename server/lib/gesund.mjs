@@ -972,22 +972,32 @@ export function ueberwachungStarten() {
             && typeof ev.kennung === "string" && ev.kennung.startsWith("ki-pilotbudget:"))
           : [];
         if (offenPilot.length) {
-          const ursachen = offenPilot.map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
-          const stufe = offenPilot.some((ev) => ev.stufe === "kritisch") ? "kritisch" : "warnung";
+          const kritischUrsachen = offenPilot.filter((ev) => ev.stufe === "kritisch")
+            .map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
+          const warnUrsachen = offenPilot.filter((ev) => ev.stufe !== "kritisch")
+            .map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
           eHistorie = {
             ...e,
             pruefungen: {
               ...(e.pruefungen || {}),
-              "ki-pilotbudget": { stufe, ursachen },
+              ...(kritischUrsachen.length ? { "ki-pilotbudget-kritisch": { stufe: "kritisch", ursachen: kritischUrsachen } } : {}),
+              ...(warnUrsachen.length ? { "ki-pilotbudget-warnung": { stufe: "warnung", ursachen: warnUrsachen } } : {}),
             },
           };
         }
         await historie(eHistorie);
         if (!gestoppt && !warnlauf) {
-          warnlauf = import("../funktionen/ki-kosten.mjs")
-            .then(({ pilotWarnTakt }) => pilotWarnTakt(store, () => gestoppt))
-            .catch(() => { console.error("[BE24] Übernahme der Budgetwarnungen zurückgestellt."); })
-            .finally(() => { warnlauf = null; });
+          warnlauf = Promise.all([
+            import("../funktionen/ki-kosten.mjs")
+              .then(({ pilotWarnTakt }) => pilotWarnTakt(store, () => gestoppt))
+              .catch(() => { console.error("[BE24] Übernahme der Budgetwarnungen zurückgestellt."); }),
+            import("./intelligence/monitoring/pilot-budget.mjs")
+              .then(async ({ pilotBudgetVerwaisteReservierungenBereinigen, pilotBudgetAlleAbgleichen }) => {
+                if (!gestoppt) await pilotBudgetVerwaisteReservierungenBereinigen(store).catch(() => {});
+                if (!gestoppt) await pilotBudgetAlleAbgleichen(store).catch(() => {});
+              })
+              .catch(() => { console.error("[BE24] Periodischer Pilotbudget-Abgleich zurückgestellt."); }),
+          ]).then(() => {}).finally(() => { warnlauf = null; });
         }
       } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
       finally {

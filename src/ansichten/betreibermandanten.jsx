@@ -10,7 +10,7 @@ import { lesbar, NUM } from "../ui/thema.js";
 import { MandantAnlegen } from "../ansichten/mandantanlegen.jsx";
 import { stufenFuer, tarifAusserhalb } from "../stufen.js";
 import { preisversionFuer } from "../../server/lib/preise.mjs";
-import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, tarifImMonat, istTarifUpgrade } from "../../server/lib/preise.mjs";
 import { PILOT_FREITAGE, datumGueltig, pilotVertragsbeginn, pilotrabattZulaessig, testphaseZustand, preisversion } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
@@ -41,10 +41,12 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
   const [zu, setZu] = useState(tarife[0] ? tarife[0].id : "");
   const [zustimmung, setZustimmung] = useState("");
   const [ab, setAb] = useState(monate[0]);
+  const [sofort, setSofort] = useState(false);
   const [code, setCode] = useState("");
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const sperreRef = useRef(false);
+  const istUpgrade = istTarifUpgrade(AKTUELLE_PREISVERSION, aktuellTarif || "", zu);
   const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);
   const stufen = stufenFuer(preisversionFuer(s));
   const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;
@@ -54,8 +56,9 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
     sperreRef.current = true;
     setFehler(null); setLaeuft(true);
     try {
-      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });
-      setOffen(false); setZustimmung("");
+      const effSofort = istUpgrade && sofort;
+      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab: effSofort ? laufend : ab, ...(effSofort ? { sofort: true } : {}), zweifaktor: code.trim() });
+      setOffen(false); setZustimmung(""); setSofort(false);
     } catch (e) { setFehler(e.message); } finally { sperreRef.current = false; setCode(""); setLaeuft(false); }
   };
   if (!offen) return (<>
@@ -69,14 +72,20 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
           {tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel></Field>
       <Field label="Bezug auf die Zustimmung des Kunden" hint="Freitext oder Aktenzeichen, keine weiteren Personendaten (höchstens 120 Zeichen).">
         <Inp value={zustimmung} maxLength={120} onChange={(e) => setZustimmung(e.target.value)} /></Field>
-      <Field label="Wirkt ab" hint="Frühestens ab dem Folgemonat, nie rückwirkend.">
-        <Sel value={ab} onChange={(e) => setAb(e.target.value)}>
+      <Field label="Wirkt ab" hint={istUpgrade ? "Upgrades können sofort (ab heute, bei Jahresvorauszahlung taggenau anteilig) oder ab einem Monatsersten wirken." : "Herabstufungen wirken frühestens ab dem Folgemonat, nie rückwirkend."}>
+        <Sel value={ab} disabled={istUpgrade && sofort} onChange={(e) => setAb(e.target.value)}>
           {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>
+      {istUpgrade && (
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, color: C.text }}>
+          <input type="checkbox" checked={sofort} onChange={(e) => setSofort(e.target.checked)} />
+          <span>Sofort wirksam (ab heute, Upgrade auf höheren Tarif)</span>
+        </label>
+      )}
       <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
         <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
       {fehler && <div role="alert" style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); setZustimmung(""); setZu(tarife[0] ? tarife[0].id : ""); setAb(monate[0]); }}>Abbrechen</Btn>
+        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); setZustimmung(""); setSofort(false); setZu(tarife[0] ? tarife[0].id : ""); setAb(monate[0]); }}>Abbrechen</Btn>
         <Btn kind="primary" disabled={laeuft || !zu || !zustimmung.trim() || !code.trim()} onClick={senden}>Tarif wechseln</Btn>
       </div>
     </section>);

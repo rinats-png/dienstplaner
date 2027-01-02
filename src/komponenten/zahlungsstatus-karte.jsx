@@ -57,8 +57,26 @@ const ERLAUBTE_UEBERGAENGE = {
 const RL_CODES = [
   { id: "AC01", label: "AC01 — Fehlerhafte Kontonummer / IBAN" },
   { id: "AC04", label: "AC04 — Konto aufgelöst" },
+  { id: "AC06", label: "AC06 — Konto gesperrt" },
+  { id: "AC13", label: "AC13 — Ungültiger Schuldnerkontotyp" },
+  { id: "AG01", label: "AG01 — Transaktion für dieses Konto unzulässig" },
+  { id: "AG02", label: "AG02 — Ungültiger Bankvorgangscode" },
   { id: "AM04", label: "AM04 — Keine ausreichende Deckung" },
-  { id: "MD01", label: "MD01 — Kein gültiges Mandat" },
+  { id: "BE04", label: "BE04 — Gläubigeradresse fehlt" },
+  { id: "BE05", label: "BE05 — Einreicher / Gläubiger nicht erkennbar" },
+  { id: "MD01", label: "MD01 — Kein gültiges Mandat (Widerruf)" },
+  { id: "MD02", label: "MD02 — Mandatsdaten unvollständig / fehlerhaft" },
+  { id: "MD06", label: "MD06 — Erstattung durch Zahler (Widerruf)" },
+  { id: "MD07", label: "MD07 — Zahler verstorben" },
+  { id: "MS02", label: "MS02 — Ablehnung durch Zahler" },
+  { id: "MS03", label: "MS03 — Grund nicht angegeben (Bank)" },
+  { id: "RC01", label: "RC01 — BIC fehlerhaft" },
+  { id: "RR01", label: "RR01 — Regulatorisch: Kontodaten fehlen" },
+  { id: "RR02", label: "RR02 — Regulatorisch: Name / Anschrift fehlt" },
+  { id: "RR03", label: "RR03 — Regulatorisch: Gläubigerdaten fehlen" },
+  { id: "RR04", label: "RR04 — Regulatorischer Grund" },
+  { id: "SL01", label: "SL01 — Spezifischer Dienst / Mandat sperren (Widerruf)" },
+  { id: "TM01", label: "TM01 — Einreichungsfrist überschritten" },
   { id: "sonstige", label: "Sonstige" },
 ];
 
@@ -198,6 +216,8 @@ export function ZahlungsstatusKarte({
     datum: aktuellesDatum(),
     grundcode: "AM04",
     mahnstatus: "hinweis_entwurf",
+    gebuehrCent: 0,
+    mandatWiderrufen: false,
     hinweis: "",
   });
 
@@ -347,10 +367,20 @@ export function ZahlungsstatusKarte({
     if (!zweifaktor) return;
     setLaeuft(true);
     setFehler(null);
+    const gebuehrWert = Math.max(0, Math.trunc(Number(rlForm.gebuehrCent) || 0));
     try {
-      await zahlungsstatusRuecklastschrift({ id, ...rlForm, zweifaktor }, headers);
+      await zahlungsstatusRuecklastschrift({
+        id,
+        datum: rlForm.datum,
+        grundcode: rlForm.grundcode,
+        mahnstatus: rlForm.mahnstatus,
+        gebuehrCent: gebuehrWert,
+        mandatWiderrufen: rlForm.mandatWiderrufen === true,
+        hinweis: rlForm.hinweis,
+        zweifaktor,
+      }, headers);
       rlSchliessen();
-      setRlForm((f) => ({ ...f, hinweis: "" }));
+      setRlForm((f) => ({ ...f, gebuehrCent: 0, mandatWiderrufen: false, hinweis: "" }));
       zeigeMeldung("Rücklastschrift erfasst (kein automatischer E-Mail- oder Inkassoversand).");
       await laden();
     } catch (e) {
@@ -666,7 +696,19 @@ export function ZahlungsstatusKarte({
                           {MAHN_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                         </Sel>
                       </Field>
+                      <Field label="Bankgebühr (Cent)">
+                        <Inp type="number" min="0" step="1" aria-label="Rücklastschrift Gebühr in Cent" value={rlForm.gebuehrCent}
+                          onChange={(e) => setRlForm({ ...rlForm, gebuehrCent: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} />
+                      </Field>
                     </div>
+                    <label className="c15-zahl-check">
+                      <input
+                        type="checkbox"
+                        checked={rlForm.mandatWiderrufen === true}
+                        onChange={(e) => setRlForm({ ...rlForm, mandatWiderrufen: e.target.checked })}
+                      />
+                      SEPA-Mandat dauerhaft widerrufen (sonst bei R-Code aussetzen)
+                    </label>
                     <Field label="Hinweis (intern / Kunde)">
                       <Inp aria-label="Rücklastschrift Hinweis" maxLength={500} placeholder="z. B. Bankrückläufer geprüft"
                         value={rlForm.hinweis} onChange={(e) => setRlForm({ ...rlForm, hinweis: e.target.value })} />

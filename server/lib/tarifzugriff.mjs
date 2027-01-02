@@ -564,7 +564,7 @@ export function pruefeTarifZugriff({
   try {
     versionId = preisversionImMonat(betrieb, monat);
     vObj = preisversion(versionId);
-    tarifId = tarifImMonat(betrieb, monat);
+    tarifId = tarifImMonat(betrieb, monat, stichtag);
   } catch {
     return nein({
       durchsetzung: effDurchsetzung,

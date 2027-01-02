@@ -7,16 +7,14 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, kiFrischFrei, mitKiHinweis, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
-import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { standLesen, standSchreiben } from "../lib/aenderungsstand.mjs";
 import { aenderungsuebersicht, meineAenderungen, aenderungsstandErzeugen } from "../lib/intelligence/funktionen/aenderungsuebersicht.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
-import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    ÄNDERUNGSÜBERSICHT (WP-I24, F15) — „Was hat sich im Plan geändert, seit ich zuletzt nachgesehen habe?“
@@ -68,17 +66,9 @@ function kernFehler(e) {
 
 export default (req, kontext) => planaenderungenBehandeln(req, AENDERUNGEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
-function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
-  const b = kiBuchungAuswerten(mandant, monat);
-  if (b.quelle === "keine") return false;
-  if (b.gesperrt) return true;
-  if (b.quelle === "preisgestaltung") return false;
-  const stand = geminiKundenCreditStand(b.standEingabe);
-  return !stand || stand.gesperrt === true;
-}
-
-function waehleDispatcher(opt, mandant) {
-  if (creditsGesperrt(mandant)) return null;
+async function waehleDispatcher(opt, s, mandant) {
+  const sp = await istKiFuerMandantGesperrt(store(), s.bestand, mandant, laufenderTag());
+  if (sp.gesperrt) return null;
   const d = opt && opt.dispatcher && typeof opt.dispatcher.ausfuehren === "function"
     && typeof opt.dispatcher.status === "function"
     ? opt.dispatcher
@@ -193,14 +183,22 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       schalter: { prozess: () => "an", laufzeit: () => "an" },
     };
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
-    const dispatcherAktiv = PLANUNG.has(vorRolle) ? waehleDispatcher(opt, vorMandant) : null;
+    const dispatcherAktiv = PLANUNG.has(vorRolle) ? await waehleDispatcher(opt, s, vorMandant) : null;
     const r = PLANUNG.has(vorRolle)
       ? await aenderungsuebersicht({ ...frischGemeinsam, ladeStand, ...(dispatcherAktiv ? { dispatcher: dispatcherAktiv } : {}) })
       : await meineAenderungen({ ...frischGemeinsam, ladeStand });
     /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
-      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F15"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: creditsGesperrt, antwort });
+      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F15"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: null, nachAufruf: true, antwort });
       if (!nach.ok) return nach.response;
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nach.mandant, laufenderTag());
+      if (nachSperre.gesperrt) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: nachSperre.istPilot ? pilotFehlerText(nachSperre.pilotStatus) : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
     /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */
     const jetzt = await aenderungsstandErzeugen(frischGemeinsam);

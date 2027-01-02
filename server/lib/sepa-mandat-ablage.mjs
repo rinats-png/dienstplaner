@@ -127,7 +127,35 @@ export const SEPA_ABLAGE_FEHLERCODES = Object.freeze({
   VORANKUENDIGUNG_ABSTIMMUNG_ERFORDERLICH: "VORANKUENDIGUNG_ABSTIMMUNG_ERFORDERLICH",
   COR1_KENNZEICHEN_FEHLT: "COR1_KENNZEICHEN_FEHLT",
   COR1_SCHEMA_UNGUELTIG: "COR1_SCHEMA_UNGUELTIG",
+  IBAN_REFERENZ_NICHT_VERFUEGBAR: "IBAN_REFERENZ_NICHT_VERFUEGBAR",
 });
+
+export const VERTRAGSENDE_STATUS_MENGE = Object.freeze([
+  "gekuendigt",
+  "vertragsende",
+  "abgeschlossen",
+  "beendet",
+]);
+
+/**
+ * Erzeugt einen einheitlichen Fallback-Hinweis auf Überweisung ohne Preisänderung,
+ * sobald ein SEPA-Mandat ausgesetzt, widerrufen oder abgelaufen ist.
+ * @param {string | null | undefined} mandatStatus
+ * @param {string | null} [grund]
+ */
+export function zahlungsartFallbackHinweisFuerMandat(mandatStatus, grund = null) {
+  if (mandatStatus !== "ausgesetzt" && mandatStatus !== "widerrufen" && mandatStatus !== "abgelaufen") {
+    return null;
+  }
+  return Object.freeze({
+    zahlungsart: "ueberweisung",
+    vorherZahlungsart: "sepa_lastschrift",
+    mandatStatus,
+    grund: typeof grund === "string" && grund.trim() ? grund.trim().slice(0, 200) : null,
+    preisUnveraendert: true,
+    hinweis: "SEPA-Mandat nicht einzugsfähig — Zahlungsart auf Überweisung umstellen (Vertragspreise bleiben unverändert).",
+  });
+}
 
 const SYNTHETISCHE_TEST_IBAN_SET = new Set([
   "DE89370400440532013000",
@@ -1203,6 +1231,7 @@ export async function mandatAusRuecklastschriftAktualisieren(store, {
       neuerStatus: kandidat.status,
       version: kandidat.version,
       grund: mandatSperrGrund || `bereits_${kandidat.status}`,
+      zahlungsartFallback: zahlungsartFallbackHinweisFuerMandat(kandidat.status, mandatSperrGrund || rTransaktionscode),
     };
   }
   if (!mandatAblageUebergangErlaubt(kandidat.status, ziel)) {
@@ -1247,6 +1276,191 @@ export async function mandatAusRuecklastschriftAktualisieren(store, {
     neuerStatus: wechsel.mandat.status,
     version: wechsel.mandat.version,
     grund: mandatSperrGrund || rTransaktionscode || "ruecklastschrift",
+    zahlungsartFallback: zahlungsartFallbackHinweisFuerMandat(wechsel.mandat.status, mandatSperrGrund || rTransaktionscode),
+  };
+}
+
+/**
+ * Sperrt (aussetzen/widerrufen) sämtliche offenen/aktiven SEPA-Mandate eines
+ * Mandanten bzw. Vertrags bei Kündigung oder Vertragsende (`gekuendigt`,
+ * `vertragsende`, `abgeschlossen`, `beendet`), idempotent und hash-verkettet.
+ * @param {any} store
+ * @param {{
+ *   raum?: string,
+ *   mandantId?: string | null,
+ *   vertragId?: string | null,
+ *   vertragsStatus?: string,
+ *   ereignisDatum?: string,
+ *   grund?: string,
+ *   zielStatus?: "ausgesetzt" | "widerrufen",
+ *   jetztIso?: string,
+ *   rolle?: string,
+ *   akteur?: string,
+ * }} [eingabe]
+ */
+export async function mandateBeiVertragsendeSperren(store, eingabe = {}) {
+  if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
+  if (!istObjekt(eingabe)) return fehler(SEPA_ABLAGE_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültige Eingabe.");
+  const r = raumNormalisieren(eingabe.raum);
+  const m = mandantNormalisieren(eingabe.mandantId);
+  if (!r || !m) return fehler(SEPA_ABLAGE_FEHLERCODES.EINGABE_UNGUELTIG, "raum oder mandantId ist ungültig.");
+  const vertragsStatus = typeof eingabe.vertragsStatus === "string" ? eingabe.vertragsStatus.trim().toLowerCase() : "";
+  if (!VERTRAGSENDE_STATUS_MENGE.includes(vertragsStatus)) {
+    return fehler(SEPA_ABLAGE_FEHLERCODES.EINGABE_UNGUELTIG, `Ungültiger Vertragsendestatus: ${vertragsStatus || "(leer)"}.`);
+  }
+  const ziel = eingabe.zielStatus === "ausgesetzt" ? "ausgesetzt" : "widerrufen";
+  const jetztIso = typeof eingabe.jetztIso === "string" && zeitstempelGueltig(eingabe.jetztIso)
+    ? eingabe.jetztIso
+    : new Date().toISOString(); // zeit-ok: Fallback-Zeitstempel für Audit
+  const ereignisDatum = datumGueltig(eingabe.ereignisDatum) ? eingabe.ereignisDatum : jetztIso.slice(0, 10);
+  const grund = textSauber(
+    typeof eingabe.grund === "string" && eingabe.grund.trim()
+      ? eingabe.grund
+      : `Vertragsstatus ${vertragsStatus}`,
+    300,
+    true,
+  ) || `Vertragsstatus ${vertragsStatus}`;
+  const rolle = rollePruefen(eingabe.rolle ?? "betreiber") || "betreiber";
+  const akteur = textSauber(String(auditDetailsBereinigen(String(eingabe.akteur ?? "vertragsende"))), 120) || "vertragsende";
+  const vertragCheck = vertragNormalisieren(eingabe.vertragId, false);
+  if (!vertragCheck || !vertragCheck.ok) {
+    return fehler(SEPA_ABLAGE_FEHLERCODES.EINGABE_UNGUELTIG, "vertragId ist ungültig.");
+  }
+
+  const liste = await mandateFuerMandantLesen(store, {
+    raum: r,
+    mandantId: m,
+    ...(vertragCheck.wert ? { vertragId: vertragCheck.wert } : {}),
+  });
+  if (!liste.ok) return liste;
+
+  const gesperrteMandate = [];
+  const uebersprungen = [];
+  const fehlerListe = [];
+  for (const kandidat of liste.mandate) {
+    if (kandidat.status === "widerrufen" || kandidat.status === "abgelaufen" || kandidat.status === ziel) {
+      uebersprungen.push({ mandatReferenz: kandidat.mandatReferenz, status: kandidat.status, grund: `bereits_${kandidat.status}` });
+      continue;
+    }
+    if (!mandatAblageUebergangErlaubt(kandidat.status, ziel)) {
+      uebersprungen.push({ mandatReferenz: kandidat.mandatReferenz, status: kandidat.status, grund: `uebergang_nicht_erlaubt` });
+      continue;
+    }
+    const wechsel = await mandatInAblageStatusWechseln(store, {
+      raum: r,
+      mandantId: m,
+      vertragId: kandidat.vertragId,
+      mandatReferenz: kandidat.mandatReferenz,
+      zielStatus: ziel,
+      ereignisDatum,
+      erwarteteVersion: kandidat.version,
+      grund,
+      nachweis: {
+        art: "kuendigung",
+        referenz: `vertrag:${vertragCheck.wert || m}:${vertragsStatus}`.slice(0, 120),
+        datum: ereignisDatum,
+        quelle: "vertragsende",
+      },
+      idempotenzSchluessel: `ve-mndt-${sha256Hex(`${r}|${m}|${kandidat.mandatReferenz}|${vertragsStatus}|${ereignisDatum}|${ziel}`).slice(0, 24)}`,
+      rolle,
+      akteur,
+      jetztIso,
+      stichtag: datumGueltig(jetztIso.slice(0, 10)) ? jetztIso.slice(0, 10) : ereignisDatum,
+    });
+    if (!wechsel.ok) {
+      fehlerListe.push({ mandatReferenz: kandidat.mandatReferenz, code: wechsel.code, fehler: wechsel.fehler });
+      continue;
+    }
+    gesperrteMandate.push({
+      mandatReferenz: wechsel.mandat.mandatReferenz,
+      vorherStatus: kandidat.status,
+      neuerStatus: wechsel.mandat.status,
+      version: wechsel.mandat.version,
+      idempotent: wechsel.idempotent === true,
+    });
+  }
+
+  return {
+    ok: fehlerListe.length === 0,
+    vertragsStatus,
+    zielStatus: ziel,
+    anzahl: gesperrteMandate.length,
+    gesperrteMandate,
+    uebersprungen,
+    fehlerListe,
+    zahlungsartFallback: (gesperrteMandate.length > 0 || uebersprungen.length > 0)
+      ? zahlungsartFallbackHinweisFuerMandat(ziel, grund)
+      : null,
+  };
+}
+
+/**
+ * Explizite Sidecar-/Vault-Schnittstelle zum Auflösen einer Schuldner-IBAN
+ * anhand einer nicht-sensitiven Referenz. Die Klartext-IBAN wird niemals im
+ * Hauptspeicher abgelegt, protokolliert oder in Fehlern zurückgegeben.
+ * Ohne konfigurierten Auflöser scheitert der Aufruf fail-closed mit
+ * `IBAN_REFERENZ_NICHT_VERFUEGBAR`.
+ * @param {((ctx: { raum: string, mandantId: string, mandatReferenz: string, kontoreferenz: string | null }) => Promise<any> | any) | null | undefined} resolver
+ * @param {{ raum?: string, mandantId?: string | null, mandatReferenz?: string | null, kontoreferenz?: string | null, nurSynthetisch?: boolean }} [eingabe]
+ */
+export async function ibanReferenzAufloesen(resolver, eingabe = {}) {
+  if (typeof resolver !== "function") {
+    return fehler(
+      SEPA_ABLAGE_FEHLERCODES.IBAN_REFERENZ_NICHT_VERFUEGBAR,
+      "Kein geschützter IBAN-Referenz-Auflöser (Bank-Sidecar/Vault) konfiguriert.",
+    );
+  }
+  const r = raumNormalisieren(eingabe.raum);
+  const m = mandantNormalisieren(eingabe.mandantId);
+  const ref = mandatsRefPruefen(eingabe.mandatReferenz);
+  if (!r || !m || !ref) {
+    return fehler(SEPA_ABLAGE_FEHLERCODES.MANDATSREF_UNGUELTIG, "raum, mandantId oder mandatReferenz ist ungültig.");
+  }
+  let kontoreferenz = null;
+  if (eingabe.kontoreferenz !== undefined && eingabe.kontoreferenz !== null && String(eingabe.kontoreferenz).trim() !== "") {
+    const kr = textSauber(String(eingabe.kontoreferenz), 120);
+    if (!kr || enthaeltIbanMuster(kr)) {
+      return fehler(SEPA_ABLAGE_FEHLERCODES.EINGABE_UNGUELTIG, "kontoreferenz ist ungültig oder enthält eine Klartext-IBAN.");
+    }
+    kontoreferenz = kr;
+  }
+  let ergebnis;
+  try {
+    ergebnis = await resolver({ raum: r, mandantId: m, mandatReferenz: ref, kontoreferenz });
+  } catch {
+    return fehler(
+      SEPA_ABLAGE_FEHLERCODES.IBAN_REFERENZ_NICHT_VERFUEGBAR,
+      "Geschützter IBAN-Referenz-Auflöser konnte die Referenz nicht auflösen.",
+    );
+  }
+  if (!istObjekt(ergebnis) || ergebnis.ok === false) {
+    return fehler(
+      SEPA_ABLAGE_FEHLERCODES.IBAN_REFERENZ_NICHT_VERFUEGBAR,
+      "IBAN-Referenz im geschützten Sidecar/Vault nicht verfügbar.",
+    );
+  }
+  const ibanNorm = ibanNormalisieren(ergebnis.iban);
+  if (!ibanNorm) {
+    return fehler(SEPA_ABLAGE_FEHLERCODES.IBAN_UNGUELTIG, "Aufgelöste Schuldner-IBAN ist ungültig.");
+  }
+  const nurSynthetisch = eingabe.nurSynthetisch !== undefined ? eingabe.nurSynthetisch === true : !liveZahlungFreigegeben();
+  if (nurSynthetisch && !SYNTHETISCHE_TEST_IBAN_SET.has(ibanNorm)) {
+    return fehler(
+      SEPA_ABLAGE_FEHLERCODES.ECHTE_BANKDATEN_GESPERRT,
+      "Solange die Live-Freigabe geschlossen ist, darf der IBAN-Referenz-Auflöser nur synthetische Test-IBANs liefern.",
+    );
+  }
+  let bic = null;
+  if (ergebnis.bic !== undefined && ergebnis.bic !== null && String(ergebnis.bic).trim() !== "") {
+    bic = bicNormalisieren(ergebnis.bic);
+    if (!bic) return fehler(SEPA_ABLAGE_FEHLERCODES.EINGABE_UNGUELTIG, "Aufgelöste BIC ist ungültig.");
+  }
+  return {
+    ok: true,
+    quelle: "sidecar_vault",
+    iban: ibanNorm,
+    bic,
+    ibanMaskiert: ibanMaskieren(ibanNorm),
   };
 }
 
@@ -1574,6 +1788,7 @@ export async function mandatRechnungsStatusZusammenfassen(store, {
     mandatReferenz: mandatsRef || null,
     mandatStatus: status,
     mandatVersion: null,
+    mandatSchema: null,
     mandatBelegt: false,
     ibanMaskiert: null,
     widerrufsDatum: null,
@@ -1585,8 +1800,15 @@ export async function mandatRechnungsStatusZusammenfassen(store, {
     vorankuendigungStatus: null,
     vorankuendigungZustellStatus: null,
     vorankuendigungVersandDatum: null,
+    vorankuendigungFaelligkeitsDatum: null,
+    vorankuendigungCor1Aktiv: false,
+    vorankuendigungMindestVorlaufTage: null,
+    vorankuendigungVorlaufTage: null,
     vorankuendigungNachweisVorhanden: false,
     vorankuendigungAbstimmungErforderlich: false,
+    zahlungsartEmpfehlung: null,
+    zahlungsartFallbackHinweis: null,
+    preisUnveraendert: true,
     fehler: grund,
   });
   if (!storePruefen(store)) return leer("nicht_gefunden", "STORE_FEHLT");
@@ -1630,10 +1852,15 @@ export async function mandatRechnungsStatusZusammenfassen(store, {
   const gueltigBisAbgelaufen = Boolean(pruefTag && mandat.gueltigBis && pruefTag > mandat.gueltigBis);
   const istEinzugsfaehig = mandat.status === "aktiv" && !inaktiv && !gueltigBisAbgelaufen;
 
+  const fallback = zahlungsartFallbackHinweisFuerMandat(
+    mandat.status,
+    mandat.widerrufsGrund || mandat.aussetzungsGrund || null,
+  );
   return {
     mandatReferenz: mandat.mandatReferenz,
     mandatStatus: mandat.status,
     mandatVersion: mandat.version,
+    mandatSchema: mandat.schema,
     mandatBelegt: true,
     ibanMaskiert: mandat.ibanMaskiert,
     widerrufsDatum: mandat.widerrufsDatum || null,
@@ -1645,8 +1872,15 @@ export async function mandatRechnungsStatusZusammenfassen(store, {
     vorankuendigungStatus: pn ? pn.status : null,
     vorankuendigungZustellStatus: pn ? pn.status : null,
     vorankuendigungVersandDatum: pn ? pn.versandDatum : null,
+    vorankuendigungFaelligkeitsDatum: pn ? pn.faelligkeitsDatum : null,
+    vorankuendigungCor1Aktiv: Boolean(pn && pn.cor1Aktiv === true),
+    vorankuendigungMindestVorlaufTage: pn && Number.isSafeInteger(pn.mindestVorlaufTage) ? pn.mindestVorlaufTage : null,
+    vorankuendigungVorlaufTage: pn && Number.isSafeInteger(pn.vorlaufTage) ? pn.vorlaufTage : null,
     vorankuendigungNachweisVorhanden: Boolean(pn && pn.zustellnachweis),
     vorankuendigungAbstimmungErforderlich: Boolean(pn && pn.status === "unklar"),
+    zahlungsartEmpfehlung: fallback ? fallback.zahlungsart : null,
+    zahlungsartFallbackHinweis: fallback ? fallback.hinweis : null,
+    preisUnveraendert: true,
     fehler: null,
   };
 }
@@ -1671,6 +1905,7 @@ export function erzeugeSepaMandatAblageDienst(optionen) {
     mandatLesen: (e) => mandatAusAblageLesen(store, { raum: standardRaum, ...e }),
     mandateAuflisten: (e) => mandateFuerMandantLesen(store, { raum: standardRaum, ...e }),
     mandatNutzungVermerken: (e) => mandatNutzungVermerken(store, { raum: standardRaum, ...e }),
+    mandateBeiVertragsendeSperren: (e) => mandateBeiVertragsendeSperren(store, { raum: standardRaum, ...e }),
     preNotificationVorbereiten: (e) => vorankuendigungInAblageAnlegen(store, e, { raum: standardRaum, jetzt: standardJetzt }),
     preNotificationStatusWechseln: (e) => vorankuendigungInAblageStatusWechseln(store, e, { raum: standardRaum, jetzt: standardJetzt }),
     preNotificationsAuflisten: (e) => vorankuendigungenFuerMandantLesen(store, { raum: standardRaum, ...e }),

@@ -365,8 +365,8 @@ describe("W-KIM-01: Google-Abrechnungsregeln & Retries über Gateway → Verbrau
     expect(e1.versuchNr).toBe(1);
     expect(e1.wiederholungen).toBe(0);
     expect(e1.httpStatus).toBe(503);
-    expect(e1.kostenQuelle).toBe("nicht_abgerechnet_fehler");
-    expect(e1.kostenIstMikro).toBe(0);
+    expect(e1.kostenQuelle).toBe("unbekannt");
+    expect(e1.kostenIstMikro).toBeNull();
     expect(e1.creditsVerbraucht).toBe(0);
 
     expect(e2.versuchNr).toBe(2);

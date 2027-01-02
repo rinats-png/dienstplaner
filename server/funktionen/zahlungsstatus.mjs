@@ -50,8 +50,11 @@ import {
 import {
   ADAPTER_FEHLERCODES,
   EREIGNIS_TYPEN,
+  MANDAT_PRUEFEN_CODES,
+  MANDAT_SPERR_GRUENDE_ALLE,
   RUECKLASTSCHRIFT_R_CODES,
   auditDetailsBereinigen,
+  mandatZielStatusFuerRCode,
   pspEreignisAbgleichen,
   zuBasisRuecklastschriftCode,
 } from "../lib/zahlungsadapter.mjs";
@@ -61,8 +64,17 @@ import {
 } from "../lib/sepa-mandat.mjs";
 import {
   mandatAusRuecklastschriftAktualisieren,
+  mandatNutzungVermerken,
   mandatRechnungsStatusZusammenfassen,
+  mandateFuerMandantLesen,
 } from "../lib/sepa-mandat-ablage.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
+import {
+  ABRECHNUNG_ZUSTAND_KEY,
+  ABRECHNUNG_ZUSTAND_SPERRE,
+  abrechnungZustandValidieren,
+  abgleichMitAbrechnungSynchronisieren,
+} from "../lib/bank/bank-abgleich.mjs";
 import { kanonischeZahlungsstatusListeLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
@@ -88,13 +100,8 @@ export const ERLAUBTE_UEBERGAENGE = Object.freeze({
 
 export const RUECKLASTSCHRIFT_CODES = Object.freeze(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
 export const SEPA_R_CODES = RUECKLASTSCHRIFT_R_CODES;
-export const MANDAT_WIDERRUF_R_CODES = Object.freeze(["MD01", "MD06", "MS02", "SL01"]);
-export const MANDAT_SPERR_GRUENDE = Object.freeze({
-  MD01: "mandat_fehlt_oder_widerrufen",
-  MD06: "erstattung_durch_zahler",
-  MS02: "ablehnung_durch_zahler",
-  SL01: "spezifischer_dienst_mandat_sperren",
-});
+export const MANDAT_WIDERRUF_R_CODES = Object.freeze([...MANDAT_PRUEFEN_CODES]);
+export const MANDAT_SPERR_GRUENDE = MANDAT_SPERR_GRUENDE_ALLE;
 export const MAHNSTATUS = Object.freeze([
   "keine",
   "hinweis_entwurf",
@@ -334,16 +341,78 @@ function abstimmungsStatusFuerRechnung(r) {
 
 function mandatSperrMetadaten(rTransaktionscode) {
   const widerrufenZuPruefen = MANDAT_WIDERRUF_SET.has(rTransaktionscode);
+  const mandatZielStatus = mandatZielStatusFuerRCode(rTransaktionscode);
   const mandatSperrGrund = widerrufenZuPruefen ? (MANDAT_SPERR_GRUENDE[rTransaktionscode] || null) : null;
-  const mandatStatusVorschlag = widerrufenZuPruefen && mandatStatusUebergangErlaubt("aktiv", "widerrufen")
-    ? "widerrufen"
-    : null;
+  const mandatStatusVorschlag = mandatZielStatus === "widerrufen"
+    ? (mandatStatusUebergangErlaubt("aktiv", "widerrufen") ? "widerrufen" : null)
+    : mandatZielStatus;
   return {
     mandatWiderrufenZuPruefen: widerrufenZuPruefen,
     mandatSperrGrund,
+    mandatZielStatus,
     mandatStatusVorschlag,
     autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
   };
+}
+
+async function sepaMandatNutzungFortschreiben(store, rechnung, { datum, ereignisId, jetztIso, akteur }) {
+  if (!rechnung || typeof rechnung !== "object") return null;
+  const mandatsRef = typeof rechnung.mandatsRef === "string" && rechnung.mandatsRef.trim()
+    ? rechnung.mandatsRef.trim()
+    : (typeof rechnung.mandatReferenz === "string" && rechnung.mandatReferenz.trim()
+      ? rechnung.mandatReferenz.trim()
+      : null);
+  const istSepa = rechnung.anbieter === "sepa_lastschrift" || Boolean(mandatsRef);
+  if (!istSepa || !rechnung.mandantId) return null;
+  const raum = typeof rechnung.raum === "string" && rechnung.raum.trim() ? rechnung.raum.trim() : "standard";
+  let zielRef = mandatsRef;
+  if (!zielRef) {
+    const liste = await mandateFuerMandantLesen(store, {
+      raum,
+      mandantId: rechnung.mandantId,
+      ...(rechnung.vertragId ? { vertragId: rechnung.vertragId } : {}),
+    });
+    if (!liste.ok) return liste;
+    const aktive = liste.mandate.filter((m) => m.status === "aktiv");
+    if (aktive.length !== 1) return { ok: true, uebersprungen: true, grund: "KEIN_EINDEUTIGES_MANDAT" };
+    zielRef = aktive[0].mandatReferenz;
+  }
+  return mandatNutzungVermerken(store, {
+    raum,
+    mandantId: rechnung.mandantId,
+    mandatReferenz: zielRef,
+    nutzungsDatum: datum,
+    ereignisId,
+    jetztIso,
+    akteur,
+  });
+}
+
+async function abrechnungAusZahlungSynchronisieren(store, {
+  zahlungen = [],
+  ruecklastschriften = [],
+  urheber = "zahlungsstatus",
+  stichtag,
+  erzwingen = false,
+  deaktiviert = false,
+}) {
+  if (deaktiviert || (zahlungen.length === 0 && ruecklastschriften.length === 0)) return { ok: true, uebersprungen: true };
+  return unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+    let roh;
+    try {
+      roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+    } catch {
+      return { ok: false, code: "STORE_BESCHAEDIGT", fehler: "Buchhaltungszustand konnte nicht gelesen werden (fail-closed)." };
+    }
+    const valid = abrechnungZustandValidieren(roh);
+    if (!valid.ok) return { ok: false, code: valid.code, fehler: valid.fehler };
+    if (!valid.vorhanden && !erzwingen) return { ok: true, uebersprungen: true };
+    return abgleichMitAbrechnungSynchronisieren(
+      store,
+      { zahlungen, ruecklastschriften },
+      { stichtag, urheber, rechnungenEinmischen: false },
+    );
+  });
 }
 
 function mahnstatusOhneRueckschritt(aktuell, wunsch) {
@@ -690,21 +759,107 @@ export async function ruecklastschriftAusBankEreignisBuchen(store, ereignis, opt
     && (typ === "ruecklastschrift" || typ === "widerrufen")
     && (buchungErg.mandatWiderrufenZuPruefen === true || typ === "widerrufen")) {
     const rZiel = buchungErg.rechnung || {};
+    const rCode = buchungErg.ruecklastschrift?.rTransaktionscode || (typ === "widerrufen" ? "MD01" : "sonstige");
+    const zielStatus = typ === "widerrufen"
+      ? "widerrufen"
+      : (mandatZielStatusFuerRCode(rCode) || "ausgesetzt");
     const mEntscheidung = await mandatAusRuecklastschriftAktualisieren(s, {
       raum: rZiel.raum || raumFilter || "standard",
       mandantId: buchungErg.mandantId,
       mandatReferenz: rZiel.mandatsRef || rZiel.mandatReferenz || normEreignis.mandatReferenz || null,
       vertragId: rZiel.vertragId || null,
       ereignisId,
-      rTransaktionscode: buchungErg.ruecklastschrift?.rTransaktionscode || (typ === "widerrufen" ? "MD01" : "sonstige"),
+      rTransaktionscode: rCode,
       mandatSperrGrund: buchungErg.mandatSperrGrund || null,
-      zielStatus: typ === "widerrufen" ? "widerrufen" : "ausgesetzt",
+      zielStatus,
       datum,
       jetztIso,
       rolle: "betreiber",
       akteur: urheber,
     });
-    return { ...buchungErg, mandatEntscheidung: mEntscheidung };
+    const abrSync = await abrechnungAusZahlungSynchronisieren(s, {
+      ruecklastschriften: [{
+        ereignisId: `zs-rl:${ereignisId}`,
+        rechnungId: buchungErg.rechnungId,
+        mandantId: buchungErg.mandantId,
+        betragCent: Number.isSafeInteger(buchungErg.ruecklastschrift?.betragCent)
+          ? buchungErg.ruecklastschrift.betragCent
+          : Math.round(Number(rZiel.bruttoEuro || 0) * 100),
+        waehrung: "EUR",
+        datum,
+        referenz: rZiel.rechnungsNummer || ereignisId,
+        rsnCd: rCode,
+        gebuehrCent: gebuehrPruefung.wert,
+        addtlInf: hinweisRoh,
+        quelle: "auto",
+        urheber,
+      }],
+      urheber,
+      stichtag: datum,
+      erzwingen: o.syncAbrechnung === true,
+      deaktiviert: o.nurZahlungZustand === true,
+    });
+    return { ...buchungErg, mandatEntscheidung: mEntscheidung, ...(abrSync.uebersprungen ? {} : { abrechnungSync: { ok: abrSync.ok, ...(abrSync.code ? { code: abrSync.code } : {}) } }) };
+  }
+  if (buchungErg && buchungErg.ok === true && !buchungErg.idempotent && typ === "bezahlt") {
+    const rZiel = buchungErg.rechnung || {};
+    const nutzung = o.nurZahlungZustand === true
+      ? null
+      : await sepaMandatNutzungFortschreiben(s, rZiel, { datum, ereignisId, jetztIso, akteur: urheber });
+    const betragCent = Number.isSafeInteger(normEreignis.betragCent) && normEreignis.betragCent > 0
+      ? normEreignis.betragCent
+      : Math.round(Number(rZiel.bruttoEuro || 0) * 100);
+    const abrSync = await abrechnungAusZahlungSynchronisieren(s, {
+      zahlungen: betragCent > 0 ? [{
+        ereignisId: `zs-pay:${ereignisId}`,
+        rechnungId: buchungErg.rechnungId,
+        mandantId: buchungErg.mandantId,
+        betragCent,
+        waehrung: "EUR",
+        datum,
+        referenz: rZiel.rechnungsNummer || ereignisId,
+        quelle: "auto",
+        urheber,
+      }] : [],
+      urheber,
+      stichtag: datum,
+      erzwingen: o.syncAbrechnung === true,
+      deaktiviert: o.nurZahlungZustand === true,
+    });
+    return {
+      ...buchungErg,
+      ...(nutzung && !nutzung.uebersprungen ? { mandatNutzung: { ok: nutzung.ok, idempotent: nutzung.idempotent === true } } : {}),
+      ...(abrSync.uebersprungen ? {} : { abrechnungSync: { ok: abrSync.ok, ...(abrSync.code ? { code: abrSync.code } : {}) } }),
+    };
+  }
+  if (buchungErg && buchungErg.ok === true && !buchungErg.idempotent && (typ === "ruecklastschrift" || typ === "widerrufen")) {
+    const rZiel = buchungErg.rechnung || {};
+    const rCode = buchungErg.ruecklastschrift?.rTransaktionscode || (typ === "widerrufen" ? "MD01" : "sonstige");
+    const abrSync = await abrechnungAusZahlungSynchronisieren(s, {
+      ruecklastschriften: [{
+        ereignisId: `zs-rl:${ereignisId}`,
+        rechnungId: buchungErg.rechnungId,
+        mandantId: buchungErg.mandantId,
+        betragCent: Number.isSafeInteger(buchungErg.ruecklastschrift?.betragCent)
+          ? buchungErg.ruecklastschrift.betragCent
+          : Math.round(Number(rZiel.bruttoEuro || 0) * 100),
+        waehrung: "EUR",
+        datum,
+        referenz: rZiel.rechnungsNummer || ereignisId,
+        rsnCd: rCode,
+        gebuehrCent: gebuehrPruefung.wert,
+        addtlInf: hinweisRoh,
+        quelle: "auto",
+        urheber,
+      }],
+      urheber,
+      stichtag: datum,
+      erzwingen: o.syncAbrechnung === true,
+      deaktiviert: o.nurZahlungZustand === true,
+    });
+    if (!abrSync.uebersprungen) {
+      return { ...buchungErg, abrechnungSync: { ok: abrSync.ok, ...(abrSync.code ? { code: abrSync.code } : {}) } };
+    }
   }
   return buchungErg;
 }
@@ -1293,6 +1448,34 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           return { ok: true, status: 200, rechnung: ziel };
         });
         const { status, ...rest } = erg;
+        if (erg && erg.ok === true && neuerStatus === "bezahlt" && erg.rechnung) {
+          const payDatum = betriebstag(jetztIso);
+          const payEid = `zs-status:${erg.rechnung.id}:${erg.rechnung.geaendertAm}`;
+          await sepaMandatNutzungFortschreiben(store, erg.rechnung, {
+            datum: payDatum,
+            ereignisId: payEid,
+            jetztIso,
+            akteur: urheber,
+          });
+          const betragCent = Math.round(Number(erg.rechnung.bruttoEuro || 0) * 100);
+          if (betragCent > 0) {
+            await abrechnungAusZahlungSynchronisieren(store, {
+              zahlungen: [{
+                ereignisId: payEid,
+                rechnungId: erg.rechnung.id,
+                mandantId: erg.rechnung.mandantId,
+                betragCent,
+                waehrung: "EUR",
+                datum: payDatum,
+                referenz: erg.rechnung.rechnungsNummer || erg.rechnung.id,
+                quelle: "manuell",
+                urheber,
+              }],
+              urheber,
+              stichtag: payDatum,
+            });
+          }
+        }
         return jsonAntwort(rest, status);
       }
 
@@ -1707,22 +1890,49 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         return { ok: true, status: 200, rechnung: ziel, ruecklastschrift: eintrag };
       });
       const { status, ...rest } = erg;
-      if (erg && erg.ok === true && !erg.idempotent && sperr.mandatWiderrufenZuPruefen === true && erg.rechnung) {
-        const mEntscheidung = await mandatAusRuecklastschriftAktualisieren(store, {
-          raum: erg.rechnung.raum || "standard",
-          mandantId: erg.rechnung.mandantId,
-          mandatReferenz: erg.rechnung.mandatsRef || erg.rechnung.mandatReferenz || (typeof r.daten.mandatReferenz === "string" ? r.daten.mandatReferenz : null),
-          vertragId: erg.rechnung.vertragId || null,
-          ereignisId: ereignisId || erg.ruecklastschrift?.id || rTransaktionscode,
-          rTransaktionscode,
-          mandatSperrGrund: sperr.mandatSperrGrund,
-          zielStatus: r.daten.mandatWiderrufen === true ? "widerrufen" : "ausgesetzt",
-          datum,
-          jetztIso,
-          rolle: "betreiber",
-          akteur: urheber,
+      if (erg && erg.ok === true && !erg.idempotent && erg.rechnung) {
+        const abrSync = await abrechnungAusZahlungSynchronisieren(store, {
+          ruecklastschriften: [{
+            ereignisId: `zs-rl:${ereignisId || erg.ruecklastschrift?.id || rTransaktionscode}`,
+            rechnungId: erg.rechnung.id,
+            mandantId: erg.rechnung.mandantId,
+            betragCent: Math.round(Number(erg.rechnung.bruttoEuro || 0) * 100),
+            waehrung: "EUR",
+            datum,
+            referenz: erg.rechnung.rechnungsNummer || erg.rechnung.id,
+            rsnCd: rTransaktionscode,
+            gebuehrCent: gebuehrPruefung.wert,
+            addtlInf: hinweis,
+            quelle: "manuell",
+            urheber,
+          }],
+          urheber,
+          stichtag: datum,
         });
-        return jsonAntwort({ ...rest, mandatEntscheidung: mEntscheidung }, status);
+        if (sperr.mandatWiderrufenZuPruefen === true) {
+          const mEntscheidung = await mandatAusRuecklastschriftAktualisieren(store, {
+            raum: erg.rechnung.raum || "standard",
+            mandantId: erg.rechnung.mandantId,
+            mandatReferenz: erg.rechnung.mandatsRef || erg.rechnung.mandatReferenz || (typeof r.daten.mandatReferenz === "string" ? r.daten.mandatReferenz : null),
+            vertragId: erg.rechnung.vertragId || null,
+            ereignisId: ereignisId || erg.ruecklastschrift?.id || rTransaktionscode,
+            rTransaktionscode,
+            mandatSperrGrund: sperr.mandatSperrGrund,
+            zielStatus: r.daten.mandatWiderrufen === true ? "widerrufen" : (sperr.mandatZielStatus || "ausgesetzt"),
+            datum,
+            jetztIso,
+            rolle: "betreiber",
+            akteur: urheber,
+          });
+          return jsonAntwort({
+            ...rest,
+            mandatEntscheidung: mEntscheidung,
+            ...(abrSync.uebersprungen ? {} : { abrechnungSync: { ok: abrSync.ok, ...(abrSync.code ? { code: abrSync.code } : {}) } }),
+          }, status);
+        }
+        if (!abrSync.uebersprungen) {
+          return jsonAntwort({ ...rest, abrechnungSync: { ok: abrSync.ok, ...(abrSync.code ? { code: abrSync.code } : {}) } }, status);
+        }
       }
       return jsonAntwort(rest, status);
     }

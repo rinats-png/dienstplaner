@@ -261,9 +261,18 @@ function zeitText(iso) {
   return iso.replace("T", " ").slice(0, 16);
 }
 
+const AUFLOESUNG_OPTIONEN = [
+  { id: "zahlung_zuordnen", label: "Zahlungseingang zuordnen (nur gebuchte EUR-Gutschrift)" },
+  { id: "ruecklastschrift_zuordnen", label: "Rücklastschrift zuordnen (DBIT, kein Zahlungseingang)" },
+  { id: "ablehnung_bestaetigen", label: "pain.002-Ablehnung bestätigen (keine Zahlung buchen)" },
+  { id: "sammel_zuordnen", label: "Sammelgutschrift manuell zuordnen (EUR-CRDT gebucht)" },
+  { id: "klaeren_ohne_zahlung", label: "Klärung dokumentieren ohne Zahlungsbuchung" },
+];
+
 export function BankAbgleichKarte({
   rechnungen = [],
   standardMonat = "",
+  mandanten = [],
   headers = null,
   demo = false,
   initialDaten = null,
@@ -289,7 +298,46 @@ export function BankAbgleichKarte({
 
   const [klaerVorgangId, setKlaerVorgangId] = useState("");
   const [klaerRechnungId, setKlaerRechnungId] = useState("");
+  const [klaerAufloesung, setKlaerAufloesung] = useState("zahlung_zuordnen");
   const [klaerBegruendung, setKlaerBegruendung] = useState("");
+
+  const startMandant = Array.isArray(mandanten) && mandanten[0] ? String(mandanten[0].id || "") : "";
+  const [sepaMandantId, setSepaMandantId] = useState(startMandant);
+  const [sepaRaum, setSepaRaum] = useState("standard");
+  const [mandateListe, setMandateListe] = useState([]);
+  const [pnListe, setPnListe] = useState([]);
+  const [mandatForm, setMandatForm] = useState({
+    mandatReferenz: "",
+    vertragId: "",
+    schema: "CORE",
+    unterschriftsDatum: "",
+    kontoinhaber: "",
+    iban: "",
+    nachweisReferenz: "",
+  });
+  const [mandatStatusForm, setMandatStatusForm] = useState({
+    mandatReferenz: "",
+    zielStatus: "angefragt",
+    erwarteteVersion: "",
+    grund: "",
+    nachweisReferenz: "",
+    pruefungBestaetigt: false,
+  });
+  const [pnForm, setPnForm] = useState({
+    mandatReferenz: "",
+    rechnungsNummer: "",
+    betragCent: "",
+    versandDatum: "",
+    faelligkeitsDatum: "",
+    zustellKanal: "email",
+    zustellReferenz: "",
+  });
+  const [pnStatusForm, setPnStatusForm] = useState({
+    idempotenzSchluessel: "",
+    zielStatus: "zugestellt",
+    zustellKanal: "email",
+    zustellReferenz: "",
+  });
 
   const headersRef = useRef(headers);
   headersRef.current = headers;
@@ -492,6 +540,7 @@ export function BankAbgleichKarte({
         body: JSON.stringify({
           vorgangId: klaerVorgangId,
           rechnungId: klaerRechnungId,
+          aufloesung: klaerAufloesung,
           begruendung: klaerBegruendung.trim(),
           zweifaktorCode: zweifaktorCode.trim() || undefined,
         }),
@@ -503,11 +552,240 @@ export function BankAbgleichKarte({
       setZweifaktorCode("");
       setKlaerVorgangId("");
       setKlaerRechnungId("");
+      setKlaerAufloesung("zahlung_zuordnen");
       setKlaerBegruendung("");
-      setMeldung("Vorgang manuell zugeordnet und im Prüfprotokoll dokumentiert.");
+      setMeldung("Vorgang manuell aufgelöst und im Prüfprotokoll dokumentiert.");
       await laden();
     } catch (e) {
       setFehler(e.message || "Manuelle Zuordnung fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const sepaBestandLaden = async () => {
+    if (istDemo) return;
+    const mid = sepaMandantId.trim();
+    if (!mid) {
+      setFehler("Bitte zuerst eine Mandanten-ID für Mandate und Vorankündigungen angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const qs = `?mandantId=${encodeURIComponent(mid)}&raum=${encodeURIComponent(sepaRaum.trim() || "standard")}`;
+      const [mRes, pRes] = await Promise.all([
+        fetch(`/api/bank-abgleich/mandate${qs}`, { headers: sitzungsKopf(headersRef.current), credentials: "same-origin" }),
+        fetch(`/api/bank-abgleich/vorankuendigungen${qs}`, { headers: sitzungsKopf(headersRef.current), credentials: "same-origin" }),
+      ]);
+      const mJson = await mRes.json().catch(() => null);
+      const pJson = await pRes.json().catch(() => null);
+      if (!mRes.ok || !mJson || mJson.ok === false) {
+        throw new Error((mJson && mJson.fehler) || "SEPA-Mandate konnten nicht geladen werden.");
+      }
+      if (!pRes.ok || !pJson || pJson.ok === false) {
+        throw new Error((pJson && pJson.fehler) || "Vorankündigungen konnten nicht geladen werden.");
+      }
+      setMandateListe(Array.isArray(mJson.mandate) ? mJson.mandate : []);
+      setPnListe(Array.isArray(pJson.preNotifications) ? pJson.preNotifications : []);
+      setMeldung("Persistente SEPA-Mandate und Vorankündigungen geladen.");
+    } catch (e) {
+      setFehler(e.message || "SEPA-Bestand konnte nicht geladen werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const mandatErstellen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    const mid = sepaMandantId.trim();
+    if (!mid || !mandatForm.mandatReferenz.trim() || !mandatForm.kontoinhaber.trim() || !mandatForm.iban.trim()) {
+      setFehler("Bitte Mandanten-ID, Mandatsreferenz, Kontoinhaber und Test-IBAN angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/mandate", {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          raum: sepaRaum.trim() || "standard",
+          mandantId: mid,
+          vertragId: mandatForm.vertragId.trim() || undefined,
+          mandatReferenz: mandatForm.mandatReferenz.trim(),
+          schema: mandatForm.schema,
+          unterschriftsDatum: mandatForm.unterschriftsDatum || undefined,
+          kontoinhaber: mandatForm.kontoinhaber.trim(),
+          iban: mandatForm.iban.trim(),
+          idempotenzSchluessel: `ui-mndt-${mid}-${mandatForm.mandatReferenz.trim()}`.slice(0, 120),
+          ...(mandatForm.nachweisReferenz.trim() ? {
+            nachweis: {
+              art: "digital_signiert",
+              referenz: mandatForm.nachweisReferenz.trim(),
+              datum: mandatForm.unterschriftsDatum || undefined,
+            },
+          } : {}),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "SEPA-Mandat konnte nicht angelegt werden.");
+      }
+      setZweifaktorCode("");
+      setMandatForm((f) => ({ ...f, iban: "", mandatReferenz: "", nachweisReferenz: "" }));
+      setMeldung(`Mandat ${json.mandat?.mandatReferenz || ""} angelegt (${json.mandat?.status || "entwurf"}).`);
+      await sepaBestandLaden();
+    } catch (e) {
+      setFehler(e.message || "SEPA-Mandat konnte nicht angelegt werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const mandatStatusAendern = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    const mid = sepaMandantId.trim();
+    if (!mid || !mandatStatusForm.mandatReferenz.trim()) {
+      setFehler("Bitte Mandanten-ID und Mandatsreferenz angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/mandate/status", {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          raum: sepaRaum.trim() || "standard",
+          mandantId: mid,
+          mandatReferenz: mandatStatusForm.mandatReferenz.trim(),
+          zielStatus: mandatStatusForm.zielStatus,
+          ...(mandatStatusForm.erwarteteVersion !== "" ? { erwarteteVersion: Number(mandatStatusForm.erwarteteVersion) } : {}),
+          grund: mandatStatusForm.grund.trim() || undefined,
+          pruefungBestaetigt: mandatStatusForm.pruefungBestaetigt === true,
+          ...(mandatStatusForm.nachweisReferenz.trim() ? {
+            nachweis: {
+              art: mandatStatusForm.zielStatus === "widerrufen" ? "widerruf_schriftlich" : "bestaetigt",
+              referenz: mandatStatusForm.nachweisReferenz.trim(),
+            },
+          } : {}),
+          idempotenzSchluessel: `ui-mndt-st-${mid}-${mandatStatusForm.mandatReferenz.trim()}-${mandatStatusForm.zielStatus}`.slice(0, 120),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Mandatsstatus konnte nicht geändert werden.");
+      }
+      setZweifaktorCode("");
+      const hinweis = json.zahlungsartFallback?.hinweis ? ` (${json.zahlungsartFallback.hinweis})` : "";
+      setMeldung(`Mandat ${json.mandat?.mandatReferenz || ""} auf ${json.mandat?.status || ""} gesetzt.${hinweis}`);
+      await sepaBestandLaden();
+    } catch (e) {
+      setFehler(e.message || "Mandatsstatus konnte nicht geändert werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const vorankuendigungErstellen = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    const mid = sepaMandantId.trim();
+    const betragCent = Math.trunc(Number(pnForm.betragCent) || 0);
+    if (!mid || !pnForm.mandatReferenz.trim() || !pnForm.rechnungsNummer.trim() || betragCent <= 0) {
+      setFehler("Bitte Mandanten-ID, Mandatsreferenz, Rechnungsnummer und Betrag (Cent) angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/vorankuendigungen", {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          raum: sepaRaum.trim() || "standard",
+          mandantId: mid,
+          mandatReferenz: pnForm.mandatReferenz.trim(),
+          rechnungsNummer: pnForm.rechnungsNummer.trim(),
+          betragCent,
+          versandDatum: pnForm.versandDatum,
+          faelligkeitsDatum: pnForm.faelligkeitsDatum,
+          idempotenzSchluessel: `ui-pn-${mid}-${pnForm.rechnungsNummer.trim()}`.slice(0, 120),
+          ...(pnForm.zustellReferenz.trim() ? {
+            zustellnachweis: {
+              kanal: pnForm.zustellKanal,
+              referenz: pnForm.zustellReferenz.trim(),
+            },
+          } : {}),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Vorankündigung konnte nicht erstellt werden.");
+      }
+      setZweifaktorCode("");
+      setPnForm((f) => ({ ...f, rechnungsNummer: "", betragCent: "", zustellReferenz: "" }));
+      setMeldung(`Vorankündigung ${json.preNotification?.id || ""} erstellt.`);
+      await sepaBestandLaden();
+    } catch (e) {
+      setFehler(e.message || "Vorankündigung konnte nicht erstellt werden.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const vorankuendigungStatusAendern = async (ev) => {
+    ev.preventDefault();
+    if (istDemo) return;
+    const mid = sepaMandantId.trim();
+    if (!mid || !pnStatusForm.idempotenzSchluessel.trim()) {
+      setFehler("Bitte Mandanten-ID und Vorankündigungs-Schlüssel angeben.");
+      return;
+    }
+    setLaeuft(true);
+    setFehler(null);
+    setMeldung(null);
+    try {
+      const res = await fetch("/api/bank-abgleich/vorankuendigungen/status", {
+        method: "POST",
+        headers: sitzungsKopf(headersRef.current),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          raum: sepaRaum.trim() || "standard",
+          mandantId: mid,
+          idempotenzSchluessel: pnStatusForm.idempotenzSchluessel.trim(),
+          zielStatus: pnStatusForm.zielStatus,
+          ...(pnStatusForm.zustellReferenz.trim() ? {
+            zustellnachweis: {
+              kanal: pnStatusForm.zustellKanal,
+              referenz: pnStatusForm.zustellReferenz.trim(),
+            },
+          } : {}),
+          zweifaktorCode: zweifaktorCode.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.ok === false) {
+        throw new Error((json && json.fehler) || "Vorankündigungsstatus konnte nicht geändert werden.");
+      }
+      setZweifaktorCode("");
+      setMeldung(`Vorankündigung auf ${json.preNotification?.status || ""} aktualisiert.`);
+      await sepaBestandLaden();
+    } catch (e) {
+      setFehler(e.message || "Vorankündigungsstatus konnte nicht geändert werden.");
     } finally {
       setLaeuft(false);
     }
@@ -855,10 +1133,31 @@ export function BankAbgleichKarte({
         <form className="c15-bank-form" onSubmit={manuellZuordnen}>
           <div className="c15-bank-form-reihe">
             <Field label="Ungeklärter Vorgang">
-              <Sel value={klaerVorgangId} onChange={(e) => setKlaerVorgangId(e.target.value)} disabled={istDemo || offeneUngeklaerte.length === 0}>
+              <Sel
+                value={klaerVorgangId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setKlaerVorgangId(id);
+                  const treffer = offeneUngeklaerte.find((u) => u && u.id === id);
+                  if (treffer) {
+                    if (treffer.art === "ruecklastschrift") setKlaerAufloesung("ruecklastschrift_zuordnen");
+                    else if (treffer.art === "pain002_rjct") setKlaerAufloesung("ablehnung_bestaetigen");
+                    else if (treffer.art === "sammel_unvollstaendig") setKlaerAufloesung("sammel_zuordnen");
+                    else setKlaerAufloesung("zahlung_zuordnen");
+                  }
+                }}
+                disabled={istDemo || offeneUngeklaerte.length === 0}
+              >
                 <option value="">Bitte wählen</option>
                 {offeneUngeklaerte.map((v) => (
-                  <option key={v.id} value={v.id}>{`${v.id} (${euroText(v.betragEuro)})`}</option>
+                  <option key={v.id} value={v.id}>{`${v.id} (${euroText(v.betragEuro)} · ${v.art || "unbekannt"})`}</option>
+                ))}
+              </Sel>
+            </Field>
+            <Field label="Auflösungsart">
+              <Sel value={klaerAufloesung} onChange={(e) => setKlaerAufloesung(e.target.value)} disabled={istDemo || offeneUngeklaerte.length === 0}>
+                {AUFLOESUNG_OPTIONEN.map((o) => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
                 ))}
               </Sel>
             </Field>
@@ -948,6 +1247,210 @@ export function BankAbgleichKarte({
             </table>
           </div>
         )}
+      </section>
+
+      {/* SEPA-Mandate & Vorankündigungen (Pre-Notifications) */}
+      <section className="c15-bank-bereich" aria-labelledby={`${basisId}-mandate`}>
+        <h3 id={`${basisId}-mandate`} className="c15-bank-titel">
+          SEPA-Mandate &amp; Vorankündigungen (Pre-Notifications)
+        </h3>
+        <p className="c15-bank-hinweis">
+          Live-Zahlungen und automatischer SEPA-Einzug bleiben geschlossen (LIVE_ZAHLUNG_FREIGEGEBEN: {sperren.LIVE_ZAHLUNG_FREIGEGEBEN ? "offen" : "geschlossen"}, SEPA_AUTO_EINZUG_ERLAUBT: {sperren.SEPA_AUTO_EINZUG_ERLAUBT ? "offen" : "geschlossen"}). Solange die Sperren geschlossen sind, werden ausschließlich synthetische Test-IBANs akzeptiert und niemals Klartext-IBANs im Hauptspeicher abgelegt.
+        </p>
+        <div className="c15-bank-form-reihe">
+          <Field label="Mandanten-ID">
+            {Array.isArray(mandanten) && mandanten.length > 0 ? (
+              <Sel value={sepaMandantId} onChange={(e) => setSepaMandantId(e.target.value)} disabled={istDemo}>
+                <option value="">Bitte wählen</option>
+                {mandanten.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name || m.id}</option>
+                ))}
+              </Sel>
+            ) : (
+              <Inp value={sepaMandantId} onChange={(e) => setSepaMandantId(e.target.value)} disabled={istDemo} placeholder="z. B. m-beispiel" />
+            )}
+          </Field>
+          <Field label="Datenraum">
+            <Inp value={sepaRaum} onChange={(e) => setSepaRaum(e.target.value)} disabled={istDemo} placeholder="standard" />
+          </Field>
+          <div className="c15-bank-aktionen">
+            <Btn type="button" size="sm" kind="quiet" disabled={istDemo || laeuft} onClick={sepaBestandLaden}>
+              Mandate &amp; Vorankündigungen laden
+            </Btn>
+          </div>
+        </div>
+
+        {mandateListe.length > 0 && (
+          <div className="c15-bank-liste">
+            {mandateListe.map((m) => (
+              <div key={m.mandatReferenz} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{`${m.mandatReferenz} · ${m.schema || "CORE"} · v${m.version || 1}`}</strong>
+                  <span className="c15-bank-zeile-meta">
+                    {`${m.ibanMaskiert || "—"} · Unterschrift: ${m.unterschriftsDatum || "—"}`}
+                    {m.widerrufsGrund ? ` · Widerruf: ${m.widerrufsGrund}` : ""}
+                    {m.aussetzungsGrund && !m.widerrufsGrund ? ` · Ausgesetzt: ${m.aussetzungsGrund}` : ""}
+                    {m.zahlungsartFallback?.hinweis ? ` · ${m.zahlungsartFallback.hinweis}` : ""}
+                  </span>
+                </div>
+                <Pill tone={m.status === "aktiv" ? "ok" : (m.status === "widerrufen" ? "danger" : (m.status === "ausgesetzt" ? "warn" : "neutral"))}>
+                  {m.status}
+                </Pill>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form className="c15-bank-form" onSubmit={mandatErstellen}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Neue Mandatsreferenz">
+              <Inp value={mandatForm.mandatReferenz} onChange={(e) => setMandatForm({ ...mandatForm, mandatReferenz: e.target.value })} disabled={istDemo} placeholder="CENTRIC-2027-001" />
+            </Field>
+            <Field label="Vertrags-ID (optional)">
+              <Inp value={mandatForm.vertragId} onChange={(e) => setMandatForm({ ...mandatForm, vertragId: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Schema">
+              <Sel value={mandatForm.schema} onChange={(e) => setMandatForm({ ...mandatForm, schema: e.target.value })} disabled={istDemo}>
+                <option value="CORE">CORE</option>
+                <option value="B2B">B2B</option>
+              </Sel>
+            </Field>
+            <Field label="Unterschriftsdatum">
+              <Inp type="date" value={mandatForm.unterschriftsDatum} onChange={(e) => setMandatForm({ ...mandatForm, unterschriftsDatum: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Kontoinhaber">
+              <Inp value={mandatForm.kontoinhaber} onChange={(e) => setMandatForm({ ...mandatForm, kontoinhaber: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Synthetische Test-IBAN">
+              <Inp value={mandatForm.iban} onChange={(e) => setMandatForm({ ...mandatForm, iban: e.target.value })} disabled={istDemo} placeholder="Nur Test-IBAN solange Live gesperrt" />
+            </Field>
+            <Field label="Nachweis-Referenz">
+              <Inp value={mandatForm.nachweisReferenz} onChange={(e) => setMandatForm({ ...mandatForm, nachweisReferenz: e.target.value })} disabled={istDemo} />
+            </Field>
+          </div>
+          <div className="c15-bank-aktionen">
+            <Btn type="submit" size="sm" disabled={istDemo || laeuft}>Mandat anlegen (Entwurf)</Btn>
+          </div>
+        </form>
+
+        <form className="c15-bank-form" onSubmit={mandatStatusAendern}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Mandatsreferenz (Statuswechsel)">
+              <Inp value={mandatStatusForm.mandatReferenz} onChange={(e) => setMandatStatusForm({ ...mandatStatusForm, mandatReferenz: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Zielstatus">
+              <Sel value={mandatStatusForm.zielStatus} onChange={(e) => setMandatStatusForm({ ...mandatStatusForm, zielStatus: e.target.value })} disabled={istDemo}>
+                <option value="angefragt">angefragt</option>
+                <option value="aktiv">aktiv</option>
+                <option value="ausgesetzt">ausgesetzt</option>
+                <option value="widerrufen">widerrufen</option>
+              </Sel>
+            </Field>
+            <Field label="Erwartete Version">
+              <Inp type="number" min="1" step="1" value={mandatStatusForm.erwarteteVersion} onChange={(e) => setMandatStatusForm({ ...mandatStatusForm, erwarteteVersion: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Nachweis-Referenz">
+              <Inp value={mandatStatusForm.nachweisReferenz} onChange={(e) => setMandatStatusForm({ ...mandatStatusForm, nachweisReferenz: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Begründung">
+              <Inp value={mandatStatusForm.grund} onChange={(e) => setMandatStatusForm({ ...mandatStatusForm, grund: e.target.value })} disabled={istDemo} />
+            </Field>
+          </div>
+          <label className="c15-zahl-check">
+            <input type="checkbox" checked={mandatStatusForm.pruefungBestaetigt === true} onChange={(e) => setMandatStatusForm({ ...mandatStatusForm, pruefungBestaetigt: e.target.checked })} disabled={istDemo} />
+            Mandatsprüfung ausdrücklich bestätigt (für Status aktiv erforderlich)
+          </label>
+          <div className="c15-bank-aktionen">
+            <Btn type="submit" size="sm" disabled={istDemo || laeuft}>Mandatsstatus wechseln</Btn>
+          </div>
+        </form>
+
+        {pnListe.length > 0 && (
+          <div className="c15-bank-liste">
+            {pnListe.map((pn) => (
+              <div key={pn.id} className="c15-bank-zeile">
+                <div className="c15-bank-zeile-info">
+                  <strong>{`${pn.rechnungsNummer} · ${pn.mandatReferenz} · ${pn.idempotenzSchluessel}`}</strong>
+                  <span className="c15-bank-zeile-meta">
+                    {`Versand: ${pn.versandDatum || "—"} · Fällig: ${pn.faelligkeitsDatum || "—"} · Vorlauf: ${pn.vorlaufTage ?? "—"} Tage`}
+                    {pn.zustellnachweis?.referenz ? ` · Nachweis: ${pn.zustellnachweis.referenz}` : ""}
+                  </span>
+                </div>
+                <div className="c15-bank-kopf-gruppe">
+                  <span className="c15-bank-betrag">{euroText((pn.betragCent || 0) / 100)}</span>
+                  <Pill tone={pn.status === "zugestellt" ? "ok" : (pn.status === "unklar" || pn.status === "fehlgeschlagen" ? "danger" : "neutral")}>
+                    {pn.status}
+                  </Pill>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form className="c15-bank-form" onSubmit={vorankuendigungErstellen}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Mandatsreferenz (Vorankündigung)">
+              <Inp value={pnForm.mandatReferenz} onChange={(e) => setPnForm({ ...pnForm, mandatReferenz: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Rechnungsnummer">
+              <Inp value={pnForm.rechnungsNummer} onChange={(e) => setPnForm({ ...pnForm, rechnungsNummer: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Betrag (Cent)">
+              <Inp type="number" min="1" step="1" value={pnForm.betragCent} onChange={(e) => setPnForm({ ...pnForm, betragCent: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Versanddatum">
+              <Inp type="date" value={pnForm.versandDatum} onChange={(e) => setPnForm({ ...pnForm, versandDatum: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Fälligkeitsdatum">
+              <Inp type="date" value={pnForm.faelligkeitsDatum} onChange={(e) => setPnForm({ ...pnForm, faelligkeitsDatum: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Zustellkanal">
+              <Sel value={pnForm.zustellKanal} onChange={(e) => setPnForm({ ...pnForm, zustellKanal: e.target.value })} disabled={istDemo}>
+                <option value="email">email</option>
+                <option value="post">post</option>
+                <option value="portal">portal</option>
+                <option value="test">test</option>
+              </Sel>
+            </Field>
+            <Field label="Zustellnachweis-Ref.">
+              <Inp value={pnForm.zustellReferenz} onChange={(e) => setPnForm({ ...pnForm, zustellReferenz: e.target.value })} disabled={istDemo} />
+            </Field>
+          </div>
+          <div className="c15-bank-aktionen">
+            <Btn type="submit" size="sm" disabled={istDemo || laeuft}>Vorankündigung anlegen</Btn>
+          </div>
+        </form>
+
+        <form className="c15-bank-form" onSubmit={vorankuendigungStatusAendern}>
+          <div className="c15-bank-form-reihe">
+            <Field label="Vorankündigungs-Schlüssel (idempotenzSchluessel)">
+              <Inp value={pnStatusForm.idempotenzSchluessel} onChange={(e) => setPnStatusForm({ ...pnStatusForm, idempotenzSchluessel: e.target.value })} disabled={istDemo} />
+            </Field>
+            <Field label="Zustellstatus (inkl. Abstimmung von unklar)">
+              <Sel value={pnStatusForm.zielStatus} onChange={(e) => setPnStatusForm({ ...pnStatusForm, zielStatus: e.target.value })} disabled={istDemo}>
+                <option value="versendet">versendet</option>
+                <option value="zugestellt">zugestellt</option>
+                <option value="fehlgeschlagen">fehlgeschlagen</option>
+                <option value="unklar">unklar</option>
+                <option value="storniert">storniert</option>
+              </Sel>
+            </Field>
+            <Field label="Zustellkanal">
+              <Sel value={pnStatusForm.zustellKanal} onChange={(e) => setPnStatusForm({ ...pnStatusForm, zustellKanal: e.target.value })} disabled={istDemo}>
+                <option value="email">email</option>
+                <option value="post">post</option>
+                <option value="portal">portal</option>
+                <option value="test">test</option>
+              </Sel>
+            </Field>
+            <Field label="Zustellnachweis-Ref.">
+              <Inp value={pnStatusForm.zustellReferenz} onChange={(e) => setPnStatusForm({ ...pnStatusForm, zustellReferenz: e.target.value })} disabled={istDemo} />
+            </Field>
+          </div>
+          <div className="c15-bank-aktionen">
+            <Btn type="submit" size="sm" disabled={istDemo || laeuft}>Vorankündigungsstatus aktualisieren</Btn>
+          </div>
+        </form>
       </section>
 
       {/* 11. Übersicht der erforderlichen Freigaben */}

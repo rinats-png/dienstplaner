@@ -38,6 +38,7 @@ import {
   zuCent,
   rabattfaehig,
   istHistorischePreisversion,
+  overrideRabattImZeitraum,
 } from "../preise.mjs";
 import { basisKonditionenAusPreis } from "../rabatt-abrechnung.mjs";
 import { intelligenceRechnungsEingaben } from "../intelligence-buchung.mjs";
@@ -486,11 +487,30 @@ function normalisiereRabattEintrag(eintrag, index) {
     sichereCentZahl(betragCentBig, `rabatte[${index}].betragCent`);
   }
 
+  const rohModus = eintrag.kombinationsModus;
+  let kombinationsModus = null;
+  if (rohModus !== undefined && rohModus !== null && String(rohModus).trim() !== "") {
+    if (rohModus !== "standard" && rohModus !== "zusaetzlich" && rohModus !== "ersetzen") {
+      throw new AbrechnungPreisFehler(ABRECHNUNG_PREIS_FEHLERCODES.RABATT_UNGUELTIG, `Rabatt[${index}].kombinationsModus ist ungültig.`);
+    }
+    kombinationsModus = rohModus;
+  }
+  const rohBereich = eintrag.bereich !== undefined ? eintrag.bereich : eintrag.anwendungsbereich;
+  let bereich = "gesamt";
+  if (rohBereich !== undefined && rohBereich !== null && String(rohBereich).trim() !== "") {
+    if (rohBereich !== "grundtarif" && rohBereich !== "paket" && rohBereich !== "gesamt") {
+      throw new AbrechnungPreisFehler(ABRECHNUNG_PREIS_FEHLERCODES.RABATT_UNGUELTIG, `Rabatt[${index}].bereich ist ungültig.`);
+    }
+    bereich = rohBereich;
+  }
+
   return {
     id,
     grund,
     art,
     kategorie,
+    kombinationsModus,
+    bereich,
     dauer,
     ziel,
     quelle: typeof eintrag.quelle === "string" && saubererText(eintrag.quelle, 60) ? eintrag.quelle : kategorie,
@@ -516,7 +536,7 @@ function pruefeRabattAktiv(r, stichtag, verwendeteEinmalRabatte) {
   if (stichtag && r.gueltigBis && stichtag > r.gueltigBis) {
     return { aktiv: false, status: "abgelaufen", grund: `Befristung endete am ${r.gueltigBis}.` };
   }
-  if (r.art === "prozent" && r.prozent === 0) {
+  if (r.art === "prozent" && r.prozent === 0 && r.kombinationsModus !== "ersetzen") {
     return { aktiv: false, status: "wirkungslos", grund: "Prozentsatz ist 0 %." };
   }
   if (r.art === "festbetrag_cent" && r.betragCentBig === 0n) {
@@ -574,6 +594,7 @@ export function rabatteAnwenden(eingabe) {
   /** @type {Array<Record<string, any>>} */
   const historie = [];
   const standardAktiv = [];
+  const ersetzenAktiv = [];
   const individuellProzentAktiv = [];
   const festbetragAktiv = [];
 
@@ -600,7 +621,9 @@ export function rabatteAnwenden(eingabe) {
       });
       continue;
     }
-    if (r.kategorie === "standard") {
+    if (r.art === "prozent" && r.kategorie === "individuell" && r.kombinationsModus === "ersetzen") {
+      ersetzenAktiv.push(r);
+    } else if (r.kategorie === "standard") {
       standardAktiv.push(r);
     } else if (r.art === "prozent") {
       individuellProzentAktiv.push(r);
@@ -612,9 +635,55 @@ export function rabatteAnwenden(eingabe) {
   let restRabattfaehig = rabattfaehigBasisBig;
   let restNichtRabattfaehig = nichtRabattfaehigBasisBig;
 
-  // Stufe 1: Nur der höchste aktive Standardrabatt gewinnt (nie kumuliert!).
+  // Stufe 1: Ausdrückliches "ersetzen" verdrängt Standardrabatte; sonst gewinnt nur der höchste aktive Standardrabatt.
+  ersetzenAktiv.sort((a, b) => (b.prozent - a.prozent) || a.id.localeCompare(b.id));
   standardAktiv.sort((a, b) => (b.prozent - a.prozent) || a.id.localeCompare(b.id));
-  if (standardAktiv.length > 0) {
+  if (ersetzenAktiv.length > 0) {
+    const ers = ersetzenAktiv[0];
+    const basis = restRabattfaehig;
+    const abzug = prozentRabattHalfUpCent(basis, ers.prozent);
+    restRabattfaehig -= abzug;
+    historie.push({
+      id: ers.id,
+      grund: ers.grund,
+      art: ers.art,
+      kategorie: ers.kategorie,
+      kombinationsModus: "ersetzen",
+      bereich: ers.bereich,
+      dauer: ers.dauer,
+      ziel: ers.ziel,
+      quelle: ers.quelle,
+      gueltigAb: ers.gueltigAb,
+      gueltigBis: ers.gueltigBis,
+      prozent: ers.prozent,
+      nominalCent: null,
+      basisCent: sichereCentZahl(basis, "basisCent"),
+      abzugCent: sichereCentZahl(abzug, "abzugCent"),
+      restCent: sichereCentZahl(restRabattfaehig, "restCent"),
+      status: "angewendet",
+      hinweis: "Einzelvereinbarung ersetzt Standardrabatte.",
+    });
+    for (const verdraengt of standardAktiv) {
+      historie.push({
+        id: verdraengt.id,
+        grund: verdraengt.grund,
+        art: verdraengt.art,
+        kategorie: verdraengt.kategorie,
+        dauer: verdraengt.dauer,
+        ziel: verdraengt.ziel,
+        quelle: verdraengt.quelle,
+        gueltigAb: verdraengt.gueltigAb,
+        gueltigBis: verdraengt.gueltigBis,
+        prozent: verdraengt.prozent,
+        nominalCent: null,
+        basisCent: sichereCentZahl(basis, "basisCent"),
+        abzugCent: 0,
+        restCent: sichereCentZahl(restRabattfaehig, "restCent"),
+        status: "verdraengt_durch_ersetzen",
+        hinweis: `Ersetzt durch Einzelvereinbarung '${ers.id}' (${ers.prozent} %).`,
+      });
+    }
+  } else if (standardAktiv.length > 0) {
     const gewinner = standardAktiv[0];
     const basis = restRabattfaehig;
     const abzug = prozentRabattHalfUpCent(basis, gewinner.prozent);
@@ -749,23 +818,24 @@ function aufloesenPreisversion(eingabe, monat) {
   return AKTUELLE_PREISVERSION;
 }
 
-function standardRabatteAusPreisErgebnis(rechnung, version, segmentMonat, zahlweise) {
-  const ergebnis = [];
+function standardRabatteAusPreisErgebnis(rechnung, version, segmentMonat, zahlweise, { override = null, mandant = null, stichtag = null } = {}) {
+  const standard = [];
+  const zusatz = [];
   const basis = basisKonditionenAusPreis({ rechnung, gestaltung: {} }, segmentMonat);
   for (const b of basis) {
     const artTeil = b.id.replace(/^preismodell:/, "");
-    if (artTeil === "individuell") continue;
+    if (artTeil === "zusatzrabatt") continue;
     // `preise.mjs` liefert `rabatt.bis` exklusiv (Monatserster nach Ablauf); hier auf inklusives `gueltigBis` umrechnen.
     const inklusivBis = artTeil === "pilot" && rechnung.rabatt && istGueltigerKalendertag(rechnung.rabatt.bis)
       ? kalenderTageAddieren(rechnung.rabatt.bis, -1)
       : (istGueltigerKalendertag(b.gueltigBis) ? b.gueltigBis : null);
-    ergebnis.push({
+    standard.push({
       id: b.id,
       grund: artTeil === "jahresvorauszahlung"
         ? "Standardrabatt Jahresvorauszahlung"
         : artTeil === "pilot"
           ? "Standardrabatt Pilot/Pilotfolge"
-          : `Standardrabatt ${artTeil}`,
+          : (artTeil === "individuell" ? "Sonderrabatt / Vereinbarter Standardnachlass" : `Standardrabatt ${artTeil}`),
       art: "prozent",
       kategorie: "standard",
       dauer: artTeil === "pilot" ? "befristet" : "dauerhaft",
@@ -776,16 +846,16 @@ function standardRabatteAusPreisErgebnis(rechnung, version, segmentMonat, zahlwe
       gueltigBis: inklusivBis,
     });
   }
-  // Falls Jahresvorauszahlung in einem Pilotmonat ebenfalls berechtigt war, als konkurrierenden Standardkandidaten ergänzen,
-  // damit die Verdrängung in `rabattHistorie` transparent dokumentiert ist.
+  // Falls Jahresvorauszahlung in einem Pilot-/Sonderrabattmonat ebenfalls berechtigt war, als konkurrierenden
+  // Standardkandidaten ergänzen, damit die Verdrängung in `rabattHistorie` transparent dokumentiert ist.
   const jahresProzent = version.rabatte && version.rabatte.jahresvorauszahlungProzent;
   if (
     zahlweise === "jahr"
     && typeof jahresProzent === "number"
     && jahresProzent > 0
-    && !ergebnis.some((x) => x.id === "preismodell:jahresvorauszahlung")
+    && !standard.some((x) => x.id === "preismodell:jahresvorauszahlung")
   ) {
-    ergebnis.push({
+    standard.push({
       id: "preismodell:jahresvorauszahlung",
       grund: "Standardrabatt Jahresvorauszahlung",
       art: "prozent",
@@ -798,7 +868,73 @@ function standardRabatteAusPreisErgebnis(rechnung, version, segmentMonat, zahlwe
       gueltigBis: null,
     });
   }
-  return ergebnis;
+  if (override && istObjekt(override) && overrideRabattImZeitraum(override, stichtag)) {
+    const ovBis = istGueltigerKalendertag(override.rabattGueltigBis) ? override.rabattGueltigBis : null;
+    if (typeof override.sonderrabattProzent === "number" && override.sonderrabattProzent > 0
+      && !standard.some((x) => x.id === "preismodell:override_sonder")) {
+      standard.push({
+        id: "preismodell:override_sonder",
+        grund: "Sonderrabatt (Vertrag)",
+        art: "prozent",
+        kategorie: "standard",
+        dauer: ovBis ? "befristet" : "dauerhaft",
+        ziel: "rabattfaehig",
+        quelle: "preismodell",
+        prozent: override.sonderrabattProzent,
+        gueltigAb: null,
+        gueltigBis: ovBis,
+      });
+    }
+    if (typeof override.rabattProzent === "number" && override.rabattProzent > 0
+      && !standard.some((x) => x.id === "preismodell:override_rabatt")) {
+      standard.push({
+        id: "preismodell:override_rabatt",
+        grund: "Vertragsrabatt (Override)",
+        art: "prozent",
+        kategorie: "standard",
+        dauer: ovBis ? "befristet" : "dauerhaft",
+        ziel: "rabattfaehig",
+        quelle: "preismodell",
+        prozent: override.rabattProzent,
+        gueltigAb: null,
+        gueltigBis: ovBis,
+      });
+    }
+  }
+  if (mandant && istObjekt(mandant) && Number.isFinite(Number(mandant.rabattGrund)) && Number(mandant.rabattGrund) > 0
+    && !standard.some((x) => x.id === "preismodell:rabatt_grund" || x.id === "preismodell:individuell")) {
+    standard.push({
+      id: "preismodell:rabatt_grund",
+      grund: "Vereinbarter Grundrabatt",
+      art: "prozent",
+      kategorie: "standard",
+      dauer: "dauerhaft",
+      ziel: "rabattfaehig",
+      quelle: "preismodell",
+      prozent: Math.min(100, Math.round(Math.min(1, Number(mandant.rabattGrund)) * 10000) / 100),
+      gueltigAb: null,
+      gueltigBis: null,
+    });
+  }
+  // Stufe 2: Befristeter Zusatzrabatt aus `preisRechnen` sauber von Stufe-1-Standard trennen (Kaskade).
+  if (rechnung && rechnung.rabatt && typeof rechnung.rabatt.zusatzrabattProzent === "number" && rechnung.rabatt.zusatzrabattProzent > 0) {
+    const zBis = istGueltigerKalendertag(rechnung.rabatt.gueltigBis) ? rechnung.rabatt.gueltigBis : null;
+    zusatz.push({
+      id: "preismodell:zusatzrabatt",
+      grund: "Befristeter Zusatzrabatt (Kaskade)",
+      art: "prozent",
+      kategorie: "individuell",
+      kombinationsModus: "zusaetzlich",
+      bereich: "gesamt",
+      dauer: zBis ? "befristet" : "dauerhaft",
+      ziel: "rabattfaehig",
+      quelle: "preismodell",
+      prozent: rechnung.rabatt.zusatzrabattProzent,
+      gueltigAb: null,
+      gueltigBis: zBis,
+    });
+  }
+  return { standard, zusatz };
 }
 
 function positionAusPreisPosten(p, version, { von, bis, aktiveTage, monatsTage, preisversionId, tarifId, kostenfrei }) {
@@ -906,11 +1042,15 @@ export function berechnungErstellen(eingabe) {
   const verwendetePreisversionen = new Set();
   const expliziteRabatte = Array.isArray(eingabe.rabatte) ? eingabe.rabatte : [];
   const expliziteStandardRabatte = expliziteRabatte.filter((r) => istObjekt(r) && r.kategorie === "standard");
-  const expliziteNichtStandardRabatte = expliziteRabatte.filter((r) => !istObjekt(r) || r.kategorie !== "standard");
+  const expliziteErsetzenRabatte = expliziteRabatte.filter((r) => istObjekt(r) && r.kategorie !== "standard" && r.kombinationsModus === "ersetzen");
+  const expliziteNichtStandardRabatte = expliziteRabatte.filter((r) => !istObjekt(r) || (r.kategorie !== "standard" && r.kombinationsModus !== "ersetzen"));
   const mehrSegmentig = normSegmente.length > 1;
   let nachStandardRabattfaehigBig = 0n;
   let nachStandardNichtRabattfaehigBig = 0n;
+  let nachStandardGrundtarifBig = 0n;
+  let nachStandardPaketBig = 0n;
   const standardRabattHistorie = [];
+  const preisZusatzKaskade = [];
 
   for (let segIdx = 0; segIdx < normSegmente.length; segIdx += 1) {
     const { seg, von, bis, aktiveTage } = normSegmente[segIdx];
@@ -967,15 +1107,22 @@ export function berechnungErstellen(eingabe) {
       ...(seg.testphaseStartDatum !== undefined ? { testphaseStartDatum: seg.testphaseStartDatum } : {}),
       ...(seg.testphase !== undefined ? { testphase: seg.testphase } : {}),
       ...(seg.override !== undefined ? { override: seg.override } : {}),
+      ...(seg.individuellerRabattProzent !== undefined
+        ? { individuellerRabattProzent: seg.individuellerRabattProzent }
+        : (mandantObj && Number.isFinite(Number(mandantObj.rabattGrund)) && Number(mandantObj.rabattGrund) > 0
+          ? { individuellerRabattProzent: Math.min(1, Number(mandantObj.rabattGrund)) * 100 }
+          : {})),
+      ...(seg.zusatzrabatt !== undefined ? { zusatzrabatt: seg.zusatzrabatt } : (eingabe.zusatzrabatt !== undefined ? { zusatzrabatt: eingabe.zusatzrabatt } : {})),
       zahlweise,
       pilotrabatt,
       stichtag: pruefStichtag,
     });
 
     const tp = rechnung.testphase && typeof rechnung.testphase === "object" ? rechnung.testphase : null;
-    /* Legacy-Testbetrieb (ohne § 11 D-07 `testphase`) und Freimonat setzen den ganzen Monat auf 0 €;
+    /* Legacy-Testbetrieb (ohne § 11 D-07 `testphase`), Freimonat und kostenloses Konto setzen den ganzen Monat auf 0 €;
        bei `testphase` sind nur die von `preise.mjs` markierten Posten kostenfrei (z. B. `grund`, nicht KI/Einmaliges). */
     const kostenfreiDurchVertrag = (rechnung.testbetrieb === true && !tp)
+      || rechnung.kostenlosesKonto === true
       || rechnung.freimonat === true
       || rechnung.freimonatAngewendet === true;
     const tpBlockiertGrund = Boolean(
@@ -1032,6 +1179,37 @@ export function berechnungErstellen(eingabe) {
           }));
         }
       }
+    } else if (rechnung.festpreisAngewendet === true && !kostenfreiDurchVertrag) {
+      const festpreisMonatCentBig = BigInt(Math.max(0, zuCent(rechnung.gesamt) - zuCent(rechnung.festbetrag)));
+      const effFestpreisCentBig = anteilHalfUpCent(festpreisMonatCentBig, aktiveTage, grenzen.tage);
+      segPositionen.push({
+        art: "grund",
+        text: "Individueller Festpreis (Vertrag)",
+        mengeZahl: 1,
+        einmalig: false,
+        rabattfaehig: false,
+        zeitraumVon: von,
+        zeitraumBis: bis,
+        anteilZaehler: aktiveTage,
+        anteilNenner: grenzen.tage,
+        monatsBetragCent: sichereCentZahl(festpreisMonatCentBig, "monatsBetragCent"),
+        einzelCent: sichereCentZahl(effFestpreisCentBig, "einzelCent"),
+        betragCent: sichereCentZahl(effFestpreisCentBig, "betragCent"),
+        betragEuroText: bigIntCentZuEuroText(effFestpreisCentBig),
+        preisversion: pvId,
+        tarif: tarifId,
+        herkunft: "kunden_override",
+      });
+      for (const p of Array.isArray(rechnung.posten) ? rechnung.posten : []) {
+        if (!p || typeof p !== "object") continue;
+        if (p.kostenlosDurchTestphase || p.nichtAutomatischUmgewandelt) continue;
+        if (p.status === "nicht berechnet" || p.status === "inklusive" || String(p.status || "").startsWith("in ")) continue;
+        if (NICHT_RABATTFAEHIGE_ARTEN.has(p.art) || p.einmalig === true) {
+          segPositionen.push(positionAusPreisPosten(p, v, {
+            von, bis, aktiveTage, monatsTage: grenzen.tage, preisversionId: pvId, tarifId, kostenfrei: false,
+          }));
+        }
+      }
     } else {
       for (const p of Array.isArray(rechnung.posten) ? rechnung.posten : []) {
         if (!p || typeof p !== "object") continue;
@@ -1047,10 +1225,15 @@ export function berechnungErstellen(eingabe) {
 
     let segRabattfaehigBig = 0n;
     let segNichtRabattfaehigBig = 0n;
+    let segGrundtarifBig = 0n;
+    let segPaketBig = 0n;
     for (const pos of segPositionen) {
       allePositionen.push(pos);
       if (pos.rabattfaehig) {
-        segRabattfaehigBig += BigInt(pos.betragCent);
+        const b = BigInt(pos.betragCent);
+        segRabattfaehigBig += b;
+        if (pos.art === "grund" || pos.art === "grundtarif") segGrundtarifBig += b;
+        if (pos.art === "paket") segPaketBig += b;
       } else {
         segNichtRabattfaehigBig += BigInt(pos.betragCent);
       }
@@ -1058,27 +1241,111 @@ export function berechnungErstellen(eingabe) {
 
     // Standardrabatte strikt je Segment auf dessen eigene rabattfähige Basis anwenden (kein Überschwappen zwischen Segmenten!).
     if (!kostenfreiDurchVertrag && (segRabattfaehigBig > 0n || segNichtRabattfaehigBig > 0n)) {
-      const segStandardKandidaten = standardRabatteAusPreisErgebnis(rechnung, v, von.slice(0, 7), zahlweise);
-      if (segStandardKandidaten.length > 0 || expliziteStandardRabatte.length > 0) {
+      const { standard: segStandardKandidaten, zusatz: segZusatzKandidaten } = standardRabatteAusPreisErgebnis(
+        rechnung, v, von.slice(0, 7), zahlweise, { override: seg.override ?? null, mandant: mandantObj, stichtag: pruefStichtag },
+      );
+      for (const zk of segZusatzKandidaten) {
+        if (!preisZusatzKaskade.some((x) => x.id === zk.id)) preisZusatzKaskade.push(zk);
+      }
+      const alleStufe1 = [...segStandardKandidaten, ...expliziteStandardRabatte, ...expliziteErsetzenRabatte];
+      if (alleStufe1.length > 0) {
+        const nurGesamtErsetzen = expliziteErsetzenRabatte.some((r) => !r.bereich || r.bereich === "gesamt");
         const segRabatt = rabatteAnwenden({
           rabattfaehigBasisCent: segRabattfaehigBig,
           nichtRabattfaehigBasisCent: segNichtRabattfaehigBig,
           stichtag: pruefStichtag,
-          rabatte: [...segStandardKandidaten, ...expliziteStandardRabatte],
+          rabatte: nurGesamtErsetzen ? alleStufe1 : [...segStandardKandidaten, ...expliziteStandardRabatte],
           verwendeteEinmalRabatte: eingabe.verwendeteEinmalRabatte || null,
         });
-        nachStandardRabattfaehigBig += BigInt(segRabatt.rabattfaehigRestCent);
+        let restSegRab = BigInt(segRabatt.rabattfaehigRestCent);
+        const effFaktorBasis = segRabattfaehigBig > 0n ? restSegRab : 0n;
+        let restSegGrund = segRabattfaehigBig > 0n ? (segGrundtarifBig * effFaktorBasis) / segRabattfaehigBig : 0n;
+        let restSegPaket = segRabattfaehigBig > 0n ? (segPaketBig * effFaktorBasis) / segRabattfaehigBig : 0n;
+        if (!nurGesamtErsetzen && expliziteErsetzenRabatte.length > 0) {
+          const verwendeteSet = eingabe.verwendeteEinmalRabatte instanceof Set
+            ? eingabe.verwendeteEinmalRabatte
+            : (Array.isArray(eingabe.verwendeteEinmalRabatte) ? new Set(eingabe.verwendeteEinmalRabatte) : null);
+          for (let ei = 0; ei < expliziteErsetzenRabatte.length; ei += 1) {
+            const ers = expliziteErsetzenRabatte[ei];
+            const ersNorm = normalisiereRabattEintrag(ers, ei);
+            const ersAktiv = pruefeRabattAktiv(ersNorm, pruefStichtag, verwendeteSet);
+            if (!ersAktiv.aktiv) {
+              standardRabattHistorie.push({
+                id: ersNorm.id,
+                grund: ersNorm.grund,
+                art: ersNorm.art,
+                kategorie: ersNorm.kategorie,
+                kombinationsModus: "ersetzen",
+                bereich: ersNorm.bereich,
+                prozent: ersNorm.prozent,
+                basisCent: 0,
+                abzugCent: 0,
+                restCent: null,
+                status: ersAktiv.status,
+                hinweis: ersAktiv.grund,
+              });
+              continue;
+            }
+            const zielBereich = ersNorm.bereich || "gesamt";
+            if (zielBereich === "grundtarif" && restSegGrund > 0n) {
+              const vor = restSegGrund;
+              restSegGrund = segGrundtarifBig - prozentRabattHalfUpCent(segGrundtarifBig, ersNorm.prozent);
+              restSegRab = restSegRab - vor + restSegGrund;
+              if (restSegRab < 0n) restSegRab = 0n;
+              standardRabattHistorie.push({
+                id: ersNorm.id,
+                grund: ersNorm.grund,
+                art: "prozent",
+                kategorie: "individuell",
+                kombinationsModus: "ersetzen",
+                bereich: "grundtarif",
+                prozent: ersNorm.prozent,
+                basisCent: sichereCentZahl(segGrundtarifBig, "basisCent"),
+                abzugCent: sichereCentZahl(segGrundtarifBig - restSegGrund, "abzugCent"),
+                restCent: sichereCentZahl(restSegGrund, "restCent"),
+                status: "angewendet",
+                hinweis: "Ersetzt Standardrabatt im Bereich Grundtarif.",
+              });
+            } else if (zielBereich === "paket" && restSegPaket > 0n) {
+              const vor = restSegPaket;
+              restSegPaket = segPaketBig - prozentRabattHalfUpCent(segPaketBig, ersNorm.prozent);
+              restSegRab = restSegRab - vor + restSegPaket;
+              if (restSegRab < 0n) restSegRab = 0n;
+              standardRabattHistorie.push({
+                id: ersNorm.id,
+                grund: ersNorm.grund,
+                art: "prozent",
+                kategorie: "individuell",
+                kombinationsModus: "ersetzen",
+                bereich: "paket",
+                prozent: ersNorm.prozent,
+                basisCent: sichereCentZahl(segPaketBig, "basisCent"),
+                abzugCent: sichereCentZahl(segPaketBig - restSegPaket, "abzugCent"),
+                restCent: sichereCentZahl(restSegPaket, "restCent"),
+                status: "angewendet",
+                hinweis: "Ersetzt Standardrabatt im Bereich Branchenpakete.",
+              });
+            }
+          }
+        }
+        nachStandardRabattfaehigBig += restSegRab;
         nachStandardNichtRabattfaehigBig += BigInt(segRabatt.nichtRabattfaehigRestCent);
+        nachStandardGrundtarifBig += restSegGrund;
+        nachStandardPaketBig += restSegPaket;
         for (const h of segRabatt.rabattHistorie) {
           standardRabattHistorie.push(mehrSegmentig ? { ...h, zeitraumVon: von, zeitraumBis: bis } : h);
         }
       } else {
         nachStandardRabattfaehigBig += segRabattfaehigBig;
         nachStandardNichtRabattfaehigBig += segNichtRabattfaehigBig;
+        nachStandardGrundtarifBig += segGrundtarifBig;
+        nachStandardPaketBig += segPaketBig;
       }
     } else {
       nachStandardRabattfaehigBig += segRabattfaehigBig;
       nachStandardNichtRabattfaehigBig += segNichtRabattfaehigBig;
+      nachStandardGrundtarifBig += segGrundtarifBig;
+      nachStandardPaketBig += segPaketBig;
     }
 
     segmentBerichte.push({
@@ -1146,11 +1413,65 @@ export function berechnungErstellen(eingabe) {
     }
   }
 
+  const gesamtFolgeRabatte = [
+    ...preisZusatzKaskade,
+    ...expliziteNichtStandardRabatte.filter((r) => !(istObjekt(r) && typeof r.id === "string" && preisZusatzKaskade.some((x) => x.id === r.id))),
+  ];
+  const bereichsFolge = gesamtFolgeRabatte.filter((r) => istObjekt(r) && r.art === "prozent" && (r.bereich === "grundtarif" || r.bereich === "paket"));
+  const gesamtFolgeOhneBereich = gesamtFolgeRabatte.filter((r) => !bereichsFolge.includes(r));
+  let nachBereichRabattfaehigBig = nachStandardRabattfaehigBig;
+  const bereichHistorie = [];
+  const verwendeteBereichSet = eingabe.verwendeteEinmalRabatte instanceof Set
+    ? eingabe.verwendeteEinmalRabatte
+    : (Array.isArray(eingabe.verwendeteEinmalRabatte) ? new Set(eingabe.verwendeteEinmalRabatte) : null);
+  for (let bi = 0; bi < bereichsFolge.length; bi += 1) {
+    const brNorm = normalisiereRabattEintrag(bereichsFolge[bi], bi);
+    const brAktiv = pruefeRabattAktiv(brNorm, stichtag, verwendeteBereichSet);
+    if (!brAktiv.aktiv) {
+      bereichHistorie.push({
+        id: brNorm.id,
+        grund: brNorm.grund,
+        art: "prozent",
+        kategorie: "individuell",
+        kombinationsModus: brNorm.kombinationsModus || "zusaetzlich",
+        bereich: brNorm.bereich,
+        prozent: brNorm.prozent,
+        basisCent: 0,
+        abzugCent: 0,
+        restCent: null,
+        status: brAktiv.status,
+        hinweis: brAktiv.grund,
+      });
+      continue;
+    }
+    const scopeBasis = brNorm.bereich === "grundtarif" ? nachStandardGrundtarifBig : nachStandardPaketBig;
+    if (scopeBasis <= 0n) continue;
+    const abzug = prozentRabattHalfUpCent(scopeBasis, brNorm.prozent);
+    const effAbzug = abzug > nachBereichRabattfaehigBig ? nachBereichRabattfaehigBig : abzug;
+    nachBereichRabattfaehigBig -= effAbzug;
+    if (brNorm.bereich === "grundtarif") nachStandardGrundtarifBig -= abzug > nachStandardGrundtarifBig ? nachStandardGrundtarifBig : abzug;
+    else nachStandardPaketBig -= abzug > nachStandardPaketBig ? nachStandardPaketBig : abzug;
+    bereichHistorie.push({
+      id: brNorm.id,
+      grund: brNorm.grund,
+      art: "prozent",
+      kategorie: "individuell",
+      kombinationsModus: "zusaetzlich",
+      bereich: brNorm.bereich,
+      prozent: brNorm.prozent,
+      basisCent: sichereCentZahl(scopeBasis, "basisCent"),
+      abzugCent: sichereCentZahl(effAbzug, "abzugCent"),
+      restCent: sichereCentZahl(nachBereichRabattfaehigBig, "restCent"),
+      status: "angewendet",
+      hinweis: null,
+    });
+  }
+
   const folgeRabattErgebnis = rabatteAnwenden({
-    rabattfaehigBasisCent: nachStandardRabattfaehigBig,
+    rabattfaehigBasisCent: nachBereichRabattfaehigBig,
     nichtRabattfaehigBasisCent: nachStandardNichtRabattfaehigBig,
     stichtag,
-    rabatte: expliziteNichtStandardRabatte,
+    rabatte: gesamtFolgeOhneBereich,
     verwendeteEinmalRabatte: eingabe.verwendeteEinmalRabatte || null,
   });
 
@@ -1173,7 +1494,7 @@ export function berechnungErstellen(eingabe) {
     rabattAbzugCent: sichereCentZahl(abzugBig, "rabattAbzugCent"),
     nettoCent: sichereCentZahl(nettoBig, "nettoCent"),
     nettoEuroText: bigIntCentZuEuroText(nettoBig),
-    rabattHistorie: [...standardRabattHistorie, ...folgeRabattErgebnis.rabattHistorie],
+    rabattHistorie: [...standardRabattHistorie, ...bereichHistorie, ...folgeRabattErgebnis.rabattHistorie],
   };
 
   const snapshotSiegel = sha256Kanonisch(basisSnapshot);

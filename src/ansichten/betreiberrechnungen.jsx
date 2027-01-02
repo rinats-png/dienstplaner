@@ -695,6 +695,7 @@ export function BetreiberRechnungen({ db, akt, initialHubTab = "uebersicht" }) {
             <BankAbgleichKarte
               rechnungen={rechnungen}
               standardMonat={monat}
+              mandanten={betreiberMandantenAuswahl(db)}
             />
           }
         />

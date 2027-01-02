@@ -626,8 +626,36 @@ export async function merkmaleLaden(store) {
 /** Erzeugt eine opake Fallkennung (`df-...`). */
 export const neueFallId = () => `df-${randomBytes(8).toString("hex")}`;
 
+const raumTeilOk = (raum) => typeof raum === "string" && raum.length >= 1 && raum.length <= 120
+  && !raum.includes(":") && !hatSteuerzeichen(raum);
+
+/** Kanonischer Schlüssel für einen Prüffall (neu: raumbezogen `dublette-fall:<raum>:<fallId>`). */
+export const fallSchluessel = (fallId, raum = null) =>
+  (raumTeilOk(raum) ? `${FALL_PRAEFIX}${raum}:${fallId}` : `${FALL_PRAEFIX}${fallId}`);
+
+async function findeFallEintrag(store, fallId) {
+  if (!fallIdGueltig(fallId)) return null;
+  const legacyKey = `${FALL_PRAEFIX}${fallId}`;
+  const legacy = await store.get(legacyKey, { type: "json" });
+  if (istObjekt(legacy) && legacy.fallId === fallId) {
+    return { key: legacyKey, fall: legacy };
+  }
+  if (typeof store.list === "function") {
+    const eintraege = await store.list({ prefix: FALL_PRAEFIX });
+    for (const b of eintraege?.blobs || []) {
+      if (!b || typeof b.key !== "string" || !b.key.startsWith(FALL_PRAEFIX)) continue;
+      if (!b.key.endsWith(`:${fallId}`)) continue;
+      const wert = await store.get(b.key, { type: "json" });
+      if (istObjekt(wert) && wert.fallId === fallId) {
+        return { key: b.key, fall: wert };
+      }
+    }
+  }
+  return null;
+}
+
 /**
- * Speichert einen PII-freien Prüffall unter `dublette-fall:<fallId>`.
+ * Speichert einen PII-freien Prüffall unter `dublette-fall:<raum>:<fallId>` (Rückfall: Legacy-Schlüssel).
  */
 export async function fallSpeichern(store, {
   fallId = neueFallId(),
@@ -669,18 +697,17 @@ export async function fallSpeichern(store, {
     loeschbarAb: plusMonateIso(ms, DUBLETTEN_AUFBEWAHRUNG_MONATE),
     entscheidung: null,
   };
-  await store.setJSON(`${FALL_PRAEFIX}${fallId}`, eintrag);
+  await store.setJSON(fallSchluessel(fallId, raum), eintrag);
   return eintrag;
 }
 
 /** Prüft das Format einer opaken Fallkennung. */
 export const fallIdGueltig = (id) => typeof id === "string" && FALL_ID_RE.test(id);
 
-/** Liest einen einzelnen Prüffall (`dublette-fall:<fallId>`). */
+/** Liest einen einzelnen Prüffall (neu `dublette-fall:<raum>:<fallId>` oder Legacy `dublette-fall:<fallId>`). */
 export async function fallLesen(store, fallId) {
-  if (!fallIdGueltig(fallId)) return null;
-  const wert = await store.get(`${FALL_PRAEFIX}${fallId}`, { type: "json" });
-  return istObjekt(wert) && wert.fallId === fallId ? wert : null;
+  const gefunden = await findeFallEintrag(store, fallId);
+  return gefunden ? gefunden.fall : null;
 }
 
 /** Projiziert einen Prüffall für die PII-freie Listenansicht. */
@@ -733,8 +760,9 @@ export async function fallEntscheidungSpeichern(store, {
     return { ok: false, status: 400, fehler: "Entscheidung muss „genehmigen“ oder „ablehnen“ sein." };
   }
   return unterRaumsperre(`${FALL_PRAEFIX}${fallId}`, async () => {
-    const fall = await fallLesen(store, fallId);
-    if (!fall) return { ok: false, status: 404, fehler: "Prüffall nicht gefunden." };
+    const gefunden = await findeFallEintrag(store, fallId);
+    if (!gefunden) return { ok: false, status: 404, fehler: "Prüffall nicht gefunden." };
+    const { key, fall } = gefunden;
     if (fall.status !== "offen") {
       return { ok: false, status: 409, fehler: "Dieser Prüffall wurde bereits entschieden." };
     }
@@ -754,7 +782,7 @@ export async function fallEntscheidungSpeichern(store, {
         ...(genehmigt && pilotNummer !== null ? { pilotNummer } : {}),
       },
     };
-    await store.setJSON(`${FALL_PRAEFIX}${fallId}`, aktualisiert);
+    await store.setJSON(key, aktualisiert);
     return { ok: true, fall: aktualisiert };
   });
 }

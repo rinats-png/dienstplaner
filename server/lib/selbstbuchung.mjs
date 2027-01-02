@@ -17,8 +17,9 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
-import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, rabattEingaben, inklusivPaketeVon, paketIstGekuendigt, datumGueltig, AKTUELLE_PREISVERSION,
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, tarifVormerkungZuruecknehmen, istTarifUpgrade, jahresUpgradeDifferenzTaggenau, rabattEingaben, inklusivPaketeVon, paketIstGekuendigt, datumGueltig, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
+import { laufzeitAm } from "./vertragslaufzeit.mjs";
 import { PAKET_ANZEIGENAMEN } from "./tarifempfehlung.mjs";
 import { effektiverPreisAufloesen } from "./preisverwaltung.mjs";
 import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "./planer-zaehlung.mjs";
@@ -68,7 +69,7 @@ export function selbstbuchungFuerPruefungen(wert) {
   wirksam = wert === true;
 }
 
-export const SELBSTBUCHUNG_HINWEIS = "Alle Preise verstehen sich netto je Monat nach aktuellem Personal- und Standortstand. Tarif-, Branchenpaket- und Intelligence-Änderungen gelten ab dem Folgemonat (keine rückwirkende oder anteilige Berechnung; Zusatzcredits und Nachbuchungen gelten sofort für den laufenden Monat ohne Übertrag). Keine automatische Zahlung: Die Abrechnung erfolgt per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift. Intelligence-Buchungen erfordern vorab die ausdrückliche Bestätigung des KI-Datenschutzhinweises.";
+export const SELBSTBUCHUNG_HINWEIS = "Alle Preise verstehen sich netto je Monat nach aktuellem Personal- und Standortstand. Autorisierte Tarif-Upgrades auf einen höheren Tarif wirken sofort ab heute (bei laufender Jahresvorauszahlung mit taggenauer anteiliger Differenzberechnung, keine Doppelberechnung); Tarif-Herabstufungen, Branchenpaket- und Intelligence-Änderungen gelten ab dem Folgemonat (Zusatzcredits und Nachbuchungen gelten sofort für den laufenden Monat ohne Übertrag). Keine automatische Zahlung: Die Abrechnung erfolgt per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift. Intelligence-Buchungen erfordern vorab die ausdrückliche Bestätigung des KI-Datenschutzhinweises.";
 
 const KI_DS_ERLAUBTE_KEYS = new Set(["version", "zugestimmt", "datum", "von"]);
 const KI_DS_VERSION_RE = /^[A-Za-z0-9._-]+$/;
@@ -274,10 +275,51 @@ const imJahr = (m, monat) => rabattEingaben(preisversionImMonat(m, monat), m, mo
 const nein = (code, grund, sonder = false) => /** @type {any} */ ({ ok: false, code, grund, sonderfall: sonder, status: sonder ? 409 : 422 });
 const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
 
+function upgradeDifferenzFuerSelbstbuchung(m, versionId, altGesamt, neuGesamt, wechselAm) {
+  const j = objekt(m) && objekt(m.preisgestaltung) && objekt(m.preisgestaltung.jahresvorauszahlung)
+    ? m.preisgestaltung.jahresvorauszahlung
+    : null;
+  if (!j || typeof j.ab !== "string" || !datumGueltig(j.ab) || !datumGueltig(wechselAm)) return null;
+  const vertragsbeginn = typeof m.vertragsbeginn === "string" && datumGueltig(m.vertragsbeginn) ? m.vertragsbeginn : j.ab;
+  const abschnitt = laufzeitAm({ vertragsbeginn, jahresAb: j.ab }, wechselAm);
+  if (!abschnitt || abschnitt.art !== "jahr") return null;
+  if (!Number.isFinite(altGesamt) || !Number.isFinite(neuGesamt) || neuGesamt < altGesamt) return null;
+  const v = preisversion(versionId);
+  const jahrProzent = v.rabatte && typeof v.rabatte.jahresvorauszahlungProzent === "number"
+    ? v.rabatte.jahresvorauszahlungProzent
+    : null;
+  if (jahrProzent === null) return null;
+  const pilotProzent = pilotImZeitraum(m, wechselAm)
+    && v.rabatte && v.rabatte.pilot && typeof v.rabatte.pilot.prozent === "number"
+    ? v.rabatte.pilot.prozent
+    : 0;
+  const effRabattProzent = Math.max(jahrProzent, pilotProzent);
+  const vorauszahlungCent = typeof j.vorauszahlungCent === "number" && Number.isSafeInteger(j.vorauszahlungCent) && j.vorauszahlungCent >= 0
+    ? j.vorauszahlungCent
+    : undefined;
+  const bereitsBasis = typeof j.bereitsAbgerechnetCent === "number" && Number.isSafeInteger(j.bereitsAbgerechnetCent) && j.bereitsAbgerechnetCent >= 0
+    ? j.bereitsAbgerechnetCent
+    : 0;
+  const vorgemerktBasis = typeof j.vorgemerkteDifferenzCent === "number" && Number.isSafeInteger(j.vorgemerkteDifferenzCent) && j.vorgemerkteDifferenzCent >= 0
+    ? j.vorgemerkteDifferenzCent
+    : 0;
+  return jahresUpgradeDifferenzTaggenau({
+    altMonatsNetto: altGesamt,
+    neuMonatsNetto: neuGesamt,
+    zeitraumVon: abschnitt.von,
+    zeitraumBis: abschnitt.bis,
+    wechselAm,
+    rabattProzent: effRabattProzent,
+    ...(vorauszahlungCent !== undefined ? { vorauszahlungCent } : {}),
+    bereitsAbgerechnetCent: bereitsBasis + vorgemerktBasis,
+  });
+}
+
 /**
  * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits"|"paket", zu?, aktion?, kiDatenschutzZustimmung? }
- * (zu: Tarif-, Nachbuchungs- oder Paketkennung; bei intelligence null = kündigen; bei paket optional aktion: "buchen"|"abbestellen").
- * Ergebnis ok: { felder (Änderung am Betrieb), ab, aktivAb, von, zu, preisAlt, preisNeu }.
+ * (zu: Tarif-, Nachbuchungs- oder Paketkennung; bei intelligence null = kündigen; bei paket optional aktion: "buchen"|"abbestellen";
+ * bei tarif/intelligence optional aktion: "zuruecknehmen" zum Zurückziehen einer noch nicht wirksamen Vormerkung).
+ * Ergebnis ok: { felder (Änderung am Betrieb), ab, aktivAb, von, zu, preisAlt, preisNeu, istUpgrade?, sofort?, upgradeDifferenz?, istRuecknahme? }.
  * @param {any} m @param {any} auftrag
  * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null, kiDatenschutzZustimmungPflicht?: boolean }} k   freigaben/registry: Einspritzung für Prüfungen
  * @returns {any}
@@ -289,24 +331,42 @@ export function buchungRechnen(m, auftrag, k) {
   const { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null, kiDatenschutzZustimmungPflicht = false } = k;
   const { bereich, zu, aktion, kiDatenschutzZustimmung } = auftrag;
   const jetzt = heute.slice(0, 7);
-  const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
   const sonder = sonderfall(m, heute, freigaben, registry, kundenOverride);
   if (sonder) return sonderNein(sonder);
+  const v = preisversion(AKTUELLE_PREISVERSION);
+  const aktuellerTarifHeute = tarifImMonat(m, jetzt, heute);
+  const istTarifRuecknahme = bereich === "tarif" && aktion === "zuruecknehmen";
+  const istIntelRuecknahme = bereich === "intelligence" && aktion === "zuruecknehmen";
+  const istSofortTarifUpgrade = bereich === "tarif" && !istTarifRuecknahme
+    && istTarifUpgrade(AKTUELLE_PREISVERSION, aktuellerTarifHeute, zu);
+  const ab = (bereich === "credits" || istSofortTarifUpgrade || istTarifRuecknahme || istIntelRuecknahme) ? jetzt : monatNach(jetzt);
   if (preisversionImMonat(m, ab) !== AKTUELLE_PREISVERSION)
     return sonderNein("Dieser Vertrag hat noch eine ältere Preisversion. Den Umstieg bearbeitet der Betreiber.");
-  const v = preisversion(AKTUELLE_PREISVERSION);
   const zustimmung = { von, datum: heute };
   let felder, vorher, zielWert = zu;
 
   if (bereich === "tarif") {
     if (tarifwechsel !== true) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
-    const rang = v.tarife.map((t) => t.id);
-    vorher = tarifImMonat(m, ab);
-    if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < Math.max(rang.indexOf(tarifImMonat(m, jetzt)), rang.indexOf(vorher)) && imJahr(m, ab))
-      return sonderNein("Eine Herabstufung während der Jahresvorauszahlung bearbeitet der Betreiber.");
-    const w = /** @type {any} */ (tarifWechseln(m, { zu, zustimmung: "Selbstbuchung der Leitung", ab }, { heute, von }));
-    if (!w.ok) return w.code === PREISVERSION_CODE || w.code === TARIFWECHSEL_CODE.VERLAUF ? sonderNein(w.grund) : nein(w.code, w.grund);
-    felder = w.felder;
+    if (istTarifRuecknahme) {
+      const rZ = /** @type {any} */ (tarifVormerkungZuruecknehmen(m, { heute, von }));
+      if (!rZ.ok) return rZ.code === TARIFWECHSEL_CODE.VERLAUF ? sonderNein(rZ.grund) : nein(rZ.code, rZ.grund);
+      felder = rZ.felder;
+      vorher = rZ.entfernt.zu_tarif;
+      zielWert = rZ.felder.tarif;
+    } else {
+      const rang = v.tarife.map((t) => t.id);
+      vorher = istSofortTarifUpgrade ? aktuellerTarifHeute : tarifImMonat(m, ab);
+      if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < Math.max(rang.indexOf(aktuellerTarifHeute), rang.indexOf(vorher)) && imJahr(m, ab))
+        return sonderNein("Eine Herabstufung während der Jahresvorauszahlung bearbeitet der Betreiber.");
+      const w = /** @type {any} */ (tarifWechseln(m, {
+        zu,
+        zustimmung: "Selbstbuchung der Leitung",
+        ab,
+        ...(istSofortTarifUpgrade ? { sofort: true } : {}),
+      }, { heute, von }));
+      if (!w.ok) return w.code === PREISVERSION_CODE || w.code === TARIFWECHSEL_CODE.VERLAUF ? sonderNein(w.grund) : nein(w.code, w.grund);
+      felder = w.felder;
+    }
   } else if (bereich === "intelligence" || bereich === "credits") {
     const b = intelligenceBuchung(m);
     const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
@@ -344,6 +404,33 @@ export function buchungRechnen(m, auftrag, k) {
         vorher = b.tarif;
         zielWert = kat.id;
       }
+    } else if (istIntelRuecknahme) {
+      if (b && b.ab > jetzt) {
+        const frueherListe = liste(b.frueher);
+        vorher = b.tarif;
+        if (frueherListe.length) {
+          const letzter = frueherListe[frueherListe.length - 1];
+          const restFrueher = frueherListe.slice(0, -1);
+          const { bis: _bisAlt, ...ohneBis } = letzter;
+          neu = {
+            ...ohneBis,
+            ...(b.zusatzpakete ? { zusatzpakete: b.zusatzpakete } : {}),
+            ...(b.nachbuchungen ? { nachbuchungen: b.nachbuchungen } : {}),
+            ...(restFrueher.length ? { frueher: restFrueher } : {}),
+          };
+          zielWert = neu.tarif;
+        } else {
+          neu = null;
+          zielWert = null;
+        }
+      } else if (b && b.bis !== undefined && b.bis >= jetzt) {
+        vorher = b.tarif;
+        zielWert = b.tarif;
+        const { bis: _bisEntf, ...weiter } = b;
+        neu = weiter;
+      } else {
+        return nein("UNVERAENDERT", "Es ist keine künftige Intelligence-Änderung oder Kündigung vorgemerkt.");
+      }
     } else {
       if (b && b.ab > jetzt) return nein("VORGEMERKT", "Es ist schon eine Änderung vorgemerkt. Sie muss erst wirksam sein; für Korrekturen vorab bitte den Betreiber kontaktieren.");
       const laeuft = b && (b.bis === undefined || b.bis >= jetzt) ? v.intelligence.find((t) => t.id === b.tarif) : null;
@@ -379,9 +466,15 @@ export function buchungRechnen(m, auftrag, k) {
         };
       }
     }
-    const f = intelligenceBuchungFehler(neu, AKTUELLE_PREISVERSION);
-    if (f) return nein("BUCHUNG_UNGUELTIG", f);
-    felder = { preisgestaltung: { ...pg, intelligence: neu } };
+    if (neu !== null) {
+      const f = intelligenceBuchungFehler(neu, AKTUELLE_PREISVERSION);
+      if (f) return nein("BUCHUNG_UNGUELTIG", f);
+      felder = { preisgestaltung: { ...pg, intelligence: neu } };
+    } else {
+      const pgOhneIntel = { ...pg };
+      delete pgOhneIntel.intelligence;
+      felder = { preisgestaltung: pgOhneIntel };
+    }
   } else if (bereich === "paket") {
     const paketId = typeof zu === "string" && !PROTOTYP_SCHLUESSEL.has(zu) ? kanonischesPaket(zu) : null;
     const versionPaketId = paketId ? normalisierePaketIdFuerVersion(paketId, v) : null;
@@ -502,8 +595,44 @@ export function buchungRechnen(m, auftrag, k) {
       : (teile[0] || "der Individualgrenze");
     return sonderNein(`Ab ${grenzeText} bearbeitet der Betreiber den Vertrag.`);
   }
-  const aktivAb = bereich === "credits" ? heute : `${ab}-01`;
-  return { ok: true, felder, ab, aktivAb, von: vorher, zu: zielWert, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
+  const aktivAb = (bereich === "credits" || istSofortTarifUpgrade || istTarifRuecknahme || istIntelRuecknahme) ? heute : `${ab}-01`;
+  const altBasisNetto = Math.max(0, Math.round(((Number(alt.zwischensumme) || 0) - (Number(alt.festbetrag) || 0)) * 100) / 100);
+  const neuBasisNetto = Math.max(0, Math.round(((Number(neu.zwischensumme) || 0) - (Number(neu.festbetrag) || 0)) * 100) / 100);
+  const upgradeDifferenz = istSofortTarifUpgrade && imJahr(m, jetzt)
+    ? upgradeDifferenzFuerSelbstbuchung(m, AKTUELLE_PREISVERSION, altBasisNetto, neuBasisNetto, heute)
+    : null;
+  if (upgradeDifferenz && objekt(m.preisgestaltung) && objekt(m.preisgestaltung.jahresvorauszahlung)) {
+    const pgVorher = objekt(felder.preisgestaltung) ? felder.preisgestaltung : (objekt(m.preisgestaltung) ? m.preisgestaltung : {});
+    const jAlt = m.preisgestaltung.jahresvorauszahlung;
+    const altVorgemerkt = typeof jAlt.vorgemerkteDifferenzCent === "number" && Number.isSafeInteger(jAlt.vorgemerkteDifferenzCent) && jAlt.vorgemerkteDifferenzCent >= 0
+      ? jAlt.vorgemerkteDifferenzCent
+      : 0;
+    felder = {
+      ...felder,
+      preisgestaltung: {
+        ...pgVorher,
+        jahresvorauszahlung: {
+          ...jAlt,
+          vorgemerkteDifferenzCent: altVorgemerkt + upgradeDifferenz.differenzCent,
+          rechnungErzeugt: false,
+          zahlungAusgeloest: false,
+        },
+      },
+    };
+  }
+  return {
+    ok: true,
+    felder,
+    ab,
+    aktivAb,
+    von: vorher,
+    zu: zielWert,
+    preisAlt: alt.gesamt,
+    preisNeu: neu.gesamt,
+    ...(istSofortTarifUpgrade ? { istUpgrade: true, sofort: true } : {}),
+    ...(istTarifRuecknahme || istIntelRuecknahme ? { istRuecknahme: true } : {}),
+    ...(upgradeDifferenz ? { upgradeDifferenz } : {}),
+  };
 }
 
 /** Die Auswahl für die Oberfläche: je Möglichkeit neuer Gesamtpreis oder der Grund, warum nicht. */
@@ -514,11 +643,27 @@ export function buchungsAngebot(m, k) {
   const registry = k.registry ?? BRANCHENMODULE;
   const option = (bereich, zu, name, aktion = undefined) => {
     const r = buchungRechnen(m, { bereich, zu, ...(aktion ? { aktion } : {}) }, k);
-    return { bereich, zu, name, ...(aktion ? { aktion } : {}),
-      ...(r.ok ? { ab: r.ab, aktivAb: r.aktivAb, preisAlt: r.preisAlt, preisNeu: r.preisNeu } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }) };
+    return {
+      bereich,
+      zu,
+      name,
+      ...(aktion ? { aktion } : {}),
+      ...(r.ok ? {
+        ab: r.ab,
+        aktivAb: r.aktivAb,
+        preisAlt: r.preisAlt,
+        preisNeu: r.preisNeu,
+        ...(r.istUpgrade ? { istUpgrade: true, sofort: true } : {}),
+        ...(r.istRuecknahme ? { istRuecknahme: true } : {}),
+        ...(r.upgradeDifferenz ? { upgradeDifferenz: r.upgradeDifferenz } : {}),
+      } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }),
+    };
   };
   const g = intelligenceImMonat(preisversionImMonat(m, jetzt), m, jetzt);
   const b = intelligenceBuchung(m);
+  const tarifVorgemerkt = Array.isArray(m.tarifVerlauf)
+    && m.tarifVerlauf.some((e) => objekt(e) && ((typeof e.ab === "string" && e.ab > jetzt) || (typeof e.abDatum === "string" && e.abDatum > k.heute)));
+  const intelVorgemerkt = Boolean(b && ((typeof b.ab === "string" && b.ab > jetzt) || (typeof b.bis === "string" && b.bis >= jetzt)));
   const gebucht = Array.isArray(m.pakete) ? m.pakete.filter((x) => typeof x === "string") : [];
   const pkObj = objekt(m.preisgestaltung) && objekt(m.preisgestaltung.paketKuendigungen) ? m.preisgestaltung.paketKuendigungen : {};
   const kuendigungFuer = (id) => {
@@ -554,7 +699,9 @@ export function buchungsAngebot(m, k) {
     ...abbestellOptionen,
   ];
   const optionen = [
+    ...(k.tarifwechsel && tarifVorgemerkt ? [option("tarif", undefined, "Vorgemerkten Tarifwechsel zurücknehmen", "zuruecknehmen")] : []),
     ...(k.tarifwechsel ? v.tarife.filter((t) => t.id !== "individual" && t.id !== tarifImMonat(m, monatNach(jetzt))).map((t) => option("tarif", t.id, `Tarif ${t.name}`)) : []),
+    ...(intelVorgemerkt ? [option("intelligence", undefined, b && b.bis !== undefined ? "Vorgemerkte Intelligence-Kündigung zurücknehmen" : "Vorgemerkte Intelligence-Änderung zurücknehmen", "zuruecknehmen")] : []),
     ...v.intelligence.filter((t) => !(b && b.tarif === t.id && b.bis === undefined)).map((t) => option("intelligence", t.id, t.credits === null ? `${t.name} (auf Anfrage)` : `${t.name}, ${t.credits} Credits je Monat`)),
     ...(b && b.bis === undefined ? [option("intelligence", null, "Intelligence kündigen")] : []),
     ...(g && v.creditZusatzpaket ? [option("credits", undefined, `${v.creditZusatzpaket.credits} Zusatzcredits, einmalig ${v.creditZusatzpaket.preis} € für ${jetzt}`)] : []),
@@ -569,7 +716,7 @@ export function buchungsAngebot(m, k) {
       : []),
     ...paketOptionen,
   ];
-  const tarif = v.tarife.find((t) => t.id === tarifImMonat(m, jetzt));
+  const tarif = v.tarife.find((t) => t.id === tarifImMonat(m, jetzt, k.heute));
   return { hinweis: SELBSTBUCHUNG_HINWEIS, optionen, stand: { monat: jetzt, heute: k.heute, tarif: tarif ? tarif.name : null,
     intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits, nachbuchungCredits: g.nachbuchungEinheiten || 0 } : null,
     pakete: gebucht,
@@ -578,19 +725,27 @@ export function buchungsAngebot(m, k) {
 
 /* ---- Historie ---- */
 const NULL_HASH = "0".repeat(64);
-const hashEintrag = (e) => createHash("sha256").update(JSON.stringify(
-  e.kiDatenschutzZustimmung !== undefined
-    ? [e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher, e.kiDatenschutzZustimmung]
-    : [e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher],
-)).digest("hex");
+const hashEintrag = (e) => {
+  const teile = [e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher];
+  if (e.kiDatenschutzZustimmung !== undefined) teile.push(e.kiDatenschutzZustimmung);
+  if (e.aktivAb !== undefined) teile.push(["aktivAb", e.aktivAb]);
+  if (e.idempotenzSchluessel !== undefined) teile.push(["idempotenzSchluessel", e.idempotenzSchluessel]);
+  if (e.idempotenzSignatur !== undefined) teile.push(["idempotenzSignatur", e.idempotenzSignatur]);
+  if (e.upgradeDifferenz !== undefined) teile.push(["upgradeDifferenz", e.upgradeDifferenz]);
+  return createHash("sha256").update(JSON.stringify(teile)).digest("hex");
+};
 export const historieGueltig = (kette) => Array.isArray(kette) && kette.every((e, i) =>
   !!e && e.nr === i + 1 && e.vorher === (i ? kette[i - 1].hash : NULL_HASH) && e.hash === hashEintrag(e));
 
-/** @param {any[]} kette @param {{ art: string, am: string, person: string, zu?: any, von?: any, ab?: any, preisAlt?: any, preisNeu?: any, kiDatenschutzZustimmung?: any }} f */
+/** @param {any[]} kette @param {{ art: string, am: string, person: string, zu?: any, von?: any, ab?: any, preisAlt?: any, preisNeu?: any, kiDatenschutzZustimmung?: any, aktivAb?: any, idempotenzSchluessel?: string, idempotenzSignatur?: string, upgradeDifferenz?: any }} f */
 export function historieAnhaengen(kette, f) {
   const e = { nr: kette.length + 1, art: f.art, am: f.am, person: f.person, zu: f.zu ?? null, von: f.von ?? null, ab: f.ab ?? null,
     preisAlt: f.preisAlt ?? null, preisNeu: f.preisNeu ?? null, vorher: kette.length ? kette[kette.length - 1].hash : NULL_HASH,
-    ...(f.kiDatenschutzZustimmung !== undefined ? { kiDatenschutzZustimmung: f.kiDatenschutzZustimmung } : {}) };
+    ...(f.kiDatenschutzZustimmung !== undefined ? { kiDatenschutzZustimmung: f.kiDatenschutzZustimmung } : {}),
+    ...(f.aktivAb !== undefined ? { aktivAb: f.aktivAb } : {}),
+    ...(f.idempotenzSchluessel !== undefined ? { idempotenzSchluessel: f.idempotenzSchluessel } : {}),
+    ...(f.idempotenzSignatur !== undefined ? { idempotenzSignatur: f.idempotenzSignatur } : {}),
+    ...(f.upgradeDifferenz !== undefined ? { upgradeDifferenz: f.upgradeDifferenz } : {}) };
   return [...kette, { ...e, hash: hashEintrag(e) }];
 }
 

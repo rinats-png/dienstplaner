@@ -351,6 +351,7 @@ export const selbstbuchungAnfrage = (o, extra = {}) => ({
   bereich: o.bereich,
   ...(o.zu === undefined ? {} : { zu: o.zu }),
   ...(o.bereich === "paket" && (o.aktion === "buchen" || o.aktion === "abbestellen") ? { aktion: o.aktion } : {}),
+  ...((o.bereich === "tarif" || o.bereich === "intelligence") && o.aktion === "zuruecknehmen" ? { aktion: "zuruecknehmen" } : {}),
   ...extra,
 });
 
@@ -364,6 +365,8 @@ function Buchungen({ liste, label }) {
 
 export const selbstbuchungMeldung = (o, ruecknahme = false) => {
   if (!o) return "";
+  if (o.aktion === "zuruecknehmen")
+    return `Vormerkung zurückgenommen (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   if (o.bereich === "paket" && o.aktion === "abbestellen")
     return `Abbestellt zum ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   if (ruecknahme)
@@ -373,6 +376,12 @@ export const selbstbuchungMeldung = (o, ruecknahme = false) => {
     const hatMonat = !!o.ab && name.includes(String(o.ab));
     const zusaetze = ["sofort aktiv", ...(/einmalig/i.test(name) ? [] : ["einmalig"]), "ohne Übertrag"];
     return `Gebucht: ${name}${hatMonat || !o.ab ? "" : ` für ${o.ab}`} (${zusaetze.join(", ")}; Monatsgesamtpreis: ${euroNetto(o.preisNeu)}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
+  }
+  if (o.sofort === true || o.istUpgrade === true) {
+    const diffText = o.upgradeDifferenz && Number.isFinite(Number(o.upgradeDifferenz.differenzEuro))
+      ? `; anteilige Differenz (Jahresvorauszahlung): ${euroNetto(o.upgradeDifferenz.differenzEuro)} für ${o.upgradeDifferenz.restTage}/${o.upgradeDifferenz.gesamtTagePeriode} Tage`
+      : "";
+    return `Gebucht (sofort aktiv ab ${o.aktivAb || o.ab}): ${o.name} (${euroNetto(o.preisNeu)} je Monat${diffText}). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
   }
   return `Gebucht: ${o.name} ab ${o.ab} (${euroNetto(o.preisNeu)} je Monat). Bitte lade die Seite neu, bevor du weiterarbeitest.`;
 };
@@ -386,6 +395,7 @@ export function SelbstbuchungKarte({
   const [daten, setDaten] = useState(vorgabe || null);
   const [ladeFehler, setLadeFehler] = useState(null);
   const [wahl, setWahl] = useState(null);
+  const [idempotenzSchluessel, setIdempotenzSchluessel] = useState("");
   const [zugestimmt, setZugestimmt] = useState(false);
   const [kiDatenschutzZugestimmt, setKiDatenschutzZugestimmt] = useState(false);
   const [meldung, setMeldung] = useState(null);
@@ -422,7 +432,11 @@ export function SelbstbuchungKarte({
   const kiVersion = typeof kiDatenschutzVersion === "string" && kiDatenschutzVersion.trim()
     ? kiDatenschutzVersion.trim()
     : (typeof kiHinweis.version === "string" && kiHinweis.version.trim() ? kiHinweis.version.trim() : KI_DATENSCHUTZ_HINWEIS_VERSION);
-  const waehlen = (o) => { setWahl(o); setZugestimmt(false); setKiDatenschutzZugestimmt(false); setFehler(null); setMeldung(null); };
+  const waehlen = (o) => {
+    setWahl(o);
+    setIdempotenzSchluessel(o ? (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `sb-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`) : "");
+    setZugestimmt(false); setKiDatenschutzZugestimmt(false); setFehler(null); setMeldung(null);
+  };
   const senden = async (o, extra, text) => {
     setFehler(null); setMeldung(null); setLaeuft(true);
     try {
@@ -436,6 +450,7 @@ export function SelbstbuchungKarte({
   const buchungsExtra = () => ({
     gesamtpreis: wahl.preisNeu,
     zugestimmt,
+    ...(idempotenzSchluessel ? { idempotenzSchluessel } : {}),
     ...(wahlKiPflicht ? {
       kiDatenschutzZustimmung: {
         version: kiVersion,
@@ -460,13 +475,13 @@ export function SelbstbuchungKarte({
             <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
             {o.grund
               ? (o.sonderfall ? <Btn kind="quiet" disabled={laeuft} onClick={() => senden(o, { anfrage: true }, "Die Anfrage ist vermerkt.")}>Beim Betreiber anfragen</Btn> : null)
-              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>{o.bereich === "paket" && o.aktion === "abbestellen" ? "Abbestellung prüfen" : istRuecknahme(o) ? "Kündigung zurücknehmen" : "Preis prüfen"}</Btn>}
+              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>{o.aktion === "zuruecknehmen" ? "Vormerkung zurücknehmen" : o.bereich === "paket" && o.aktion === "abbestellen" ? "Abbestellung prüfen" : istRuecknahme(o) ? "Kündigung zurücknehmen" : "Preis prüfen"}</Btn>}
           </li>)}
         </ul>
         {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 10, padding: 14, borderRadius: "var(--v4-r-mittel)", background: "var(--v4-flaeche)", border: "1px solid var(--v4-line)", minWidth: 0 }}>
-          <div style={{ overflowWrap: "anywhere" }}><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : istRuecknahme(wahl) ? "Rücknahme der Kündigung" : "Buchung"} {euroNetto(wahl.preisAlt)}).</div>
+          <div style={{ overflowWrap: "anywhere" }}><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} {wahl.sofort || wahl.istUpgrade ? `sofort ab ${wahl.aktivAb || wahl.ab}` : wahl.bereich === "credits" ? `für den Monat ${wahl.ab}` : wahl.aktion === "zuruecknehmen" ? `nach Rücknahme` : `für jeden Monat ab ${wahl.ab}`} (ohne diese {wahl.aktion === "zuruecknehmen" ? "Rücknahme" : wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellung" : istRuecknahme(wahl) ? "Rücknahme der Kündigung" : "Buchung"} {euroNetto(wahl.preisAlt)}){wahl.upgradeDifferenz && Number.isFinite(Number(wahl.upgradeDifferenz.differenzEuro)) ? ` · Anteilige Upgrade-Differenz (Jahresvorauszahlung): ${euroNetto(wahl.upgradeDifferenz.differenzEuro)} (${wahl.upgradeDifferenz.restTage}/${wahl.upgradeDifferenz.gesamtTagePeriode} Tage)` : ""}.</div>
           <div style={{ fontSize: 13, color: C.dim, overflowWrap: "anywhere" }}>
-            Abrechnungsbeginn: {wahl.ab} · Technische Aktivierung: {wahl.aktivAb || (wahl.bereich === "credits" ? stand.heute || stand.monat : `${wahl.ab}-01`)} · Zahlung per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift (keine automatische Abbuchung).
+            Abrechnungsbeginn: {wahl.ab} · Technische Aktivierung: {wahl.aktivAb || (wahl.bereich === "credits" || wahl.sofort || wahl.istUpgrade ? stand.heute || stand.monat : `${wahl.ab}-01`)} · Zahlung per Rechnung/Überweisung bzw. nach gesonderter Freigabe per SEPA-Lastschrift (keine automatische Abbuchung).
           </div>
           {wahlKiPflicht && (
             <section aria-label={kiHinweis.titel || "KI-Datenschutzhinweis"} data-ki-datenschutz-hinweis="" style={{ display: "grid", gap: 6, padding: 12, borderRadius: "var(--v4-r-klein)", background: "var(--v4-flaeche-still)", border: "1px solid var(--v4-line-soft)", fontSize: 13, lineHeight: 1.5, overflowWrap: "anywhere" }}>
@@ -500,7 +515,7 @@ export function SelbstbuchungKarte({
           )}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
             <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={!kannBuchen} onClick={() => senden(wahl, buchungsExtra(), selbstbuchungMeldung(wahl, istRuecknahme(wahl)))}>{wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
+            <Btn kind="primary" disabled={!kannBuchen} onClick={() => senden(wahl, buchungsExtra(), selbstbuchungMeldung(wahl, istRuecknahme(wahl)))}>{wahl.aktion === "zuruecknehmen" ? "Rücknahme bestätigen" : wahl.bereich === "paket" && wahl.aktion === "abbestellen" ? "Abbestellen bestätigen" : istRuecknahme(wahl) ? "Kündigung zurücknehmen" : "Kostenpflichtig buchen"}</Btn>
           </div>
         </div>}
         {meldung && <div role="status">{meldung}</div>}
