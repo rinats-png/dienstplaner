@@ -96,6 +96,14 @@
       "default": false,
       "quelle": "server/lib/selbstbuchung.mjs, server/lib/betreiber-freigaben.mjs (W-KI-06: explizite Freigabe für GET/POST /api/selbstbuchung zusätzlich zu CENTRIC_VERTRAGSDATEN; Vorgabe false, nur genau true)"
     },
+    "CENTRIC_OP09_HOECHSTSTAND": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/op09-zustellreferenz.mjs (unabhängiger Kettenstand für die Prozessübernahme, keine Versandfreigabe)"
+    },
+    "CENTRIC_OP09_RELEASE": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/op09-zustellreferenz.mjs (vollständige Git-Revision der laufenden App, keine Versandfreigabe)"
+    },
     "CENTRIC_SLA_WARTUNGSMAIL": {
       "klasse": "schalter-aus",
       "typ": "boolean",

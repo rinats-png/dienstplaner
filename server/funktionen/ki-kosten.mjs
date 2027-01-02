@@ -69,6 +69,12 @@ import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
 import { geminiLaufzeitStatus } from "../lib/intelligence/transport/gemini-status.mjs";
 import { MIKRO_JE_EURO } from "../lib/intelligence/credits-vorgaben.mjs";
+import { istProduktion } from "../lib/umgebung.mjs";
+import { qaModusAktiv } from "../lib/qa-raum.mjs";
+import { randomBytes } from "node:crypto";
+import { sendePush } from "../lib/webpush.mjs";
+import { historieAendern } from "../lib/alarm-historie.mjs";
+import { pilotWarnungenBearbeiten } from "../lib/intelligence/monitoring/pilot-budget.mjs";
 import { kanaeleSender, kundenAdressenAusStore } from "../lib/alarm-kanaele.mjs";
 import {
   PILOT_ANFRAGE_ENTSCHEIDUNGEN,
@@ -169,8 +175,6 @@ const PILOT_TEXT_MAX_GRUND = 500;
 const PILOT_TEXT_MAX_KOMMENTAR = 1000;
 const PILOT_MAX_CREDITS = 100_000_000;
 const PILOT_MAX_MIKRO_EURO = 1_000_000_000_000;
-const PILOT_ALARM_DEDUP_PRAEFIX = "ki:pilot:alarm-dedup:";
-const PILOT_ALARM_DEDUP_MS = 60 * 60 * 1000;
 const PILOT_BETREIBER_AKTIONEN_SET = new Set(PILOT_BETREIBER_AKTIONEN);
 const PILOT_ANFRAGE_ENTSCHEIDUNGEN_SET = new Set(PILOT_ANFRAGE_ENTSCHEIDUNGEN);
 const PILOT_KONFIG_ERLAUBTE_KEYS = new Set([
@@ -777,6 +781,7 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
       googleSynchronisiert: Boolean(googleAbgleich && googleAbgleich.googleSynchronisiert === true),
       ...(Array.isArray(budgetErgebnis?.budgetEbenen) ? { budgetEbenen: budgetErgebnis.budgetEbenen } : {}),
       ...(budgetErgebnis?.kapazitaet ? { kapazitaet: budgetErgebnis.kapazitaet } : {}),
+      kostenTrennung: baueKostenTrennung({ verbrauch, kunden, qa: Boolean(qa) }),
     }), 200);
   } catch (e) {
     return modulFehlerAntwort(e);
@@ -1477,89 +1482,239 @@ export async function kiKostenPraxistestBudgetHandler(req, deps = {}) {
 }
 
 /**
- * Deduplizierter, neutraler Betreiber-Alarm für Laufzeit-Schwellenübergänge (75/90/100 %)
- * aus `pilotBudgetAbrechnen().warnungenNeu`. Sendet niemals Testmeldungen; Mail und Push
- * laufen ausschließlich über die bestehenden Allowlist- und Env-Prüfungen in `alarm-kanaele.mjs`.
+ * Strikt getrennte Kostenzuordnung für die Betreiberkonsole (§ 10).
+ * Verhindert jede Vermischung von Pilotbudget, KI-Verbrauch, Tarifkosten,
+ * Kundenbudgets und allgemeinen (nicht über KI-Metering erfassten) Betriebskosten.
+ * Insbesondere darf die 400-€-Gesamtgrenze nie als vollständig überwacht gelten,
+ * solange Nicht-KI-Betriebskosten nicht gemessen werden.
  */
-export async function pilotSchwellenAlarmSenden(centricStore, warnungenNeu, deps = {}) {
-  if (!centricStore || typeof centricStore.get !== "function" || !Array.isArray(warnungenNeu) || warnungenNeu.length === 0) {
-    return { gesendet: 0 };
+export function baueKostenTrennung({ pilotUebersicht = null, verbrauch = null, kunden = null, qa = false } = {}) {
+  const gesamtLimit = qa
+    ? null
+    : (pilotUebersicht && Number.isSafeInteger(pilotUebersicht.gesamtBetriebsLimitMikroEuro)
+      ? pilotUebersicht.gesamtBetriebsLimitMikroEuro
+      : null);
+  const monatsLimit = qa
+    ? null
+    : (pilotUebersicht && Number.isSafeInteger(pilotUebersicht.globalesMonatsLimitMikroEuro)
+      ? pilotUebersicht.globalesMonatsLimitMikroEuro
+      : null);
+  return Object.freeze({
+    pilotbudget: Object.freeze({
+      erfasst: !qa && Boolean(pilotUebersicht),
+      gesamtBetriebsLimitMikroEuro: gesamtLimit,
+      globalesMonatsLimitMikroEuro: monatsLimit,
+      hinweis: "BE-24-Pilotbudget (2.500 Credits / 20 € / 60 Tage je Pilotbetrieb, 100 € globaler Monat Europe/Berlin). Getrennt von Kundenbudgets, Tarifkosten und allgemeinen Betriebskosten.",
+    }),
+    kiVerbrauch: Object.freeze({
+      erfasst: Boolean(verbrauch),
+      hinweis: "Gemessene bzw. geschätzte KI-API-Nutzung; getrennt von Tarifpreisen, Kundenbudgets und allgemeinen Betriebskosten.",
+    }),
+    tarifkosten: Object.freeze({
+      erfasst: false,
+      status: "getrennt_von_api_kosten",
+      hinweis: "Vertragliche Tarifpreise bzw. Erlöse werden strikt getrennt von tatsächlichen KI-API-Kosten geführt.",
+    }),
+    kundenbudgets: Object.freeze({
+      erfasst: Boolean(kunden),
+      hinweis: "Reguläre Kunden-KI-Budgets sind strikt vom BE-24-Pilotbudget getrennt.",
+    }),
+    allgemeineBetriebskosten: Object.freeze({
+      erfasst: false,
+      status: "nicht_gemessen",
+      betragMikroEuro: null,
+      hinweis: "Nicht-KI-Betriebskosten (z. B. Hosting, E-Mail, Sicherungen, Domains) werden nicht durch das KI-Kosten-Monitoring gemessen.",
+    }),
+    gesamtdeckelVollstaendigUeberwacht: false,
+    gesamtdeckelHinweis: "Die 400-€-Gesamtgrenze (gesamtBetriebsLimitMikroEuro) deckt ausschließlich erfasste Pilot-/KI-API-Kosten ab. Allgemeine CENTRIC-Betriebskosten außerhalb der KI-Messung sind ungemessen; die Gesamtgrenze gilt daher nicht als vollständig überwacht.",
+  });
+}
+
+async function pilotMeldung(senden, stufe, bereich, betroffen, zeitIso) {
+  const schweregrad = stufe >= 100 ? "kritisch" : "warnung";
+  const uiCode = stufe >= 100 ? "BUDGET_100" : (stufe === 90 ? "BUDGET_90" : undefined);
+  const status = stufe >= 100
+    ? "Akute Blockade (100 %)"
+    : (stufe >= 90 ? "Schwellenwarnung (90 %)" : "Hinweis (75 %)");
+  return senden({
+    dienst: "CENTRIC",
+    art: `ki-pilot-budget-${stufe}`,
+    stufe: schweregrad,
+    betroffen,
+    zeit: zeitIso,
+    kiPayload: {
+      schweregrad,
+      ...(uiCode ? { uiCode } : {}),
+      status,
+      titel: `KI-Pilotbudget-Schwelle ${stufe} % erreicht`,
+      kurztext: bereich === "global_monat"
+        ? `Das globale monatliche KI-Pilotbudget (Europe/Berlin, nur KI-API-Kosten — ohne allgemeine Betriebskosten) hat die Schwelle von ${stufe} % erreicht.`
+        : `Ein KI-Pilotbetrieb hat die Budgetschwelle von ${stufe} % erreicht (maßgeblich ist der höhere Anteil von Credits oder API-Kosten).`,
+      empfehlung: "Bitte Einzelheiten in der Betreiberkonsole unter KI-Kosten / Pilotbudgets prüfen und die Meldung persönlich bestätigen.",
+      standIso: zeitIso,
+      schwelleProzent: stufe,
+    },
+  });
+}
+
+function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate, jetztIso }) {
+  const offen = h.ereignisse.find((e) => e.kennung === kennung && !e.ende);
+  if (offen) {
+    offen.zuletzt = jetztIso;
+    const prev = offen.kanalAnnahme && typeof offen.kanalAnnahme === "object" ? offen.kanalAnnahme : {};
+    const merged = { ...prev, ...kanalUpdate };
+    offen.kanalAnnahme = merged;
+    offen.persoenlicherEmpfang = Boolean(offen.quittiert);
+    offen.zustellzustand = (merged.mail === "unklar" || merged.push === "unklar")
+      ? "klaerung_offen"
+      : (merged.mail === "angenommen" && merged.push === "angenommen" ? "angenommen" : "ausstehend");
+    return;
   }
-  const jetztMs = jetztMsAus(deps);
-  const senden = (deps && typeof deps.alarmSender === "function")
-    ? deps.alarmSender
-    : kanaeleSender({
-      store: centricStore,
-      kundenAdressenLaden: () => kundenAdressenAusStore(centricStore),
-    });
-  const unterSperre = sperreAus(deps);
-  let gesendet = 0;
+  const stufeText = stufe >= 100 ? "kritisch" : "warnung";
+  const merged = { mail: "nicht_eingerichtet", push: "nicht_eingerichtet", ...kanalUpdate };
+  h.ereignisse.unshift({
+    id: randomBytes(8).toString("hex"),
+    kennung,
+    stufe: stufeText,
+    beginn: zeitIso,
+    stufeSeit: zeitIso,
+    zuletzt: jetztIso,
+    ende: null,
+    anzahl: 1,
+    quittiert: null,
+    eskaliert: 0,
+    eskaliertUm: null,
+    kanalAnnahme: merged,
+    persoenlicherEmpfang: false,
+    zustellzustand: (merged.mail === "unklar" || merged.push === "unklar")
+      ? "klaerung_offen"
+      : (merged.mail === "angenommen" && merged.push === "angenommen" ? "angenommen" : "ausstehend"),
+  });
+}
 
-  for (const w of warnungenNeu) {
-    if (!w || typeof w !== "object") continue;
-    const stufe = w.stufe;
-    if (stufe !== 75 && stufe !== 90 && stufe !== 100) continue;
-    const bereich = w.bereich === "global_monat" ? "global_monat" : (w.bereich === "betrieb" ? "betrieb" : null);
-    if (!bereich) continue;
+// Ausschließlich serverinterner Aufruf aus dem einzigen Überwachungstakt (`gesund.mjs`).
+// Keine HTTP-Daten und kein Webhook. Nur der tatsächliche Kanaladapter darf einen Ausgang quittieren.
+// Alle berechtigten Android-Push-Geräte laufen gebündelt in genau einer `kanal("push", ...)`-Klammer.
+export async function pilotWarnTakt(store, stop) {
+  if (!istProduktion() || qaModusAktiv() || process.env.CENTRIC_PROBECONTAINER === "ja" || stop()) return;
+  await pilotWarnungenBearbeiten(store, async (w, kanal) => {
+    const bereich = w.bereich === "betrieb" ? "betrieb" : "global-monat";
+    const kennung = `ki-pilotbudget:${bereich}:${w.stufe}`;
+    const kanalUpdate = {};
+    let mailAufgerufen = false;
+    let pushAufgerufen = false;
 
-    let dedupSuffix;
-    let betroffen;
-    if (bereich === "global_monat") {
-      const monat = typeof w.monat === "string" && MONAT_RE.test(w.monat) ? w.monat : betriebstag(new Date(jetztMs)).slice(0, 7);
-      dedupSuffix = `global:${monat}:${stufe}`;
-      betroffen = [`ki-pilotbudget:global-monat:${stufe}`];
-    } else {
-      const raum = typeof w.raum === "string" && MANDANT_ID_RE.test(w.raum) ? w.raum : "";
-      const mandantId = typeof w.mandantId === "string" && MANDANT_ID_RE.test(w.mandantId) ? w.mandantId : "";
-      if (!raum || !mandantId) continue;
-      dedupSuffix = `betrieb:${raum}:${mandantId}:${stufe}`;
-      betroffen = [`ki-pilotbudget:betrieb:${stufe}`];
-    }
-
-    const dedupKey = `${PILOT_ALARM_DEDUP_PRAEFIX}${dedupSuffix}`;
-    let darfSenden = false;
-    try {
-      darfSenden = await unterSperre(PILOT_KONFIG_LOCK, async () => {
-        const alt = await centricStore.get(dedupKey, { type: "json" }).catch(() => null);
-        const zuletztMs = alt && typeof alt.am === "string" ? Date.parse(alt.am) : NaN;
-        if (Number.isFinite(zuletztMs) && jetztMs - zuletztMs < PILOT_ALARM_DEDUP_MS) return false;
-        if (typeof centricStore.setJSON === "function") {
-          await centricStore.setJSON(dedupKey, { am: new Date(jetztMs).toISOString(), stufe, bereich });
+    const senden = kanaeleSender({
+      store,
+      webhook: null,
+      kundenAdressenLaden: () => kundenAdressenAusStore(store),
+      nurAndroidPush: true,
+      mailAusfuehren: async (ausfuehren) => {
+        const ergebnis = await kanal("mail", async () => {
+          mailAufgerufen = true;
+          return ausfuehren();
+        });
+        if (mailAufgerufen) {
+          kanalUpdate.mail = ergebnis?.trocken === true
+            ? "trocken"
+            : (ergebnis?.ok === true
+              ? "angenommen"
+              : (["konfiguration", "gesperrt", "erloschen"].includes(ergebnis?.klasse) ? ergebnis.klasse : "unklar"));
         }
-        return true;
-      });
-    } catch {
-      darfSenden = false;
-    }
-    if (!darfSenden) continue;
+        return ergebnis;
+      },
+      pushBatch: async (geraete, titel, text, pfad, opt) => {
+        let erloschenListe = [];
+        const ergebnis = await kanal("push", async () => {
+          pushAufgerufen = true;
+          let angenommen = 0;
+          let trocken = 0;
+          let gesperrt = 0;
+          let konfiguration = 0;
+          let unklar = 0;
+          for (const g of geraete) {
+            if (stop()) {
+              unklar += 1;
+              continue;
+            }
+            let r;
+            try {
+              r = await sendePush(g, titel, text, pfad, opt);
+            } catch {
+              unklar += 1;
+              continue;
+            }
+            if (r && r.trocken === true) trocken += 1;
+            else if (r && r.ok === true) angenommen += 1;
+            else if (r && r.erloschen === true) erloschenListe.push(g.endpoint);
+            else if (r && r.klasse === "gesperrt") gesperrt += 1;
+            else if (r && r.klasse === "konfiguration") konfiguration += 1;
+            else unklar += 1;
+          }
+          if (erloschenListe.length) {
+            await historieAendern(store, (h) => {
+              h.push = h.push.filter((g) => !erloschenListe.includes(g.endpoint));
+            }).catch(() => {});
+          }
+          if (angenommen === geraete.length) return { ok: true };
+          if (angenommen === 0 && unklar === 0) {
+            if (trocken > 0) return { ok: true, trocken: true };
+            if (erloschenListe.length === geraete.length) return { ok: false, klasse: "erloschen" };
+            if (gesperrt > 0) return { ok: false, klasse: "gesperrt" };
+            return { ok: false, klasse: "konfiguration" };
+          }
+          return { ok: false, klasse: "unklar" };
+        });
+        if (pushAufgerufen) {
+          kanalUpdate.push = ergebnis?.trocken === true
+            ? "trocken"
+            : (ergebnis?.ok === true
+              ? "angenommen"
+              : (["konfiguration", "gesperrt", "erloschen"].includes(ergebnis?.klasse) ? ergebnis.klasse : "unklar"));
+        }
+        return { ...ergebnis, erloschenAnzahl: erloschenListe.length };
+      },
+    });
 
-    const schweregrad = stufe >= 100 ? "kritisch" : "warnung";
-    const zeitIso = typeof w.am === "string" && !Number.isNaN(Date.parse(w.am)) ? w.am : new Date(jetztMs).toISOString();
-    try {
-      await senden({
-        dienst: "CENTRIC",
-        art: `ki-pilot-budget-${stufe}`,
-        stufe: schweregrad,
-        betroffen,
-        zeit: zeitIso,
-        kiPayload: {
-          schweregrad,
-          uiCode: stufe >= 100 ? "BUDGET_100" : "BUDGET_90",
-          titel: `KI-Pilotbudget-Schwelle ${stufe} % erreicht`,
-          kurztext: bereich === "global_monat"
-            ? `Das globale monatliche KI-Pilotbudget hat die Schwelle von ${stufe} % erreicht.`
-            : `Ein KI-Pilotbetrieb hat die Budgetschwelle von ${stufe} % erreicht.`,
-          empfehlung: "Bitte Einzelheiten in der Betreiberkonsole unter KI-Kosten / Pilotbudgets prüfen.",
-          standIso: zeitIso,
-          schwelleProzent: stufe,
-        },
-      });
-      gesendet += 1;
-    } catch {
-      console.error("[ki-kosten] Pilot-Schwellenalarm konnte nicht zugestellt werden");
+    const versand = await pilotMeldung(senden, w.stufe, w.bereich, [kennung], w.am);
+    if (!mailAufgerufen && versand?.kanalAnnahme?.mail && ["nicht_eingerichtet", "abgelehnt"].includes(versand.kanalAnnahme.mail)) {
+      kanalUpdate.mail = versand.kanalAnnahme.mail;
     }
+    if (!pushAufgerufen && versand?.kanalAnnahme?.push && ["nicht_eingerichtet", "abgelehnt"].includes(versand.kanalAnnahme.push)) {
+      kanalUpdate.push = versand.kanalAnnahme.push;
+    }
+
+    const zeitIso = typeof w.am === "string" && !Number.isNaN(Date.parse(w.am)) ? w.am : new Date().toISOString();
+    const jetztIso = new Date().toISOString();
+    await historieAendern(store, (h) => {
+      pilotWarnungInHistorieMerken(h, { kennung, stufe: w.stufe, zeitIso, kanalUpdate, jetztIso });
+    }).catch(() => {
+      console.error("[BE24] Ereignisprotokoll für Budgetwarnung konnte nicht fortgeschrieben werden.");
+    });
+
+    await protokoll(
+      "ki-kosten",
+      kennung,
+      (kanalUpdate.mail === "unklar" || kanalUpdate.push === "unklar") ? "unklar" : "ok",
+      `pilot-warnung: stufe=${w.stufe} bereich=${bereich} mail=${kanalUpdate.mail || "unveraendert"} push=${kanalUpdate.push || "unveraendert"} persoenlicherEmpfang=false`,
+      { rolle: "system" },
+    ).catch(() => {});
+  }, stop);
+}
+
+/**
+ * Kompatibilitätshülle ohne Direktversand (§ 10):
+ * BE-24-Schwellenwarnungen (75/90/100 %) werden ausschließlich über `pilotWarnTakt`
+ * im einzigen vorhandenen Überwachungstakt (`server/lib/gesund.mjs`) aus dem
+ * persistierten `warnAusgang`-Zustand versendet. Kein zweiter Versandweg und
+ * keine vorzeitigen Deduplizierungsmarker.
+ */
+export async function pilotSchwellenAlarmSenden(_centricStore, warnungenNeu, deps = {}) {
+  const anzahl = Array.isArray(warnungenNeu) ? warnungenNeu.length : 0;
+  if (anzahl > 0) {
+    await auditSchreiben(deps, "system", "delegiert", `pilot-schwellenalarm: ${anzahl} an einzelnen Überwachungstakt delegiert`);
   }
-  return { gesendet };
+  return { gesendet: 0, delegiertAnTakt: true, grund: "einzel_ueberwachungstakt" };
 }
 
 function pilotStoreAus(auth, deps) {
@@ -1674,7 +1829,7 @@ export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
         ? uebersicht.piloten.filter((p) => p && p.raum === qa.raum && qa.allowedMandantIds.has(p.mandantId))
         : [];
       const warnungenUndSperrgruende = Array.isArray(uebersicht.warnungenUndSperrgruende)
-        ? uebersicht.warnungenUndSperrgruende.filter((w) => w && w.ebene === "betrieb" && w.raum === qa.raum && qa.allowedMandantIds.has(w.mandantId))
+        ? uebersicht.warnungenUndSperrgruende.filter((w) => w && w.ebene === "betrieb" && "raum" in w && w.raum === qa.raum && "mandantId" in w && typeof w.mandantId === "string" && qa.allowedMandantIds.has(w.mandantId))
         : [];
       const aktivePiloten = piloten.filter((p) => !p.abgelaufen && !p.pausiert).length;
       const abgelaufenePiloten = piloten.filter((p) => p.abgelaufen).length;
@@ -1715,12 +1870,14 @@ export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
         warnungenUndSperrgruende,
         globalPausiert: uebersicht.globalPausiert,
         piloten,
+        kostenTrennung: baueKostenTrennung({ qa: true }),
       }), 200);
     }
     return jsonAntwort(ausgabeBereinigen({
       ...uebersicht,
       ok: true,
       standTag: betriebstag(new Date(jetztMs)),
+      kostenTrennung: baueKostenTrennung({ pilotUebersicht: uebersicht, qa: false }),
     }), 200);
   } catch (e) {
     return modulFehlerAntwort(e);
@@ -1749,7 +1906,9 @@ export async function kiKostenPilotExportHandler(req, deps = {}) {
     });
     if (!exportErg || exportErg.ok !== true) return pilotFehlerAntwort(exportErg);
     const datumMarke = betriebstag(new Date(jetztMs));
-    const rohDaten = exportErg.daten && typeof exportErg.daten === "object" ? exportErg.daten : {};
+    const rohDaten = /** @type {Record<string, any>} */ (
+      "daten" in exportErg && exportErg.daten && typeof exportErg.daten === "object" ? exportErg.daten : {}
+    );
     const piloten = Array.isArray(rohDaten.piloten)
       ? (qa
         ? rohDaten.piloten.filter((p) => p && p.raum === qa.raum && qa.allowedMandantIds.has(p.mandantId))
@@ -1777,12 +1936,22 @@ export async function kiKostenPilotExportHandler(req, deps = {}) {
       });
     }
     const dateiname = sichererExportDateiname(
-      exportErg.dateiname || `ki-pilotbudget-${datumMarke}.json`,
+      ("dateiname" in exportErg && typeof exportErg.dateiname === "string" && exportErg.dateiname) || `ki-pilotbudget-${datumMarke}.json`,
       `ki-pilotbudget-${datumMarke}.json`,
     );
     const nutzlast = qa
-      ? { standIso: rohDaten.standIso ?? new Date(jetztMs).toISOString(), piloten: bereinigtePiloten, anfragen: ausgabeBereinigen(anfragen) }
-      : ausgabeBereinigen({ ...rohDaten, piloten: bereinigtePiloten, anfragen });
+      ? {
+        standIso: rohDaten.standIso ?? new Date(jetztMs).toISOString(),
+        piloten: bereinigtePiloten,
+        anfragen: ausgabeBereinigen(anfragen),
+        kostenTrennung: baueKostenTrennung({ qa: true }),
+      }
+      : ausgabeBereinigen({
+        ...rohDaten,
+        piloten: bereinigtePiloten,
+        anfragen,
+        kostenTrennung: baueKostenTrennung({ pilotUebersicht: rohDaten, qa: false }),
+      });
     return new Response(JSON.stringify({ ok: true, standTag: datumMarke, daten: nutzlast }), {
       status: 200,
       headers: {
@@ -1883,13 +2052,13 @@ export async function kiKostenPilotKonfigHandler(req, deps = {}) {
   }
   const eingabe = { von: auth.kennung, begruendung: begr.wert, jetzt: () => jetztMs };
   const geaenderteFelder = [];
-  for (const [feld, max] of [
+  for (const [feld, max] of /** @type {Array<[string, number]>} */ ([
     ["standardCredits", PILOT_MAX_CREDITS],
     ["standardKostenLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
     ["globalesMonatsLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
     ["gesamtBetriebsLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
     ["zugewiesenePilotFinanzierungMikroEuro", PILOT_MAX_MIKRO_EURO],
-  ]) {
+  ])) {
     if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === undefined) continue;
     const p = pilotIntPruefen(rumpf[feld], { max, pflicht: true });
     if (!p.ok) return jsonAntwort({ fehler: `Ungültiger Ganzzahlwert für ${feld}.`, code: "KI_PILOT_EINGABE" }, 400);

@@ -1,6 +1,7 @@
 /* Gleicher Zustelltakt und dieselben Transportwege wie für Betriebsmeldungen.
    Eine persistierte Übernahme ist vor dem ersten Netzaufruf verpflichtend.
    Unklarer Ausgang wird nie durch einen zweiten Versand aufgelöst. */
+import { einmalZustellen, zustellreferenzBereit } from "./op09-zustellreferenz.mjs";
 import { qaModusAktiv } from "./qa-raum.mjs";
 import { vertragsdatenAn } from "./schalter.mjs";
 import { freigegebeneUnterlagen } from "./vertragsannahme.mjs";
@@ -70,12 +71,13 @@ async function zustellen(store, key, id, auftrag) {
       || !faellig(a, ctx.heute).some(o => o.tag === auftrag.tag && o.kanal === auftrag.kanal)) return;
     const sende = await vorbereiten(store, ctx, a, auftrag.kanal);
     if (!sende) return;
+    await zustellreferenzBereit();
     a.versand[merkmal] = { am: new Date().toISOString(), status: "ungeklärt" };
     await store.setJSON(key, ctx.daten);
     return sende;
   });
   if (!sendung) return;
-  const ergebnis = await sendung();
+  const ergebnis = await einmalZustellen(["preis", key, id, merkmal], sendung);
   await unterRaumsperre(raum, async () => {
     const daten = await store.get(key, { type: "json" });
     const vermerk = daten?.angebote.find(e => e.id === id)?.versand[merkmal];
@@ -153,6 +155,7 @@ async function unterauftraegeErinnern(store, bis, abbruch) {
           if (verlauf[stufe]) return;
           if (stufe !== "erst" && (verlauf.erst?.status !== "Transport angenommen"
             || verlauf.erst.inhalt !== e.rechtsfreigabe.inhalt || verlauf.erst.kontakt !== fingerabdruck([id, an]))) return;
+          await zustellreferenzBereit();
           verlauf[stufe] = { am: new Date().toISOString(), status: "ungeklärt", inhalt: e.rechtsfreigabe.inhalt,
             nachweis: e.rechtsfreigabe.nachweis, kontakt: fingerabdruck([id, an]) };
           await store.setJSON(ctx.key, daten);
@@ -162,8 +165,9 @@ async function unterauftraegeErinnern(store, bis, abbruch) {
         const text = ["Unternehmen: " + e.dienstleister, "Aufgabe: " + e.zweck, "Datenarten: " + e.verarbeitung,
           "Verarbeitungsländer: " + e.speicherregion, "Übermittlungsgrundlage: " + e.datenschutzgrundlage,
           "Geplanter Beginn: " + e.geplantAm, "Widerspruchsweg: " + e.einspruch].join("\n");
-        const r = await sendeMail(sendung.an, sendung.stufe === "erst"
-          ? "CENTRIC · Ankündigung eines Unterauftragsverarbeiters" : "CENTRIC · Erinnerung zum Unterauftrag", text);
+        const r = await einmalZustellen(["avv", sendung.key, sendung.schluessel, sendung.stufe],
+          () => sendeMail(sendung.an, sendung.stufe === "erst"
+            ? "CENTRIC · Ankündigung eines Unterauftragsverarbeiters" : "CENTRIC · Erinnerung zum Unterauftrag", text));
         await unterRaumsperre(raum, async () => {
           const daten = await store.get(sendung.key, { type: "json" });
           const beleg = daten?.unterauftraege?.[sendung.schluessel]?.[sendung.stufe];

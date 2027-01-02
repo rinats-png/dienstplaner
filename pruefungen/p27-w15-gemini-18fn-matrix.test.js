@@ -261,6 +261,7 @@ function erzeugeTestUmgebung({
     tarifFuer,
     betriebAktiv,
     funktionenFreigegeben: [...ALLE_18_FUNKTIONEN],
+    pilotBudgetStore: { get: async () => null, setJSON: async () => {}, list: async () => ({ blobs: [] }) },
     senke: async (e) => { senkeEvents.push(e); },
     startStand,
     jetzt: () => JETZT_MS,

@@ -26,6 +26,8 @@ const NAMEN = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz", s
   fehler: "Fehlerhäufung", anmeldebremse: "Anmeldeflut", planer: "Planungsrechnung", zustellung: "Zustellung",
   bestandgroesse: "Bestandsgröße", kapazitaet: "Kapazität", schluessel: "Schlüsselepoche", zustand: "Zustandsverzeichnis",
   widerrufbuch: "Widerrufbuch", kontowiderrufbuch: "Konto-Widerrufbuch", widerrufbuchsicherung: "Sicherung der Widerrufbücher",
+  op09zustellung: "OP-09 · Zustellreferenz und Versandstatus prüfen",
+  "ki-pilotbudget": "KI-Pilotbudget",
   umgebung: "Umgebung", verwalter: "Verwalterzugang", zugangseintraege: "Zugangseinträge" };
 export const pruefName = (k) => NAMEN[k] || k;
 

@@ -319,16 +319,27 @@ function ebeneGuthaben(def, roh) {
  */
 export function pilotBudgetBewerten(roh) {
   if (!istObjekt(roh)) return null;
+  const datenFehler = roh.ok === false
+    || (typeof roh.fehlerStatus === "string" && roh.fehlerStatus.length > 0)
+    || istGanzPositiv(roh.lesefehlerAnzahl);
+  const abgleichDifferenzenAnzahl = Array.isArray(roh.abgleichDifferenzen)
+    ? roh.abgleichDifferenzen.length
+    : (istGanzNichtNegativ(roh.abgleichDifferenzenAnzahl) ? roh.abgleichDifferenzenAnzahl : 0);
+  const abgleichOffen = roh.abgleichOffen === true || abgleichDifferenzenAnzahl > 0;
   const monatsVerbraucht = istGanzNichtNegativ(roh.kostenMonatMikroEuro) ? roh.kostenMonatMikroEuro : null;
   const monatsLimit = istGanzPositiv(roh.globalesMonatsLimitMikroEuro) ? roh.globalesMonatsLimitMikroEuro : null;
   const gesamtVerbraucht = istGanzNichtNegativ(roh.kostenSeitBeginnMikroEuro) ? roh.kostenSeitBeginnMikroEuro : null;
   const gesamtLimit = istGanzPositiv(roh.gesamtBetriebsLimitMikroEuro) ? roh.gesamtBetriebsLimitMikroEuro : null;
-  const monatsReserviert = istGanzNichtNegativ(roh.reserviertMonatMikroEuro) ? roh.reserviertMonatMikroEuro : 0;
-  const gesamtReserviert = istGanzNichtNegativ(roh.reserviertGesamtMikroEuro) ? roh.reserviertGesamtMikroEuro : 0;
-  const monatsBelegt = monatsVerbraucht !== null && Number.isSafeInteger(monatsVerbraucht + monatsReserviert)
+  const monatsReserviert = roh.reserviertMonatMikroEuro === undefined
+    ? 0
+    : (istGanzNichtNegativ(roh.reserviertMonatMikroEuro) ? roh.reserviertMonatMikroEuro : null);
+  const gesamtReserviert = roh.reserviertGesamtMikroEuro === undefined
+    ? 0
+    : (istGanzNichtNegativ(roh.reserviertGesamtMikroEuro) ? roh.reserviertGesamtMikroEuro : null);
+  const monatsBelegt = monatsVerbraucht !== null && monatsReserviert !== null && Number.isSafeInteger(monatsVerbraucht + monatsReserviert)
     ? monatsVerbraucht + monatsReserviert
     : null;
-  const gesamtBelegt = gesamtVerbraucht !== null && Number.isSafeInteger(gesamtVerbraucht + gesamtReserviert)
+  const gesamtBelegt = gesamtVerbraucht !== null && gesamtReserviert !== null && Number.isSafeInteger(gesamtVerbraucht + gesamtReserviert)
     ? gesamtVerbraucht + gesamtReserviert
     : null;
   const monatsStufen = monatsBelegt !== null && monatsLimit !== null
@@ -337,18 +348,24 @@ export function pilotBudgetBewerten(roh) {
   const gesamtStufen = gesamtBelegt !== null && gesamtLimit !== null
     ? warnstufenAuswerten(gesamtBelegt, gesamtLimit)
     : null;
-  const finanzierungMikro = istGanzNichtNegativ(roh.zugewiesenePilotFinanzierungMikroEuro)
-    ? roh.zugewiesenePilotFinanzierungMikroEuro
-    : null;
-  const finanzierungFehlt = typeof roh.finanzierungFehlt === "boolean"
-    ? roh.finanzierungFehlt
-    : (finanzierungMikro !== null ? finanzierungMikro <= 0 : null);
+  const finanzierungMikro = datenFehler && !istGanzPositiv(roh.zugewiesenePilotFinanzierungMikroEuro)
+    ? null
+    : (istGanzNichtNegativ(roh.zugewiesenePilotFinanzierungMikroEuro)
+      ? roh.zugewiesenePilotFinanzierungMikroEuro
+      : null);
+  const finanzierungFehlt = datenFehler && finanzierungMikro === null
+    ? null
+    : (typeof roh.finanzierungFehlt === "boolean"
+      ? roh.finanzierungFehlt
+      : (finanzierungMikro !== null ? finanzierungMikro <= 0 : null));
   const globalPausiert = typeof roh.globalPausiert === "boolean" ? roh.globalPausiert : null;
 
   let rang = 0;
   if (monatsStufen && (STUFE_RANG[monatsStufen.status] || 0) > rang) rang = STUFE_RANG[monatsStufen.status];
   if (gesamtStufen && (STUFE_RANG[gesamtStufen.status] || 0) > rang) rang = STUFE_RANG[gesamtStufen.status];
-  if (finanzierungFehlt === true || globalPausiert === true) rang = Math.max(rang, STUFE_RANG.kritisch);
+  if (datenFehler || abgleichOffen || finanzierungFehlt === true || globalPausiert === true) {
+    rang = Math.max(rang, STUFE_RANG.kritisch);
+  }
   const status = rang === STUFE_RANG.kritisch
     ? "kritisch"
     : rang === STUFE_RANG.warnung
@@ -358,7 +375,9 @@ export function pilotBudgetBewerten(roh) {
         : (monatsStufen || gesamtStufen ? "ok" : "unbekannt");
 
   let hinweis = null;
-  if (globalPausiert === true) hinweis = "Pilot-KI-Nutzung ist global pausiert.";
+  if (datenFehler) hinweis = "Pilotbudget-Stand konnte nicht vollständig gelesen werden (fail-closed gesperrt).";
+  else if (abgleichOffen) hinweis = "Ungeklärte Buchungsdifferenz im Pilotbudget (Abstimmung erforderlich; keine weiteren ungedeckten Aufrufe).";
+  else if (globalPausiert === true) hinweis = "Pilot-KI-Nutzung ist global pausiert.";
   else if (finanzierungFehlt === true) hinweis = "Keine Pilotfinanzierung zugewiesen (fail-closed gesperrt).";
   else if (monatsStufen?.warnstufe === 100 || gesamtStufen?.warnstufe === 100) {
     hinweis = "Pilotbudget-Obergrenze erreicht oder überschritten. Keine automatische Erhöhung.";
@@ -390,6 +409,11 @@ export function pilotBudgetBewerten(roh) {
       ? roh.rechnerischeUeberbelegungMikroEuro
       : null,
     globalPausiert,
+    datenFehler,
+    fehlerGrund: textOderNull(roh.grund || roh.fehlerStatus),
+    lesefehlerAnzahl: istGanzNichtNegativ(roh.lesefehlerAnzahl) ? roh.lesefehlerAnzahl : 0,
+    abgleichOffen,
+    abgleichDifferenzenAnzahl,
     status,
     hinweis,
   });

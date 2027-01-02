@@ -238,6 +238,9 @@ function normalisiereGlobalMonat(roh, monat) {
     reserviertMikroEuro: sicherNichtNegInt(roh.reserviertMikroEuro) ? roh.reserviertMikroEuro : 0,
     verbrauchtCredits: sicherNichtNegInt(roh.verbrauchtCredits) ? roh.verbrauchtCredits : 0,
     aufrufe: sicherNichtNegInt(roh.aufrufe) ? roh.aufrufe : 0,
+    buchungen: istObjekt(roh.buchungen) ? klon(roh.buchungen) : {},
+    abgleichDifferenzen: Array.isArray(roh.abgleichDifferenzen) ? klon(roh.abgleichDifferenzen) : [],
+    ...(istObjekt(roh.warnAusgang) ? { warnAusgang: klon(roh.warnAusgang) } : {}),
     warnungenGesendet: Array.isArray(roh.warnungenGesendet)
       ? roh.warnungenGesendet.filter((s) => Number.isInteger(s))
       : [],
@@ -267,6 +270,7 @@ function normalisiereBetrieb(roh) {
     reservierungen: istObjekt(roh.reservierungen) ? klon(roh.reservierungen) : {},
     abgerechneteReservierungen: istObjekt(roh.abgerechneteReservierungen)
       ? klon(roh.abgerechneteReservierungen) : {},
+    abgleichDifferenzen: Array.isArray(roh.abgleichDifferenzen) ? klon(roh.abgleichDifferenzen) : [],
     verbrauchHeute: istObjekt(roh.verbrauchHeute) ? klon(roh.verbrauchHeute) : {},
     verbrauchMonat: istObjekt(roh.verbrauchMonat) ? klon(roh.verbrauchMonat) : {},
     jeFunktion: istObjekt(roh.jeFunktion) ? klon(roh.jeFunktion) : {},
@@ -284,6 +288,451 @@ function normalisiereBetrieb(roh) {
 
 function storeGetJson(store, key) {
   return store.get(key, { type: "json" });
+}
+
+async function leseJsonStreng(store, key) {
+  let roh;
+  try {
+    roh = await storeGetJson(store, key);
+  } catch {
+    return { ok: false, status: "lesefehler", grund: "lesefehler", daten: null };
+  }
+  if (roh === null || roh === undefined) {
+    return { ok: true, status: "fehlt", grund: null, daten: null };
+  }
+  return { ok: true, status: "vorhanden", grund: null, daten: roh };
+}
+
+function pruefeKonfigStreng(gelesen) {
+  if (!gelesen || !gelesen.ok) {
+    return { ok: false, status: "lesefehler", grund: "konfig_lesefehler", konfig: null };
+  }
+  if (gelesen.status === "fehlt") {
+    return { ok: true, status: "fehlt", grund: null, konfig: standardKonfig() };
+  }
+  const roh = gelesen.daten;
+  if (!istObjekt(roh)) {
+    return { ok: false, status: "ungueltig", grund: "konfig_ungueltig", konfig: null };
+  }
+  const numFelder = [
+    "standardCredits",
+    "standardKostenLimitMikroEuro",
+    "globalesMonatsLimitMikroEuro",
+    "gesamtBetriebsLimitMikroEuro",
+    "zugewiesenePilotFinanzierungMikroEuro",
+  ];
+  for (const k of numFelder) {
+    if (Object.hasOwn(roh, k) && roh[k] !== undefined && !sicherNichtNegInt(roh[k])) {
+      return { ok: false, status: "ungueltig", grund: "konfig_ungueltig", konfig: null };
+    }
+  }
+  if (Object.hasOwn(roh, "globalPausiert") && roh.globalPausiert !== undefined && typeof roh.globalPausiert !== "boolean") {
+    return { ok: false, status: "ungueltig", grund: "konfig_ungueltig", konfig: null };
+  }
+  if (Object.hasOwn(roh, "historie") && roh.historie !== undefined && !Array.isArray(roh.historie)) {
+    return { ok: false, status: "ungueltig", grund: "konfig_ungueltig", konfig: null };
+  }
+  return { ok: true, status: "vorhanden", grund: null, konfig: normalisiereKonfig(roh) };
+}
+
+function pruefeGlobalMonatStreng(gelesen, monat) {
+  if (!gelesen || !gelesen.ok) {
+    return { ok: false, status: "lesefehler", grund: "global_monat_lesefehler", globalMonat: null };
+  }
+  if (gelesen.status === "fehlt") {
+    return {
+      ok: true,
+      status: "fehlt",
+      grund: null,
+      globalMonat: { ...standardGlobalMonat(monat), buchungen: {}, abgleichDifferenzen: [] },
+    };
+  }
+  const roh = gelesen.daten;
+  if (!istObjekt(roh)) {
+    return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+  }
+  if (typeof roh.monat !== "string" || !MONAT_RE.test(roh.monat) || roh.monat !== monat) {
+    return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+  }
+  const numFelder = ["verbrauchtMikroEuro", "reserviertMikroEuro", "verbrauchtCredits", "aufrufe"];
+  for (const k of numFelder) {
+    if (Object.hasOwn(roh, k) && roh[k] !== undefined && !sicherNichtNegInt(roh[k])) {
+      return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+    }
+  }
+  if (Object.hasOwn(roh, "warnungenGesendet") && roh.warnungenGesendet !== undefined
+    && (!Array.isArray(roh.warnungenGesendet) || !roh.warnungenGesendet.every((s) => Number.isInteger(s)))) {
+    return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+  }
+  if (Object.hasOwn(roh, "warnAusgang") && roh.warnAusgang !== undefined && !istObjekt(roh.warnAusgang)) {
+    return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+  }
+  if (Object.hasOwn(roh, "buchungen") && roh.buchungen !== undefined && !istObjekt(roh.buchungen)) {
+    return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+  }
+  if (Object.hasOwn(roh, "abgleichDifferenzen") && roh.abgleichDifferenzen !== undefined && !Array.isArray(roh.abgleichDifferenzen)) {
+    return { ok: false, status: "ungueltig", grund: "global_monat_ungueltig", globalMonat: null };
+  }
+  return { ok: true, status: "vorhanden", grund: null, globalMonat: normalisiereGlobalMonat(roh, monat) };
+}
+
+function pruefeBetriebStreng(gelesen, raum, mandantId) {
+  if (!gelesen || !gelesen.ok) {
+    return { ok: false, status: "lesefehler", grund: "lesefehler", betrieb: null };
+  }
+  if (gelesen.status === "fehlt") {
+    return { ok: true, status: "fehlt", grund: null, betrieb: null };
+  }
+  const roh = gelesen.daten;
+  if (!istObjekt(roh) || roh.raum !== raum || roh.mandantId !== mandantId) {
+    return { ok: false, status: "ungueltig", grund: "daten_ungueltig", betrieb: null };
+  }
+  const numFelder = [
+    "zugewiesenCredits",
+    "verbrauchtCredits",
+    "kostenLimitMikroEuro",
+    "verbrauchtMikroEuro",
+    "reserviertCredits",
+    "reserviertMikroEuro",
+    "erfolgAufrufe",
+    "fehlerAufrufe",
+  ];
+  for (const k of numFelder) {
+    if (Object.hasOwn(roh, k) && roh[k] !== undefined && !sicherNichtNegInt(roh[k])) {
+      return { ok: false, status: "ungueltig", grund: "daten_ungueltig", betrieb: null };
+    }
+  }
+  for (const k of ["reservierungen", "abgerechneteReservierungen", "verbrauchHeute", "verbrauchMonat", "jeFunktion"]) {
+    if (Object.hasOwn(roh, k) && roh[k] !== undefined && !istObjekt(roh[k])) {
+      return { ok: false, status: "ungueltig", grund: "daten_ungueltig", betrieb: null };
+    }
+  }
+  if (Object.hasOwn(roh, "abgleichDifferenzen") && roh.abgleichDifferenzen !== undefined && !Array.isArray(roh.abgleichDifferenzen)) {
+    return { ok: false, status: "ungueltig", grund: "daten_ungueltig", betrieb: null };
+  }
+  if (!kalendertagEcht(roh.pilotBeginn) || !kalendertagEcht(roh.pilotEnde) || roh.pilotBeginn > roh.pilotEnde) {
+    return { ok: false, status: "ungueltig", grund: "zeitraum_ungueltig", betrieb: null };
+  }
+  return { ok: true, status: "vorhanden", grund: null, betrieb: normalisiereBetrieb(roh) };
+}
+
+function abgleichDifferenzHinzufuegen(ziel, eintrag) {
+  if (!Array.isArray(ziel.abgleichDifferenzen)) ziel.abgleichDifferenzen = [];
+  const exists = ziel.abgleichDifferenzen.some((d) =>
+    istObjekt(d)
+    && d.reservierungId === eintrag.reservierungId
+    && d.grund === eintrag.grund
+    && d.monat === eintrag.monat);
+  if (exists) return false;
+  ziel.abgleichDifferenzen.push(eintrag);
+  return true;
+}
+
+function hatUngeklaerteDifferenz(b, globalMonat = null, zielMonat = null) {
+  if (b && Array.isArray(b.abgleichDifferenzen) && b.abgleichDifferenzen.length > 0) return true;
+  if (globalMonat && Array.isArray(globalMonat.abgleichDifferenzen) && globalMonat.abgleichDifferenzen.length > 0) return true;
+  if (b && istObjekt(b.abgerechneteReservierungen)) {
+    for (const abr of Object.values(b.abgerechneteReservierungen)) {
+      if (istObjekt(abr) && abr.globalAbgeglichen === false) {
+        if (!zielMonat || abr.monat !== zielMonat) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function begrenzeBuchungen(map) {
+  const keys = Object.keys(map).filter((k) => istObjekt(map[k]) && map[k].status === "abgerechnet");
+  if (keys.length <= ABGERECHNET_MAX) return;
+  const loeschen = keys.length - ABGERECHNET_MAX;
+  for (let i = 0; i < loeschen; i += 1) {
+    delete map[keys[i]];
+  }
+}
+
+function globalMonatWarnungenEinreihen(globalMonat, konfig, resMonat, iso) {
+  const warnungenNeu = [];
+  budgetStand(globalMonat, [resMonat, konfig.globalesMonatsLimitMikroEuro].join(":"));
+  const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
+  const gProzent = prozentAusInteger(gBelegt, konfig.globalesMonatsLimitMikroEuro);
+  for (const stufe of PILOT_BUDGET_STANDARD_BE24.warnstufen) {
+    if (
+      prozentStufeErreicht(gBelegt, konfig.globalesMonatsLimitMikroEuro, stufe)
+      && einreihen(globalMonat, stufe, iso)
+    ) {
+      warnungenNeu.push({
+        bereich: "global_monat",
+        monat: resMonat,
+        stufe,
+        prozent: gProzent,
+        am: iso,
+        kundenRelevant: false,
+      });
+    }
+  }
+  globalMonat.warnungenGesendet.sort((a, c) => a - c);
+  return warnungenNeu;
+}
+
+function pilotAbgleichInSpeicher({ b, globalMonat, konfig, raum, mandantId, monat, iso }) {
+  let betriebChanged = false;
+  let globalChanged = false;
+  const warnungenNeu = [];
+
+  if (b && istObjekt(b.abgerechneteReservierungen)) {
+    for (const [rid, abr] of Object.entries(b.abgerechneteReservierungen)) {
+      if (!istObjekt(abr) || abr.globalAbgeglichen !== false) continue;
+      if (abr.monat !== monat) continue;
+      if (abr.skipGlobal === true) {
+        abr.globalAbgeglichen = true;
+        betriebChanged = true;
+        continue;
+      }
+      const buchung = istObjekt(globalMonat.buchungen) && Object.hasOwn(globalMonat.buchungen, rid)
+        ? globalMonat.buchungen[rid] : null;
+      if (istObjekt(buchung) && buchung.status === "abgerechnet") {
+        abr.globalAbgeglichen = true;
+        betriebChanged = true;
+        continue;
+      }
+      const resMikro = istObjekt(buchung) && sicherNichtNegInt(buchung.reserviertMikroEuro)
+        ? buchung.reserviertMikroEuro
+        : (sicherNichtNegInt(abr.globalResMikroEuro) ? abr.globalResMikroEuro : 0);
+      const chargeMikro = sicherNichtNegInt(abr.mikroEuro) ? abr.mikroEuro : 0;
+      const chargeCr = sicherNichtNegInt(abr.credits) ? abr.credits : 0;
+      const aufrufDelta = sicherNichtNegInt(abr.aufrufDelta) ? abr.aufrufDelta : (abr.status === "vor_transport" ? 0 : 1);
+
+      if (!buchung && !abr.legacyGlobal) {
+        const diff = {
+          reservierungId: rid,
+          raum,
+          mandantId,
+          monat,
+          grund: "global_buchung_fehlt",
+          festgestelltAm: iso,
+        };
+        if (abgleichDifferenzHinzufuegen(b, diff)) betriebChanged = true;
+        if (abgleichDifferenzHinzufuegen(globalMonat, diff)) globalChanged = true;
+        continue;
+      }
+
+      const nextGMe = addiereSicher(globalMonat.verbrauchtMikroEuro, chargeMikro);
+      const nextGCr = addiereSicher(globalMonat.verbrauchtCredits, chargeCr);
+      if (nextGMe === null || nextGCr === null) {
+        const diff = {
+          reservierungId: rid,
+          raum,
+          mandantId,
+          monat,
+          grund: "betrag_ueberlauf",
+          festgestelltAm: iso,
+        };
+        if (abgleichDifferenzHinzufuegen(b, diff)) betriebChanged = true;
+        if (abgleichDifferenzHinzufuegen(globalMonat, diff)) globalChanged = true;
+        continue;
+      }
+
+      if (istObjekt(buchung) && sicherNichtNegInt(abr.globalResMikroEuro)
+        && buchung.reserviertMikroEuro !== abr.globalResMikroEuro) {
+        const diff = {
+          reservierungId: rid,
+          raum,
+          mandantId,
+          monat,
+          grund: "reservierung_betrag_differenz",
+          betriebMikroEuro: abr.globalResMikroEuro,
+          globalMikroEuro: buchung.reserviertMikroEuro,
+          festgestelltAm: iso,
+        };
+        if (abgleichDifferenzHinzufuegen(b, diff)) betriebChanged = true;
+        if (abgleichDifferenzHinzufuegen(globalMonat, diff)) globalChanged = true;
+      }
+
+      globalMonat.reserviertMikroEuro = Math.max(0, globalMonat.reserviertMikroEuro - resMikro);
+      globalMonat.verbrauchtMikroEuro = nextGMe;
+      globalMonat.verbrauchtCredits = nextGCr;
+      globalMonat.aufrufe += aufrufDelta;
+      if (!istObjekt(globalMonat.buchungen)) globalMonat.buchungen = {};
+      globalMonat.buchungen[rid] = {
+        reservierungId: rid,
+        raum,
+        mandantId,
+        monat,
+        status: "abgerechnet",
+        reserviertMikroEuro: resMikro,
+        chargeMikroEuro: chargeMikro,
+        chargeCredits: chargeCr,
+        aufrufDelta,
+        abrechnungStatus: abr.status || "ok",
+        aktualisiertAm: iso,
+      };
+      begrenzeBuchungen(globalMonat.buchungen);
+      if (chargeCr > 0 || chargeMikro > 0) {
+        warnungenNeu.push(...globalMonatWarnungenEinreihen(globalMonat, konfig, monat, iso));
+      }
+      globalChanged = true;
+      abr.globalAbgeglichen = true;
+      betriebChanged = true;
+    }
+  }
+
+  if (b && istObjekt(b.reservierungen)) {
+    for (const [rid, res] of Object.entries(b.reservierungen)) {
+      if (!istObjekt(res) || res.skipGlobal === true) continue;
+      if (res.monat !== monat) continue;
+      const erwartet = sicherNichtNegInt(res.globalGesichertMikroEuro) ? res.globalGesichertMikroEuro : null;
+      if (erwartet === null || erwartet === 0) continue;
+      const buchung = istObjekt(globalMonat.buchungen) && Object.hasOwn(globalMonat.buchungen, rid)
+        ? globalMonat.buchungen[rid] : null;
+      if (!istObjekt(buchung)) {
+        const diff = {
+          reservierungId: rid,
+          raum,
+          mandantId,
+          monat,
+          grund: "global_buchung_fehlt",
+          festgestelltAm: iso,
+        };
+        if (abgleichDifferenzHinzufuegen(b, diff)) betriebChanged = true;
+        if (abgleichDifferenzHinzufuegen(globalMonat, diff)) globalChanged = true;
+      } else if (buchung.status === "abgerechnet" || buchung.reserviertMikroEuro !== erwartet) {
+        const diff = {
+          reservierungId: rid,
+          raum,
+          mandantId,
+          monat,
+          grund: buchung.status === "abgerechnet" ? "teilabschluss_betrieb_offen" : "reservierung_betrag_differenz",
+          betriebMikroEuro: erwartet,
+          globalMikroEuro: sicherNichtNegInt(buchung.reserviertMikroEuro) ? buchung.reserviertMikroEuro : null,
+          festgestelltAm: iso,
+        };
+        if (abgleichDifferenzHinzufuegen(b, diff)) betriebChanged = true;
+        if (abgleichDifferenzHinzufuegen(globalMonat, diff)) globalChanged = true;
+      }
+    }
+  }
+
+  if (istObjekt(globalMonat.buchungen)) {
+    for (const [rid, buchung] of Object.entries(globalMonat.buchungen)) {
+      if (!istObjekt(buchung)) continue;
+      if (buchung.raum !== raum || buchung.mandantId !== mandantId || buchung.monat !== monat) continue;
+      if (buchung.status !== "reserviert" && buchung.status !== "abgleich_offen") continue;
+      const inOffen = b && istObjekt(b.reservierungen) && Object.hasOwn(b.reservierungen, rid);
+      const inAbr = b && istObjekt(b.abgerechneteReservierungen) && Object.hasOwn(b.abgerechneteReservierungen, rid);
+      if (!inOffen && !inAbr) {
+        buchung.status = "abgleich_offen";
+        globalChanged = true;
+        const diff = {
+          reservierungId: rid,
+          raum,
+          mandantId,
+          monat,
+          grund: "teilabschluss_reservierung",
+          globalMikroEuro: sicherNichtNegInt(buchung.reserviertMikroEuro) ? buchung.reserviertMikroEuro : null,
+          festgestelltAm: iso,
+        };
+        if (abgleichDifferenzHinzufuegen(globalMonat, diff)) globalChanged = true;
+        if (b && abgleichDifferenzHinzufuegen(b, diff)) betriebChanged = true;
+      }
+    }
+  }
+
+  const offenDifferenzen = [
+    ...(b && Array.isArray(b.abgleichDifferenzen) ? b.abgleichDifferenzen : []),
+    ...(Array.isArray(globalMonat.abgleichDifferenzen) ? globalMonat.abgleichDifferenzen : []),
+  ];
+  return { betriebChanged, globalChanged, warnungenNeu, offenDifferenzen };
+}
+
+// Je Budgetstand höchstens drei Meldungen, keine Empfänger oder Kundentexte.
+function budgetStand(daten, stand) {
+  if (daten.warnAusgang?.stand !== stand) {
+    // Altmarker ohne Zustellbeleg nicht still erneut senden.
+    const alt = daten.warnAusgang ? [] : (daten.warnungenGesendet || []);
+    const altStand = daten.warnAusgang;
+    const offen = [...(altStand?.offen || [])];
+    if (altStand) offen.push({ stand: altStand.stand, stufen: altStand.stufen });
+    daten.warnAusgang = { stand, stufen: {}, offen: offen.filter((gruppe) =>
+      Object.values(gruppe.stufen).some((w) => ["offen", "unklar"].includes(w.mail) || ["offen", "unklar"].includes(w.push))) };
+    for (const stufe of alt) {
+      daten.warnAusgang.stufen[stufe] = { mail: "alt", push: "alt" };
+    }
+    daten.warnungenGesendet = [];
+  }
+}
+
+function einreihen(daten, stufe, am) {
+  if (Object.hasOwn(daten.warnAusgang.stufen, stufe)) return false;
+  daten.warnAusgang.stufen[stufe] = { am, mail: "offen", push: "offen" };
+  return true;
+}
+
+export async function pilotWarnungenBearbeiten(store, senden, stop) {
+  const keys = [];
+  for (const prefix of [PILOT_BETRIEB_PREFIX, PILOT_GLOBAL_PREFIX]) {
+    const liste = await store.list({ prefix });
+    for (const b of liste.blobs) {
+      if (typeof b.key !== "string" || !b.key.startsWith(prefix)) continue;
+      const rest = b.key.slice(prefix.length);
+      if (prefix === PILOT_GLOBAL_PREFIX) {
+        if (MONAT_RE.test(rest)) keys.push({ key: b.key, lock: pilotGlobalLock(rest), monat: rest });
+      } else {
+        const [raum, mandantId, extra] = rest.split(":");
+        if (extra === undefined && schluesselTeilOk(raum) && schluesselTeilOk(mandantId)) {
+          keys.push({ key: b.key, lock: pilotBetriebLock(raum, mandantId), raum, mandantId });
+        }
+      }
+    }
+  }
+  for (const ziel of keys) {
+    if (stop()) return;
+    const { key, lock, raum, mandantId, monat } = ziel;
+    const passt = (d) => monat ? d?.monat === monat : d?.raum === raum && d?.mandantId === mandantId;
+    const alt = await storeGetJson(store, key).catch(() => {
+      console.error("[BE24] Budgetwarnungen nicht lesbar.");
+      return null;
+    });
+    if (!passt(alt) || !istObjekt(alt.warnAusgang?.stufen)) continue;
+    for (const { stand, stufen } of [alt.warnAusgang, ...(alt.warnAusgang.offen || [])]) {
+      for (const stufe of PILOT_BUDGET_STANDARD_BE24.warnstufen) {
+        const w = stufen[stufe];
+        if (!w || !Number.isFinite(Date.parse(w.am))) continue;
+        if (w.mail === "unklar" || w.push === "unklar") {
+          console.error("[BE24] Kanalannahme ungeklärt, kein automatischer Zweitversand.");
+        }
+        if (w.mail !== "offen" && w.push !== "offen") continue;
+        // Reservierung und Quittung getrennt unter derselben Budgetsperre.
+        // Kein Netzwerkzugriff unter Sperre. Nach Abbruch bleibt der Ausgang unklar.
+        const markieren = (weg, von, nach) => unterRaumsperre(lock, async () => {
+          const d = await storeGetJson(store, key);
+          if (!passt(d) || !d.warnAusgang) return false;
+          const gruppe = [d.warnAusgang, ...(d.warnAusgang.offen || [])]
+            .find((a) => a.stand === stand && a.stufen[stufe]?.am === w.am);
+          const e = gruppe?.stufen[stufe];
+          if (!e || e[weg] !== von) return false;
+          e[weg] = nach;
+          if (gruppe === d.warnAusgang && e.mail === "angenommen" && e.push === "angenommen") {
+            d.warnungenGesendet = [...new Set([...(d.warnungenGesendet || []), stufe])].sort((a, b) => a - b);
+          }
+          await store.setJSON(key, d);
+          return true;
+        });
+        const kanal = async (weg, transport) => {
+          if (stop() || w[weg] !== "offen" || !await markieren(weg, "offen", "unklar")) return { ok: false };
+          const ergebnis = await transport();
+          if (ergebnis?.ok === true && !ergebnis.trocken) {
+            await markieren(weg, "unklar", "angenommen");
+          } else if (ergebnis?.trocken || ["konfiguration", "gesperrt", "erloschen"].includes(ergebnis?.klasse)) {
+            await markieren(weg, "unklar", "offen");
+          }
+          return ergebnis;
+        };
+        if (stop()) return;
+        await senden({ ...(monat ? { bereich: "global_monat", monat } : { bereich: "betrieb", raum, mandantId }),
+          stufe, am: w.am }, kanal);
+      }
+    }
+  }
 }
 
 function prozentStufeErreicht(belegt, limit, stufe) {
@@ -354,82 +803,101 @@ function baueKundenSichtAusBetrieb(b, heute, { globalPausiert = false } = {}) {
   };
 }
 
-async function ladePilotSchluessel(store) {
+async function ladePilotSchluesselStreng(store) {
   const map = new Map();
   const add = (raum, mandantId) => {
     if (schluesselTeilOk(raum) && schluesselTeilOk(mandantId)) {
       map.set(`${raum}:${mandantId}`, { raum, mandantId });
     }
   };
-  const idx = await storeGetJson(store, PILOT_INDEX_KEY).catch(() => null);
-  if (Array.isArray(idx)) {
-    for (const e of idx) {
+  const idxRes = await leseJsonStreng(store, PILOT_INDEX_KEY);
+  if (!idxRes.ok) {
+    return { ok: false, status: "lesefehler", grund: "index_lesefehler", schluessel: [] };
+  }
+  if (idxRes.status === "vorhanden") {
+    if (!Array.isArray(idxRes.daten)) {
+      return { ok: false, status: "ungueltig", grund: "index_ungueltig", schluessel: [] };
+    }
+    for (const e of idxRes.daten) {
       if (istObjekt(e)) add(e.raum, e.mandantId);
     }
   }
   if (typeof store.list === "function") {
+    let liste;
     try {
-      const liste = await store.list({ prefix: PILOT_BETRIEB_PREFIX });
-      const blobs = liste && Array.isArray(liste.blobs) ? liste.blobs : [];
-      for (const bl of blobs) {
-        if (!bl || typeof bl.key !== "string" || !bl.key.startsWith(PILOT_BETRIEB_PREFIX)) continue;
-        const rest = bl.key.slice(PILOT_BETRIEB_PREFIX.length);
-        const sep = rest.indexOf(":");
-        if (sep > 0 && sep < rest.length - 1) {
-          add(rest.slice(0, sep), rest.slice(sep + 1));
-        }
-      }
+      liste = await store.list({ prefix: PILOT_BETRIEB_PREFIX });
     } catch {
-      /* Speicher ohne funktionierendes list(): Index-Schlüssel bleibt maßgeblich. */
+      return { ok: false, status: "lesefehler", grund: "list_lesefehler", schluessel: [] };
+    }
+    if (!liste || !Array.isArray(liste.blobs)) {
+      return { ok: false, status: "lesefehler", grund: "list_lesefehler", schluessel: [] };
+    }
+    for (const bl of liste.blobs) {
+      if (!bl || typeof bl.key !== "string" || !bl.key.startsWith(PILOT_BETRIEB_PREFIX)) continue;
+      const rest = bl.key.slice(PILOT_BETRIEB_PREFIX.length);
+      const sep = rest.indexOf(":");
+      if (sep > 0 && sep < rest.length - 1) {
+        add(rest.slice(0, sep), rest.slice(sep + 1));
+      }
     }
   }
-  return [...map.values()];
+  return { ok: true, status: "ok", grund: null, schluessel: [...map.values()] };
 }
 
 async function registrierePilotImIndex(store, raum, mandantId) {
-  let roh;
-  try { roh = await storeGetJson(store, PILOT_INDEX_KEY); }
-  catch { return; }
-  const liste = Array.isArray(roh)
-    ? roh.filter((e) => istObjekt(e) && schluesselTeilOk(e.raum) && schluesselTeilOk(e.mandantId))
+  const idxRes = await leseJsonStreng(store, PILOT_INDEX_KEY);
+  if (!idxRes.ok) return { ok: false, grund: "index_lesefehler" };
+  if (idxRes.status === "vorhanden" && !Array.isArray(idxRes.daten)) {
+    return { ok: false, grund: "index_ungueltig" };
+  }
+  const liste = idxRes.status === "vorhanden"
+    ? idxRes.daten.filter((e) => istObjekt(e) && schluesselTeilOk(e.raum) && schluesselTeilOk(e.mandantId))
     : [];
   const vorhanden = liste.some((e) => e.raum === raum && e.mandantId === mandantId);
   if (!vorhanden) {
     liste.push({ raum, mandantId });
     await store.setJSON(PILOT_INDEX_KEY, liste);
   }
+  return { ok: true };
 }
 
 async function summiereAllePilotenMikro(store, ersatzKey, ersatzBetrieb) {
-  const schluessel = await ladePilotSchluessel(store);
+  const schluesselRes = await ladePilotSchluesselStreng(store);
+  if (!schluesselRes.ok) {
+    return { ok: false, grund: schluesselRes.grund };
+  }
   let verbrauchtGesamt = 0;
   let reserviertGesamt = 0;
   let ersatzGesehen = false;
 
-  for (const { raum, mandantId } of schluessel) {
+  for (const { raum, mandantId } of schluesselRes.schluessel) {
     const key = pilotBetriebKey(raum, mandantId);
     let b;
     if (key === ersatzKey && ersatzBetrieb) {
       b = ersatzBetrieb;
       ersatzGesehen = true;
     } else {
-      b = normalisiereBetrieb(await storeGetJson(store, key).catch(() => null));
+      const bRes = pruefeBetriebStreng(await leseJsonStreng(store, key), raum, mandantId);
+      if (!bRes.ok) {
+        return { ok: false, grund: bRes.grund };
+      }
+      b = bRes.betrieb;
     }
     if (!b) continue;
     const vSum = addiereSicher(verbrauchtGesamt, b.verbrauchtMikroEuro);
     const rSum = addiereSicher(reserviertGesamt, b.reserviertMikroEuro);
-    if (vSum === null || rSum === null) return null;
+    if (vSum === null || rSum === null) return { ok: false, grund: "betrag_ueberlauf" };
     verbrauchtGesamt = vSum;
     reserviertGesamt = rSum;
   }
   if (!ersatzGesehen && ersatzBetrieb) {
     const vSum = addiereSicher(verbrauchtGesamt, ersatzBetrieb.verbrauchtMikroEuro);
     const rSum = addiereSicher(reserviertGesamt, ersatzBetrieb.reserviertMikroEuro);
-    if (vSum === null || rSum === null) return null;
+    if (vSum === null || rSum === null) return { ok: false, grund: "betrag_ueberlauf" };
     verbrauchtGesamt = vSum;
     reserviertGesamt = rSum;
   }
-  return { verbrauchtGesamt, reserviertGesamt };
+  return { ok: true, verbrauchtGesamt, reserviertGesamt };
 }
 
 function zaehlerEintragErhoehen(karte, schluessel, { credits, mikroEuro, aufrufDelta, fehlerDelta = 0 }) {
@@ -446,7 +914,8 @@ function zaehlerEintragErhoehen(karte, schluessel, { credits, mikroEuro, aufrufD
 }
 
 function begrenzeAbgerechnete(map) {
-  const keys = Object.keys(map);
+  // Niemals noch nicht global abgeglichene Teilabschlüsse verdrängen!
+  const keys = Object.keys(map).filter((k) => !istObjekt(map[k]) || map[k].globalAbgeglichen !== false);
   if (keys.length <= ABGERECHNET_MAX) return;
   const loeschen = keys.length - ABGERECHNET_MAX;
   for (let i = 0; i < loeschen; i += 1) {
@@ -464,15 +933,34 @@ function csvZelle(wert) {
    KONFIGURATION
    ========================================================================== */
 
+async function pilotBudgetKonfigLesenStreng(store) {
+  if (!store || typeof store.get !== "function") {
+    return { ok: false, status: "lesefehler", grund: "store_nicht_verfuegbar", konfig: null };
+  }
+  return pruefeKonfigStreng(await leseJsonStreng(store, PILOT_KONFIG_KEY));
+}
+
 /**
  * Liest die globale Pilotbudget-Konfiguration (`ki:pilot:konfig`).
  * Ohne gespeicherten Eintrag gelten die sicheren Standardwerte mit
  * `zugewiesenePilotFinanzierungMikroEuro = 0` (fail-closed).
+ * Bei Lesefehler oder beschädigtem Bestand wird `zugewiesenePilotFinanzierungMikroEuro: null`
+ * (niemals als 0 getarnt!) und `globalPausiert: true` zurückgegeben.
  */
 export async function pilotBudgetKonfigLesen(store) {
-  if (!store || typeof store.get !== "function") return standardKonfig();
-  const roh = await storeGetJson(store, PILOT_KONFIG_KEY).catch(() => null);
-  return normalisiereKonfig(roh);
+  const res = await pilotBudgetKonfigLesenStreng(store);
+  if (!res.ok) {
+    return {
+      ...standardKonfig(),
+      ok: false,
+      status: res.status,
+      fehler: res.grund,
+      zugewiesenePilotFinanzierungMikroEuro: null,
+      finanzierungFehlt: null,
+      globalPausiert: true,
+    };
+  }
+  return res.konfig;
 }
 
 /**
@@ -517,10 +1005,9 @@ export async function pilotBudgetKonfigAktualisieren(store, eingabe = {}) {
 
   const z = zeitstempel(jetzt);
   return unterRaumsperre(PILOT_KONFIG_LOCK, async () => {
-    let roh;
-    try { roh = await storeGetJson(store, PILOT_KONFIG_KEY); }
-    catch { return { ok: false, grund: "lesefehler" }; }
-    const aktuell = normalisiereKonfig(roh);
+    const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+    if (!konfigRes.ok) return { ok: false, grund: konfigRes.grund };
+    const aktuell = konfigRes.konfig;
     const vorher = {
       standardCredits: aktuell.standardCredits,
       standardKostenLimitMikroEuro: aktuell.standardKostenLimitMikroEuro,
@@ -630,19 +1117,17 @@ export async function pilotBudgetEinmaligInitialisieren(store, eingabe = {}) {
 
   return unterRaumsperre(PILOT_KONFIG_LOCK, () =>
     unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
-      let rohVorhanden;
-      try { rohVorhanden = await storeGetJson(store, bKey); }
-      catch { return { ok: false, grund: "lesefehler" }; }
-      const vorhanden = normalisiereBetrieb(rohVorhanden);
-      if (vorhanden) {
-        await registrierePilotImIndex(store, raum, mandantId);
-        return { ok: true, bereitsInitialisiert: true, betrieb: klon(vorhanden) };
+      const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+      if (!bRes.ok) return { ok: false, grund: bRes.grund };
+      if (bRes.status === "vorhanden" && bRes.betrieb) {
+        const reg = await registrierePilotImIndex(store, raum, mandantId);
+        if (!reg.ok) return { ok: false, grund: reg.grund };
+        return { ok: true, bereitsInitialisiert: true, betrieb: klon(bRes.betrieb) };
       }
 
-      let rohKonfig;
-      try { rohKonfig = await storeGetJson(store, PILOT_KONFIG_KEY); }
-      catch { return { ok: false, grund: "lesefehler" }; }
-      const konfig = normalisiereKonfig(rohKonfig);
+      const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+      if (!konfigRes.ok) return { ok: false, grund: konfigRes.grund };
+      const konfig = konfigRes.konfig;
       const eintrag = {
         version: 1,
         raum,
@@ -661,6 +1146,7 @@ export async function pilotBudgetEinmaligInitialisieren(store, eingabe = {}) {
         reserviertMikroEuro: 0,
         reservierungen: {},
         abgerechneteReservierungen: {},
+        abgleichDifferenzen: [],
         verbrauchHeute: {},
         verbrauchMonat: {},
         jeFunktion: {},
@@ -692,8 +1178,9 @@ export async function pilotBudgetEinmaligInitialisieren(store, eingabe = {}) {
         ],
       };
 
+      const reg = await registrierePilotImIndex(store, raum, mandantId);
+      if (!reg.ok) return { ok: false, grund: reg.grund };
       await store.setJSON(bKey, eintrag);
-      await registrierePilotImIndex(store, raum, mandantId);
       return { ok: true, bereitsInitialisiert: false, betrieb: klon(eintrag) };
     }),
   );
@@ -701,31 +1188,71 @@ export async function pilotBudgetEinmaligInitialisieren(store, eingabe = {}) {
 
 /**
  * Schnelle lesende Prüfung, ob für `(raum, mandantId)` ein KI-Pilotbudget existiert
- * und aktuell aktiv nutzbar ist. Betriebe ohne Datensatz liefern `istPilot: false`.
+ * und aktuell aktiv nutzbar ist. Trennt fehlende Erstwerte (`ok: true, status: "kein_pilot", istPilot: false`)
+ * strikt von Lesefehlern und beschädigten Datensätzen (`ok: false, istPilot: null`).
  */
 export async function pilotBudgetAktivPruefen(store, { raum, mandantId, jetzt = undefined } = /** @type {any} */ ({})) {
   if (!store || typeof store.get !== "function" || !schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
-    return { istPilot: false, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null };
+    return {
+      ok: false,
+      status: "fehler",
+      fehler: !store || typeof store.get !== "function" ? "store_nicht_verfuegbar" : "ungueltige_eingabe",
+      istPilot: null,
+      aktiv: false,
+      abgelaufen: false,
+      pausiert: false,
+      kundenStand: null,
+    };
   }
-  const roh = await storeGetJson(store, pilotBetriebKey(raum, mandantId)).catch(() => null);
-  const b = normalisiereBetrieb(roh);
-  if (!b) {
-    return { istPilot: false, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null };
+  const bRes = pruefeBetriebStreng(await leseJsonStreng(store, pilotBetriebKey(raum, mandantId)), raum, mandantId);
+  if (!bRes.ok) {
+    return {
+      ok: false,
+      status: bRes.status,
+      fehler: bRes.grund,
+      istPilot: null,
+      aktiv: false,
+      abgelaufen: false,
+      pausiert: false,
+      kundenStand: null,
+    };
   }
-  const konfig = await pilotBudgetKonfigLesen(store);
+  if (bRes.status === "fehlt" || !bRes.betrieb) {
+    return { ok: true, status: "kein_pilot", istPilot: false, aktiv: false, abgelaufen: false, pausiert: false, kundenStand: null };
+  }
+  const b = bRes.betrieb;
+  const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+  if (!konfigRes.ok) {
+    return {
+      ok: false,
+      status: konfigRes.status,
+      fehler: konfigRes.grund,
+      istPilot: true,
+      aktiv: false,
+      abgelaufen: false,
+      pausiert: true,
+      kundenStand: null,
+    };
+  }
+  const konfig = konfigRes.konfig;
   const { heute } = zeitstempel(jetzt);
   const kundenStand = baueKundenSichtAusBetrieb(b, heute, { globalPausiert: konfig.globalPausiert });
   const abgelaufen = kundenStand.abgelaufen;
   const pausiert = kundenStand.pausiert;
+  const abgleichOffen = hatUngeklaerteDifferenz(b);
   const gestartet = kalendertagEcht(b.pilotBeginn) && heute >= b.pilotBeginn;
   const aktiv = Boolean(
     gestartet
     && !abgelaufen
     && !pausiert
+    && !abgleichOffen
     && konfig.zugewiesenePilotFinanzierungMikroEuro > 0
     && !kundenStand.erschoepft,
   );
-  return { istPilot: true, aktiv, abgelaufen, pausiert, kundenStand };
+  const status = aktiv
+    ? "aktiv"
+    : (abgelaufen ? "abgelaufen" : (pausiert ? "pausiert" : (abgleichOffen ? "abgleich_offen" : "gesperrt")));
+  return { ok: true, status, istPilot: true, aktiv, abgelaufen, pausiert, kundenStand };
 }
 
 /* ==========================================================================
@@ -761,10 +1288,14 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
   return unterRaumsperre(PILOT_KONFIG_LOCK, () =>
     unterRaumsperre(pilotGlobalLock(z.monat), () =>
       unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
-        const b = normalisiereBetrieb(await storeGetJson(store, bKey).catch(() => null));
-        if (!b) {
+        const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+        if (!bRes.ok) {
+          return ablehnen(bRes.grund, "Pilotbudget-Datensatz nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (bRes.status === "fehlt" || !bRes.betrieb) {
           return ablehnen("kein_pilot", "Kein Pilotbudget-Datensatz vorhanden.", "Für diesen Betrieb ist kein aktives KI-Pilotkontingent hinterlegt.");
         }
+        const b = bRes.betrieb;
         if (!kalendertagEcht(b.pilotBeginn) || !kalendertagEcht(b.pilotEnde) || b.pilotBeginn > b.pilotEnde) {
           return ablehnen("zeitraum_ungueltig", "Pilotzeitraum ist ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
         }
@@ -775,7 +1306,11 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
           return ablehnen("pilot_abgelaufen", "Pilotzeitraum ist abgelaufen.", KUNDEN_HINWEIS_ABGELAUFEN);
         }
 
-        const konfig = normalisiereKonfig(await storeGetJson(store, PILOT_KONFIG_KEY).catch(() => null));
+        const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+        if (!konfigRes.ok) {
+          return ablehnen(konfigRes.grund, "Pilotbudget-Konfiguration nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const konfig = konfigRes.konfig;
         if (konfig.globalPausiert) {
           return ablehnen("global_pausiert", "Pilot-KI-Nutzung ist global pausiert.", KUNDEN_HINWEIS_VORUEBERGEHEND);
         }
@@ -790,18 +1325,48 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
             funktion: fnName,
             credits: 0,
             kostenMaxMikroEuro: 0,
+            globalGesichertMikroEuro: 0,
+            skipGlobal: true,
             tag: z.heute,
             monat: z.monat,
+            abrechnungsMonat: z.monat,
             angelegtAm: z.iso,
+            aktualisiertAm: z.iso,
           };
           await store.setJSON(bKey, b);
-          return { ok: true, reservierungId, warnstufeAktuell: ausschoepfungVon(b).warnstufe };
+          return { ok: true, reservierungId, monat: z.monat, warnstufeAktuell: ausschoepfungVon(b).warnstufe };
         }
 
         if (konfig.zugewiesenePilotFinanzierungMikroEuro <= 0) {
           return ablehnen(
             "finanzierung_fehlt",
             "Keine Pilotfinanzierung zugewiesen (zugewiesenePilotFinanzierungMikroEuro = 0).",
+            KUNDEN_HINWEIS_VORUEBERGEHEND,
+          );
+        }
+
+        const gmRes = pruefeGlobalMonatStreng(await leseJsonStreng(store, gKey), z.monat);
+        if (!gmRes.ok) {
+          return ablehnen(gmRes.grund, "Globaler Pilot-Monatsstand nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const globalMonat = gmRes.globalMonat;
+
+        // Idempotente Abstimmung offener Teilabschlüsse im selben Berliner Abrechnungsmonat.
+        const abg = pilotAbgleichInSpeicher({
+          b,
+          globalMonat,
+          konfig,
+          raum,
+          mandantId,
+          monat: z.monat,
+          iso: z.iso,
+        });
+        if (abg.globalChanged) await store.setJSON(gKey, globalMonat);
+        if (abg.betriebChanged) await store.setJSON(bKey, b);
+        if (hatUngeklaerteDifferenz(b, globalMonat, z.monat)) {
+          return ablehnen(
+            "abgleich_offen",
+            "Ungeklärte Buchungsdifferenz oder offener Teilabschluss im Pilotbudget.",
             KUNDEN_HINWEIS_VORUEBERGEHEND,
           );
         }
@@ -823,7 +1388,6 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
           return ablehnen("kostenlimit_erreicht", "Individuelles internes Kostenlimit erreicht.", KUNDEN_HINWEIS_ERSCHOEPFT);
         }
 
-        const globalMonat = normalisiereGlobalMonat(await storeGetJson(store, gKey).catch(() => null), z.monat);
         const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
         const gNeu = gBelegt === null ? null : addiereSicher(gBelegt, kostenMaxMikroEuro);
         if (
@@ -836,8 +1400,8 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
         }
 
         const alle = await summiereAllePilotenMikro(store, bKey, b);
-        if (!alle) {
-          return ablehnen("betrag_ueberlauf", "Gesamtsumme der Pilotbudgets nicht berechenbar.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        if (!alle.ok) {
+          return ablehnen(alle.grund || "betrag_ueberlauf", "Gesamtsumme der Pilotbudgets nicht berechenbar.", KUNDEN_HINWEIS_VORUEBERGEHEND);
         }
         const gesamtBelegt = addiereSicher(alle.verbrauchtGesamt, alle.reserviertGesamt);
         const gesamtNeu = gesamtBelegt === null ? null : addiereSicher(gesamtBelegt, kostenMaxMikroEuro);
@@ -857,23 +1421,344 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
         }
 
         const reservierungId = `pr_${neueId()}`;
-        b.reserviertCredits += credits;
-        b.reserviertMikroEuro += kostenMaxMikroEuro;
+        const nextBResCr = addiereSicher(b.reserviertCredits, credits);
+        const nextBResMe = addiereSicher(b.reserviertMikroEuro, kostenMaxMikroEuro);
+        const nextGResMe = addiereSicher(globalMonat.reserviertMikroEuro, kostenMaxMikroEuro);
+        if (nextBResCr === null || nextBResMe === null || nextGResMe === null) {
+          return ablehnen("betrag_ueberlauf", "Zählerüberlauf im Pilotbudget.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        b.reserviertCredits = nextBResCr;
+        b.reserviertMikroEuro = nextBResMe;
         b.reservierungen[reservierungId] = {
           reservierungId,
           funktion: fnName,
           credits,
           kostenMaxMikroEuro,
+          globalGesichertMikroEuro: kostenMaxMikroEuro,
           tag: z.heute,
           monat: z.monat,
+          abrechnungsMonat: z.monat,
           angelegtAm: z.iso,
+          aktualisiertAm: z.iso,
         };
-        globalMonat.reserviertMikroEuro += kostenMaxMikroEuro;
+        globalMonat.reserviertMikroEuro = nextGResMe;
+        if (!istObjekt(globalMonat.buchungen)) globalMonat.buchungen = {};
+        globalMonat.buchungen[reservierungId] = {
+          reservierungId,
+          raum,
+          mandantId,
+          monat: z.monat,
+          status: "reserviert",
+          reserviertMikroEuro: kostenMaxMikroEuro,
+          chargeMikroEuro: 0,
+          chargeCredits: 0,
+          aufrufDelta: 0,
+          abrechnungStatus: null,
+          aktualisiertAm: z.iso,
+        };
 
         await store.setJSON(gKey, globalMonat);
-        await store.setJSON(bKey, b);
+        try {
+          await store.setJSON(bKey, b);
+        } catch (err) {
+          // Teilabschluss konservativ auf globaler Seite markieren (nie blind zurücksetzen).
+          globalMonat.buchungen[reservierungId].status = "abgleich_offen";
+          globalMonat.buchungen[reservierungId].aktualisiertAm = z.iso;
+          abgleichDifferenzHinzufuegen(globalMonat, {
+            reservierungId,
+            raum,
+            mandantId,
+            monat: z.monat,
+            grund: "teilabschluss_reservierung",
+            globalMikroEuro: kostenMaxMikroEuro,
+            festgestelltAm: z.iso,
+          });
+          try { await store.setJSON(gKey, globalMonat); } catch { /* bleibt reserviert */ }
+          throw err;
+        }
 
-        return { ok: true, reservierungId, warnstufeAktuell: ausschoepfungVon(b).warnstufe };
+        return { ok: true, reservierungId, monat: z.monat, warnstufeAktuell: ausschoepfungVon(b).warnstufe };
+      }),
+    ),
+  );
+}
+
+/**
+ * Hebt eine offene Pilotreservierung vor einem Folge- oder Wiederholungsversuch
+ * monoton und dauerhaft über Betrieb, Berliner Pilotmonat, Gesamtlimit und
+ * zugewiesene Pilotfinanzierung an. Niemals unter den bisherigen Umfang.
+ */
+export async function pilotBudgetAnheben(store, eingabe = {}) {
+  const ablehnen = (code, grund, kundenHinweis) => ({ ok: false, code, grund, kundenHinweis });
+  if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
+    return ablehnen("store_nicht_verfuegbar", "Store nicht verfügbar.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+  }
+  const {
+    raum,
+    mandantId,
+    reservierungId,
+    credits,
+    kostenMaxMikroEuro,
+    jetzt,
+  } = istObjekt(eingabe) ? eingabe : {};
+  if (!schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
+    return ablehnen("ungueltige_eingabe", "Ungültige Betriebskennung.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+  }
+  if (typeof reservierungId !== "string" || !reservierungId.trim() || PROTO_SCHLUESSEL.has(reservierungId)) {
+    return ablehnen("reservierung_ungueltig", "Ungültige Reservierungskennung.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+  }
+  if (!sicherNichtNegInt(credits) || !sicherNichtNegInt(kostenMaxMikroEuro)) {
+    return ablehnen("ungueltige_eingabe", "Credits und kostenMaxMikroEuro müssen nicht-negative ganze Zahlen sein.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+  }
+
+  const z = zeitstempel(jetzt);
+  const bKey = pilotBetriebKey(raum, mandantId);
+  const peekRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+  if (!peekRes.ok) {
+    return ablehnen(peekRes.grund, "Pilotbudget-Datensatz nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+  }
+  if (peekRes.status === "fehlt" || !peekRes.betrieb) {
+    return ablehnen("kein_pilot", "Kein Pilotbudget-Datensatz vorhanden.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+  }
+  const peekResEintrag = Object.hasOwn(peekRes.betrieb.reservierungen, reservierungId)
+    && istObjekt(peekRes.betrieb.reservierungen[reservierungId])
+    ? peekRes.betrieb.reservierungen[reservierungId] : null;
+  const zielMonat = peekResEintrag && typeof peekResEintrag.monat === "string" && MONAT_RE.test(peekResEintrag.monat)
+    ? peekResEintrag.monat : z.monat;
+  const gKey = pilotGlobalKey(zielMonat);
+
+  return unterRaumsperre(PILOT_KONFIG_LOCK, () =>
+    unterRaumsperre(pilotGlobalLock(zielMonat), () =>
+      unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
+        const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+        if (!bRes.ok) {
+          return ablehnen(bRes.grund, "Pilotbudget-Datensatz nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (bRes.status === "fehlt" || !bRes.betrieb) {
+          return ablehnen("kein_pilot", "Kein Pilotbudget-Datensatz vorhanden.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const b = bRes.betrieb;
+        if (Object.hasOwn(b.abgerechneteReservierungen, reservierungId)) {
+          return ablehnen("bereits_abgerechnet", "Reservierung wurde bereits abgerechnet.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (!Object.hasOwn(b.reservierungen, reservierungId) || !istObjekt(b.reservierungen[reservierungId])) {
+          return ablehnen("reservierung_unbekannt", "Offene Pilotreservierung nicht gefunden.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const res = b.reservierungen[reservierungId];
+        const resMonat = typeof res.monat === "string" && MONAT_RE.test(res.monat) ? res.monat : null;
+        if (!resMonat || resMonat !== zielMonat) {
+          return ablehnen("abrechnungsmonat_abweichung", "Berliner Abrechnungsmonat der Reservierung stimmt nicht überein.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (z.heute < b.pilotBeginn) {
+          return ablehnen("pilot_nicht_gestartet", "Pilotzeitraum hat noch nicht begonnen.", "Ihr KI-Pilotkontingent ist noch nicht gestartet.");
+        }
+        if (z.heute > b.pilotEnde) {
+          return ablehnen("pilot_abgelaufen", "Pilotzeitraum ist abgelaufen.", KUNDEN_HINWEIS_ABGELAUFEN);
+        }
+
+        const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+        if (!konfigRes.ok) {
+          return ablehnen(konfigRes.grund, "Pilotbudget-Konfiguration nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const konfig = konfigRes.konfig;
+        if (konfig.globalPausiert) {
+          return ablehnen("global_pausiert", "Pilot-KI-Nutzung ist global pausiert.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (b.pausiert) {
+          return ablehnen("pilot_pausiert", b.sperrgrund || "Pilotbudget ist pausiert.", KUNDEN_HINWEIS_PAUSIERT);
+        }
+
+        const resCredits = sicherNichtNegInt(res.credits) ? res.credits : 0;
+        const resMikro = sicherNichtNegInt(res.kostenMaxMikroEuro) ? res.kostenMaxMikroEuro : 0;
+        const deltaCredits = Math.max(0, credits - resCredits);
+        const deltaMikro = Math.max(0, kostenMaxMikroEuro - resMikro);
+
+        const gmRes = pruefeGlobalMonatStreng(await leseJsonStreng(store, gKey), zielMonat);
+        if (!gmRes.ok) {
+          return ablehnen(gmRes.grund, "Globaler Pilot-Monatsstand nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const globalMonat = gmRes.globalMonat;
+
+        const abg = pilotAbgleichInSpeicher({
+          b,
+          globalMonat,
+          konfig,
+          raum,
+          mandantId,
+          monat: zielMonat,
+          iso: z.iso,
+        });
+        if (abg.globalChanged) await store.setJSON(gKey, globalMonat);
+        if (abg.betriebChanged) await store.setJSON(bKey, b);
+        if (hatUngeklaerteDifferenz(b, globalMonat, zielMonat)) {
+          return ablehnen(
+            "abgleich_offen",
+            "Ungeklärte Buchungsdifferenz oder offener Teilabschluss im Pilotbudget.",
+            KUNDEN_HINWEIS_VORUEBERGEHEND,
+          );
+        }
+
+        if (deltaCredits === 0 && deltaMikro === 0) {
+          return {
+            ok: true,
+            reservierungId,
+            credits: resCredits,
+            kostenMaxMikroEuro: resMikro,
+            deltaCredits: 0,
+            deltaMikro: 0,
+            monat: zielMonat,
+            warnstufeAktuell: ausschoepfungVon(b).warnstufe,
+          };
+        }
+
+        if (konfig.zugewiesenePilotFinanzierungMikroEuro <= 0) {
+          return ablehnen(
+            "finanzierung_fehlt",
+            "Keine Pilotfinanzierung zugewiesen (zugewiesenePilotFinanzierungMikroEuro = 0).",
+            KUNDEN_HINWEIS_VORUEBERGEHEND,
+          );
+        }
+
+        const belegtCredits = addiereSicher(b.verbrauchtCredits, b.reserviertCredits);
+        const belegtMikro = addiereSicher(b.verbrauchtMikroEuro, b.reserviertMikroEuro);
+        const neuCredits = belegtCredits === null ? null : addiereSicher(belegtCredits, deltaCredits);
+        const neuMikro = belegtMikro === null ? null : addiereSicher(belegtMikro, deltaMikro);
+        if (neuCredits === null || neuMikro === null) {
+          return ablehnen("betrag_ueberlauf", "Zählerüberlauf im Pilotbudget.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (b.zugewiesenCredits === 0 || neuCredits > b.zugewiesenCredits) {
+          return ablehnen("credits_erschoepft", "Individuelles Credit-Kontingent erschöpft.", KUNDEN_HINWEIS_ERSCHOEPFT);
+        }
+        if (b.kostenLimitMikroEuro === 0 || neuMikro > b.kostenLimitMikroEuro) {
+          return ablehnen("kostenlimit_erreicht", "Individuelles internes Kostenlimit erreicht.", KUNDEN_HINWEIS_ERSCHOEPFT);
+        }
+
+        const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
+        const gNeu = gBelegt === null ? null : addiereSicher(gBelegt, deltaMikro);
+        if (gNeu === null || konfig.globalesMonatsLimitMikroEuro === 0 || gNeu > konfig.globalesMonatsLimitMikroEuro) {
+          return ablehnen("globales_monatslimit_erreicht", "Globales monatliches Pilot-Kostenlimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+
+        const alle = await summiereAllePilotenMikro(store, bKey, b);
+        if (!alle.ok) {
+          return ablehnen(alle.grund || "betrag_ueberlauf", "Gesamtsumme der Pilotbudgets nicht berechenbar.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        const gesamtBelegt = addiereSicher(alle.verbrauchtGesamt, alle.reserviertGesamt);
+        const gesamtNeu = gesamtBelegt === null ? null : addiereSicher(gesamtBelegt, deltaMikro);
+        if (gesamtNeu === null || konfig.gesamtBetriebsLimitMikroEuro === 0 || gesamtNeu > konfig.gesamtBetriebsLimitMikroEuro) {
+          return ablehnen("gesamtlimit_erreicht", "Gesamtes Pilot-Betriebslimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+        if (gesamtNeu > konfig.zugewiesenePilotFinanzierungMikroEuro) {
+          return ablehnen("finanzierung_erschoepft", "Zugewiesene Pilotfinanzierung ausgeschöpft.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+
+        const nextBResCr = addiereSicher(b.reserviertCredits, deltaCredits);
+        const nextBResMe = addiereSicher(b.reserviertMikroEuro, deltaMikro);
+        const nextResCr = addiereSicher(resCredits, deltaCredits);
+        const nextResMe = addiereSicher(resMikro, deltaMikro);
+        const nextGResMe = addiereSicher(globalMonat.reserviertMikroEuro, deltaMikro);
+        if (nextBResCr === null || nextBResMe === null || nextResCr === null || nextResMe === null || nextGResMe === null) {
+          return ablehnen("betrag_ueberlauf", "Zählerüberlauf im Pilotbudget.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+
+        globalMonat.reserviertMikroEuro = nextGResMe;
+        if (!istObjekt(globalMonat.buchungen)) globalMonat.buchungen = {};
+        globalMonat.buchungen[reservierungId] = {
+          ...(istObjekt(globalMonat.buchungen[reservierungId]) ? globalMonat.buchungen[reservierungId] : {}),
+          reservierungId,
+          raum,
+          mandantId,
+          monat: zielMonat,
+          status: "reserviert",
+          reserviertMikroEuro: nextResMe,
+          aktualisiertAm: z.iso,
+        };
+        await store.setJSON(gKey, globalMonat);
+
+        b.reserviertCredits = nextBResCr;
+        b.reserviertMikroEuro = nextBResMe;
+        res.credits = nextResCr;
+        res.kostenMaxMikroEuro = nextResMe;
+        res.globalGesichertMikroEuro = nextResMe;
+        res.skipGlobal = false;
+        res.aktualisiertAm = z.iso;
+        try {
+          await store.setJSON(bKey, b);
+        } catch (err) {
+          abgleichDifferenzHinzufuegen(globalMonat, {
+            reservierungId,
+            raum,
+            mandantId,
+            monat: zielMonat,
+            grund: "teilabschluss_anhebung",
+            globalMikroEuro: nextResMe,
+            festgestelltAm: z.iso,
+          });
+          try { await store.setJSON(gKey, globalMonat); } catch { /* bleibt konservativ gebucht */ }
+          throw err;
+        }
+
+        return {
+          ok: true,
+          reservierungId,
+          credits: nextResCr,
+          kostenMaxMikroEuro: nextResMe,
+          deltaCredits,
+          deltaMikro,
+          monat: zielMonat,
+          warnstufeAktuell: ausschoepfungVon(b).warnstufe,
+        };
+      }),
+    ),
+  );
+}
+
+/**
+ * Rechnet offene Teilabschlüsse und Buchungsdifferenzen eines Betriebs für
+ * einen bestimmten Berliner Abrechnungsmonat (`YYYY-MM`) idempotent ab.
+ */
+export async function pilotBudgetAbgleichen(store, { raum, mandantId, monat = undefined, jetzt = undefined } = /** @type {any} */ ({})) {
+  if (!store || typeof store.get !== "function" || typeof store.setJSON !== "function") {
+    return { ok: false, grund: "store_nicht_verfuegbar", warnungenNeu: [], offenDifferenzen: [] };
+  }
+  if (!schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
+    return { ok: false, grund: "betrieb_ungueltig", warnungenNeu: [], offenDifferenzen: [] };
+  }
+  const z = zeitstempel(jetzt);
+  const zielMonat = typeof monat === "string" && MONAT_RE.test(monat) ? monat : z.monat;
+  const bKey = pilotBetriebKey(raum, mandantId);
+  const gKey = pilotGlobalKey(zielMonat);
+
+  return unterRaumsperre(PILOT_KONFIG_LOCK, () =>
+    unterRaumsperre(pilotGlobalLock(zielMonat), () =>
+      unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
+        const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+        if (!konfigRes.ok) return { ok: false, grund: konfigRes.grund, warnungenNeu: [], offenDifferenzen: [] };
+        const gmRes = pruefeGlobalMonatStreng(await leseJsonStreng(store, gKey), zielMonat);
+        if (!gmRes.ok) return { ok: false, grund: gmRes.grund, warnungenNeu: [], offenDifferenzen: [] };
+        const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+        if (!bRes.ok) return { ok: false, grund: bRes.grund, warnungenNeu: [], offenDifferenzen: [] };
+        if (bRes.status === "fehlt" || !bRes.betrieb) {
+          return { ok: false, grund: "kein_pilot", warnungenNeu: [], offenDifferenzen: [] };
+        }
+        const abg = pilotAbgleichInSpeicher({
+          b: bRes.betrieb,
+          globalMonat: gmRes.globalMonat,
+          konfig: konfigRes.konfig,
+          raum,
+          mandantId,
+          monat: zielMonat,
+          iso: z.iso,
+        });
+        if (abg.globalChanged) await store.setJSON(gKey, gmRes.globalMonat);
+        if (abg.betriebChanged) await store.setJSON(bKey, bRes.betrieb);
+        return {
+          ok: true,
+          monat: zielMonat,
+          abgeglichen: abg.betriebChanged || abg.globalChanged,
+          warnungenNeu: abg.warnungenNeu,
+          offenDifferenzen: abg.offenDifferenzen,
+        };
       }),
     ),
   );
@@ -896,7 +1781,12 @@ export async function pilotBudgetAbrechnen(store, eingabe = {}) {
     reservierungId,
     funktion,
     tatsaechlichCredits,
+    erstatteteCredits = 0,
     tatsaechlichMikroEuro,
+    bekannteKostenMikroEuro = null,
+    gedecktMikroEuro = null,
+    versuchAnzahl = null,
+    kostenUnbekannt = undefined,
     status = "ok",
     jetzt,
   } = istObjekt(eingabe) ? eingabe : {};
@@ -913,34 +1803,95 @@ export async function pilotBudgetAbrechnen(store, eingabe = {}) {
   if (tatsaechlichCredits !== undefined && tatsaechlichCredits !== null && !sicherNichtNegInt(tatsaechlichCredits)) {
     return { ok: false, grund: "credits_ungueltig", warnungenNeu: [] };
   }
+  if (!sicherNichtNegInt(erstatteteCredits)) {
+    return { ok: false, grund: "credits_ungueltig", warnungenNeu: [] };
+  }
   if (tatsaechlichMikroEuro !== undefined && tatsaechlichMikroEuro !== null && !sicherNichtNegInt(tatsaechlichMikroEuro)) {
     return { ok: false, grund: "kosten_ungueltig", warnungenNeu: [] };
+  }
+  if (bekannteKostenMikroEuro !== null && !sicherNichtNegInt(bekannteKostenMikroEuro)) {
+    return { ok: false, grund: "kosten_ungueltig", warnungenNeu: [] };
+  }
+  if (gedecktMikroEuro !== null && !sicherNichtNegInt(gedecktMikroEuro)) {
+    return { ok: false, grund: "kosten_ungueltig", warnungenNeu: [] };
+  }
+  if (versuchAnzahl !== null && !sicherNichtNegInt(versuchAnzahl)) {
+    return { ok: false, grund: "versuch_ungueltig", warnungenNeu: [] };
   }
 
   const z = zeitstempel(jetzt);
   const bKey = pilotBetriebKey(raum, mandantId);
 
-  // Sperr-Reihenfolge bleibt strikt 1 -> 3 -> 4; Zielmonat vorab lesend ermitteln.
-  const peek = normalisiereBetrieb(await storeGetJson(store, bKey).catch(() => null));
-  const zielMonat = (
-    peek
-    && Object.hasOwn(peek.reservierungen, reservierungId)
-    && istObjekt(peek.reservierungen[reservierungId])
-    && typeof peek.reservierungen[reservierungId].monat === "string"
-    && MONAT_RE.test(peek.reservierungen[reservierungId].monat)
-  ) ? peek.reservierungen[reservierungId].monat : z.monat;
+  // Sperr-Reihenfolge bleibt strikt 1 -> 3 -> 4; ursprünglichen Berliner Abrechnungsmonat
+  // sowohl in offenen Reservierungen als auch in abgerechneten Teilabschlüssen ermitteln.
+  const peekRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+  if (!peekRes.ok) {
+    return { ok: false, grund: peekRes.grund, warnungenNeu: [] };
+  }
+  if (peekRes.status === "fehlt" || !peekRes.betrieb) {
+    return { ok: false, grund: "kein_pilot", warnungenNeu: [] };
+  }
+  const peek = peekRes.betrieb;
+  const peekOffen = Object.hasOwn(peek.reservierungen, reservierungId) && istObjekt(peek.reservierungen[reservierungId])
+    ? peek.reservierungen[reservierungId] : null;
+  const peekAbr = !peekOffen && Object.hasOwn(peek.abgerechneteReservierungen, reservierungId)
+    && istObjekt(peek.abgerechneteReservierungen[reservierungId])
+    ? peek.abgerechneteReservierungen[reservierungId] : null;
+  const zielMonat = (peekOffen && typeof peekOffen.monat === "string" && MONAT_RE.test(peekOffen.monat))
+    ? peekOffen.monat
+    : ((peekAbr && typeof peekAbr.monat === "string" && MONAT_RE.test(peekAbr.monat)) ? peekAbr.monat : z.monat);
 
   const gKey = pilotGlobalKey(zielMonat);
 
   return unterRaumsperre(PILOT_KONFIG_LOCK, () =>
     unterRaumsperre(pilotGlobalLock(zielMonat), () =>
       unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
-        const b = normalisiereBetrieb(await storeGetJson(store, bKey).catch(() => null));
-        if (!b) {
+        const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+        if (!bRes.ok) {
+          return { ok: false, grund: bRes.grund, warnungenNeu: [] };
+        }
+        if (bRes.status === "fehlt" || !bRes.betrieb) {
           return { ok: false, grund: "kein_pilot", warnungenNeu: [] };
         }
+        const b = bRes.betrieb;
+        const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+        if (!konfigRes.ok) {
+          return { ok: false, grund: konfigRes.grund, warnungenNeu: [] };
+        }
+        const konfig = konfigRes.konfig;
+        const gmRes = pruefeGlobalMonatStreng(await leseJsonStreng(store, gKey), zielMonat);
+        if (!gmRes.ok) {
+          return { ok: false, grund: gmRes.grund, warnungenNeu: [] };
+        }
+        const globalMonat = gmRes.globalMonat;
+
         if (Object.hasOwn(b.abgerechneteReservierungen, reservierungId)) {
-          return { ok: true, bereitsAbgerechnet: true, warnungenNeu: [] };
+          const abr = b.abgerechneteReservierungen[reservierungId];
+          if (istObjekt(abr) && typeof abr.monat === "string" && MONAT_RE.test(abr.monat) && abr.monat !== zielMonat) {
+            return { ok: false, grund: "abrechnungsmonat_abweichung", erwarteterMonat: abr.monat, warnungenNeu: [] };
+          }
+          if (istObjekt(abr) && abr.globalAbgeglichen === false) {
+            const abg = pilotAbgleichInSpeicher({
+              b,
+              globalMonat,
+              konfig,
+              raum,
+              mandantId,
+              monat: zielMonat,
+              iso: z.iso,
+            });
+            if (abg.globalChanged) await store.setJSON(gKey, globalMonat);
+            if (abg.betriebChanged) await store.setJSON(bKey, b);
+            return {
+              ok: true,
+              bereitsAbgerechnet: true,
+              teilabschlussFortgesetzt: true,
+              freigegebenMikroEuro: 0,
+              warnungenNeu: abg.warnungenNeu,
+              abgleichOffen: hatUngeklaerteDifferenz(b, globalMonat, zielMonat),
+            };
+          }
+          return { ok: true, bereitsAbgerechnet: true, freigegebenMikroEuro: 0, warnungenNeu: [] };
         }
         if (!Object.hasOwn(b.reservierungen, reservierungId) || !istObjekt(b.reservierungen[reservierungId])) {
           return { ok: false, bereitsAbgerechnet: false, grund: "reservierung_unbekannt", warnungenNeu: [] };
@@ -951,30 +1902,44 @@ export async function pilotBudgetAbrechnen(store, eingabe = {}) {
         const resMikro = sicherNichtNegInt(res.kostenMaxMikroEuro) ? res.kostenMaxMikroEuro : 0;
         const resTag = typeof res.tag === "string" && kalendertagEcht(res.tag) ? res.tag : z.heute;
         const resMonat = typeof res.monat === "string" && MONAT_RE.test(res.monat) ? res.monat : zielMonat;
+        if (resMonat !== zielMonat) {
+          return { ok: false, grund: "abrechnungsmonat_abweichung", erwarteterMonat: resMonat, warnungenNeu: [] };
+        }
         const fnName = funktionKey(funktion || res.funktion);
+        const skipGlobal = res.skipGlobal === true || (resCredits === 0 && resMikro === 0 && res.globalGesichertMikroEuro === 0);
+        const buchung = istObjekt(globalMonat.buchungen) && Object.hasOwn(globalMonat.buchungen, reservierungId)
+          ? globalMonat.buchungen[reservierungId] : null;
+        const legacyGlobal = !skipGlobal && !buchung && res.globalGesichertMikroEuro === undefined;
+        const heldGlobalMikro = istObjekt(buchung) && sicherNichtNegInt(buchung.reserviertMikroEuro)
+          ? buchung.reserviertMikroEuro
+          : (skipGlobal ? 0 : resMikro);
+        const maxCoveredMikro = Math.max(resMikro, heldGlobalMikro, gedecktMikroEuro ?? 0);
 
         let chargeCredits;
         let chargeMikroEuro;
+        let istKostenUnbekannt;
         if (status === "vor_transport") {
           chargeCredits = 0;
           chargeMikroEuro = 0;
+          istKostenUnbekannt = false;
         } else {
           chargeCredits = tatsaechlichCredits !== undefined && tatsaechlichCredits !== null
             ? tatsaechlichCredits : resCredits;
-          chargeMikroEuro = tatsaechlichMikroEuro !== undefined && tatsaechlichMikroEuro !== null
-            ? tatsaechlichMikroEuro : resMikro;
+          istKostenUnbekannt = kostenUnbekannt === true
+            || tatsaechlichMikroEuro === undefined
+            || tatsaechlichMikroEuro === null;
+          chargeMikroEuro = istKostenUnbekannt ? maxCoveredMikro : tatsaechlichMikroEuro;
         }
 
+        const freigegebenCredits = Math.max(0, resCredits - chargeCredits);
+        const freigegebenMikroEuro = Math.max(0, resMikro - chargeMikroEuro);
         const nextVerbrCr = addiereSicher(b.verbrauchtCredits, chargeCredits);
         const nextVerbrMe = addiereSicher(b.verbrauchtMikroEuro, chargeMikroEuro);
         if (nextVerbrCr === null || nextVerbrMe === null) {
           return { ok: false, grund: "betrag_ueberlauf", warnungenNeu: [] };
         }
-
-        const konfig = normalisiereKonfig(await storeGetJson(store, PILOT_KONFIG_KEY).catch(() => null));
-        const globalMonat = normalisiereGlobalMonat(await storeGetJson(store, gKey).catch(() => null), zielMonat);
-        const nextGlobalMe = addiereSicher(globalMonat.verbrauchtMikroEuro, chargeMikroEuro);
-        const nextGlobalCr = addiereSicher(globalMonat.verbrauchtCredits, chargeCredits);
+        const nextGlobalMe = skipGlobal ? globalMonat.verbrauchtMikroEuro : addiereSicher(globalMonat.verbrauchtMikroEuro, chargeMikroEuro);
+        const nextGlobalCr = skipGlobal ? globalMonat.verbrauchtCredits : addiereSicher(globalMonat.verbrauchtCredits, chargeCredits);
         if (nextGlobalMe === null || nextGlobalCr === null) {
           return { ok: false, grund: "betrag_ueberlauf", warnungenNeu: [] };
         }
@@ -1013,26 +1978,37 @@ export async function pilotBudgetAbrechnen(store, eingabe = {}) {
         b.abgerechneteReservierungen[reservierungId] = {
           am: z.iso,
           status,
+          monat: resMonat,
           credits: chargeCredits,
           mikroEuro: chargeMikroEuro,
+          reserviertCredits: resCredits,
+          reserviertMikroEuro: resMikro,
+          freigegebenCredits,
+          freigegebenMikroEuro,
+          erstatteteCredits,
+          bekannteKostenMikroEuro: status === "vor_transport"
+            ? 0
+            : (bekannteKostenMikroEuro !== null ? bekannteKostenMikroEuro : (istKostenUnbekannt ? null : chargeMikroEuro)),
+          kostenUnbekannt: istKostenUnbekannt,
+          ...(versuchAnzahl !== null ? { versuchAnzahl } : {}),
+          globalResMikroEuro: heldGlobalMikro,
+          aufrufDelta,
+          skipGlobal,
+          legacyGlobal,
+          globalAbgeglichen: skipGlobal ? true : false,
         };
         begrenzeAbgerechnete(b.abgerechneteReservierungen);
-
-        globalMonat.reserviertMikroEuro = Math.max(0, globalMonat.reserviertMikroEuro - resMikro);
-        globalMonat.verbrauchtMikroEuro = nextGlobalMe;
-        globalMonat.verbrauchtCredits = nextGlobalCr;
-        globalMonat.aufrufe += aufrufDelta;
 
         const ausschoepfung = ausschoepfungVon(b);
         const warnungenNeu = [];
         if (chargeCredits > 0 || chargeMikroEuro > 0) {
+          budgetStand(b, [b.pilotBeginn, b.zugewiesenCredits, b.kostenLimitMikroEuro].join(":"));
           const belegtCr = addiereSicher(b.verbrauchtCredits, b.reserviertCredits);
           const belegtMe = addiereSicher(b.verbrauchtMikroEuro, b.reserviertMikroEuro);
           for (const stufe of PILOT_BUDGET_STANDARD_BE24.warnstufen) {
             const crHit = prozentStufeErreicht(belegtCr, b.zugewiesenCredits, stufe);
             const meHit = prozentStufeErreicht(belegtMe, b.kostenLimitMikroEuro, stufe);
-            if ((crHit || meHit) && !b.warnungenGesendet.includes(stufe)) {
-              b.warnungenGesendet.push(stufe);
+            if ((crHit || meHit) && einreihen(b, stufe, z.iso)) {
               warnungenNeu.push({
                 bereich: "betrieb",
                 raum,
@@ -1046,36 +2022,40 @@ export async function pilotBudgetAbrechnen(store, eingabe = {}) {
             }
           }
           b.warnungenGesendet.sort((a, c) => a - c);
-
-          const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
-          const gProzent = prozentAusInteger(gBelegt, konfig.globalesMonatsLimitMikroEuro);
-          for (const stufe of PILOT_BUDGET_STANDARD_BE24.warnstufen) {
-            if (
-              prozentStufeErreicht(gBelegt, konfig.globalesMonatsLimitMikroEuro, stufe)
-              && !globalMonat.warnungenGesendet.includes(stufe)
-            ) {
-              globalMonat.warnungenGesendet.push(stufe);
-              warnungenNeu.push({
-                bereich: "global_monat",
-                monat: resMonat,
-                stufe,
-                prozent: gProzent,
-                am: z.iso,
-                kundenRelevant: false,
-              });
-            }
-          }
-          globalMonat.warnungenGesendet.sort((a, c) => a - c);
         }
 
+        // Schritt 1: Betriebsseite mit `globalAbgeglichen: false` sichern (nie Doppelbelastung bei Abbruch).
         await store.setJSON(bKey, b);
-        await store.setJSON(gKey, globalMonat);
+
+        // Schritt 2: Globale Monatsseite über dieselbe `reservierungId` und denselben Berliner Monat abstimmen.
+        let abgleichOffen = hatUngeklaerteDifferenz(b, globalMonat, resMonat);
+        if (!skipGlobal) {
+          const abg = pilotAbgleichInSpeicher({
+            b,
+            globalMonat,
+            konfig,
+            raum,
+            mandantId,
+            monat: resMonat,
+            iso: z.iso,
+          });
+          warnungenNeu.push(...abg.warnungenNeu);
+          if (abg.globalChanged) await store.setJSON(gKey, globalMonat);
+          if (abg.betriebChanged) await store.setJSON(bKey, b);
+          abgleichOffen = hatUngeklaerteDifferenz(b, globalMonat, resMonat);
+        }
 
         return {
           ok: true,
           bereitsAbgerechnet: false,
+          monat: resMonat,
           chargeCredits,
           chargeMikroEuro,
+          freigegebenCredits,
+          freigegebenMikroEuro,
+          erstatteteCredits,
+          kostenUnbekannt: istKostenUnbekannt,
+          abgleichOffen,
           warnungenNeu,
           ausschoepfung,
         };
@@ -1123,8 +2103,10 @@ export async function pilotBudgetBetreiberAktion(store, eingabe = {}) {
   const bKey = pilotBetriebKey(raum, mandantId);
 
   return unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
-    const b = normalisiereBetrieb(await storeGetJson(store, bKey).catch(() => null));
-    if (!b) return { ok: false, grund: "kein_pilot" };
+    const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+    if (!bRes.ok) return { ok: false, grund: bRes.grund };
+    if (bRes.status === "fehlt" || !bRes.betrieb) return { ok: false, grund: "kein_pilot" };
+    const b = bRes.betrieb;
 
     const vorher = {
       zugewiesenCredits: b.zugewiesenCredits,
@@ -1241,13 +2223,15 @@ export async function pilotNachbewilligungAnfragen(store, eingabe = {}) {
 
   return unterRaumsperre(PILOT_ANFRAGEN_LOCK, () =>
     unterRaumsperre(pilotBetriebLock(raum, mandantId), async () => {
-      const b = normalisiereBetrieb(await storeGetJson(store, bKey).catch(() => null));
-      if (!b) return { ok: false, grund: "kein_pilot" };
+      const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
+      if (!bRes.ok) return { ok: false, grund: bRes.grund };
+      if (bRes.status === "fehlt" || !bRes.betrieb) return { ok: false, grund: "kein_pilot" };
+      const b = bRes.betrieb;
 
-      let rohAnfragen;
-      try { rohAnfragen = await storeGetJson(store, PILOT_ANFRAGEN_KEY); }
-      catch { return { ok: false, grund: "lesefehler" }; }
-      const anfragen = Array.isArray(rohAnfragen) ? klon(rohAnfragen) : [];
+      const anfRes = await leseJsonStreng(store, PILOT_ANFRAGEN_KEY);
+      if (!anfRes.ok) return { ok: false, grund: "lesefehler" };
+      if (anfRes.status === "vorhanden" && !Array.isArray(anfRes.daten)) return { ok: false, grund: "daten_ungueltig" };
+      const anfragen = anfRes.status === "vorhanden" ? klon(anfRes.daten) : [];
 
       const anfrage = {
         anfrageId: `pna_${neueId()}`,
@@ -1326,10 +2310,10 @@ export async function pilotNachbewilligungEntscheiden(store, eingabe = {}) {
   const z = zeitstempel(jetzt);
 
   return unterRaumsperre(PILOT_ANFRAGEN_LOCK, async () => {
-    let rohAnfragen;
-    try { rohAnfragen = await storeGetJson(store, PILOT_ANFRAGEN_KEY); }
-    catch { return { ok: false, grund: "lesefehler" }; }
-    const anfragen = Array.isArray(rohAnfragen) ? klon(rohAnfragen) : [];
+    const anfRes = await leseJsonStreng(store, PILOT_ANFRAGEN_KEY);
+    if (!anfRes.ok) return { ok: false, grund: "lesefehler" };
+    if (anfRes.status === "vorhanden" && !Array.isArray(anfRes.daten)) return { ok: false, grund: "daten_ungueltig" };
+    const anfragen = anfRes.status === "vorhanden" ? klon(anfRes.daten) : [];
     const idx = anfragen.findIndex((a) => istObjekt(a) && a.anfrageId === anfrageId);
     if (idx < 0) return { ok: false, grund: "anfrage_nicht_gefunden" };
     const anfrage = anfragen[idx];
@@ -1340,8 +2324,10 @@ export async function pilotNachbewilligungEntscheiden(store, eingabe = {}) {
 
     const bKey = pilotBetriebKey(anfrage.raum, anfrage.mandantId);
     return unterRaumsperre(pilotBetriebLock(anfrage.raum, anfrage.mandantId), async () => {
-      const b = normalisiereBetrieb(await storeGetJson(store, bKey).catch(() => null));
-      if (!b) return { ok: false, grund: "kein_pilot" };
+      const bRes = pruefeBetriebStreng(await leseJsonStreng(store, bKey), anfrage.raum, anfrage.mandantId);
+      if (!bRes.ok) return { ok: false, grund: bRes.grund };
+      if (bRes.status === "fehlt" || !bRes.betrieb) return { ok: false, grund: "kein_pilot" };
+      const b = bRes.betrieb;
 
       let vorher = null;
       let neu = null;
@@ -1406,46 +2392,98 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
   const z = zeitstempel(jetzt);
   if (!store || typeof store.get !== "function") {
     return {
-      ok: false,
+      ok: /** @type {const} */ (false),
       grund: "store_nicht_verfuegbar",
+      fehlerStatus: "store_nicht_verfuegbar",
+      lesefehlerAnzahl: 1,
+      abgleichOffen: false,
+      abgleichDifferenzen: [],
       monat: z.monat,
       aktivePiloten: 0,
       abgelaufenePiloten: 0,
       gesperrteKontingente: 0,
-      offeneAnfragen: 0,
-      creditsZugewiesenGesamt: 0,
-      creditsVerbrauchtGesamt: 0,
-      creditsRestGesamt: 0,
-      kostenMonatMikroEuro: 0,
-      kostenSeitBeginnMikroEuro: 0,
-      globalesMonatsLimitMikroEuro: PILOT_BUDGET_STANDARD_BE24.globalesMonatsLimitMikroEuro,
-      globalesMonatsRestMikroEuro: 0,
-      gesamtBetriebsLimitMikroEuro: PILOT_BUDGET_STANDARD_BE24.gesamtBetriebsLimitMikroEuro,
-      reserviertGesamtMikroEuro: 0,
-      reserviertMonatMikroEuro: 0,
-      zugesagteBudgetsGesamtMikroEuro: 0,
-      rechnerischeUeberbelegungMikroEuro: 0,
-      prognoseMonatMikroEuro: 0,
-      zugewiesenePilotFinanzierungMikroEuro: 0,
-      finanzierungRestMikroEuro: 0,
-      finanzierungFehlt: true,
+      offeneAnfragen: null,
+      creditsZugewiesenGesamt: null,
+      creditsVerbrauchtGesamt: null,
+      creditsRestGesamt: null,
+      kostenMonatMikroEuro: null,
+      kostenSeitBeginnMikroEuro: null,
+      globalesMonatsLimitMikroEuro: null,
+      globalesMonatsRestMikroEuro: null,
+      gesamtBetriebsLimitMikroEuro: null,
+      reserviertGesamtMikroEuro: null,
+      reserviertMonatMikroEuro: null,
+      zugesagteBudgetsGesamtMikroEuro: null,
+      rechnerischeUeberbelegungMikroEuro: null,
+      prognoseMonatMikroEuro: null,
+      zugewiesenePilotFinanzierungMikroEuro: null,
+      finanzierungRestMikroEuro: null,
+      finanzierungFehlt: null,
       guthabenStand: guthabenStatus ?? null,
       warnungenUndSperrgruende: [{ ebene: "global", code: "store_nicht_verfuegbar", text: "Speicher nicht verfügbar." }],
-      globalPausiert: false,
+      globalPausiert: null,
       piloten: [],
     };
   }
 
-  const konfig = await pilotBudgetKonfigLesen(store);
-  const globalMonat = normalisiereGlobalMonat(
-    await storeGetJson(store, pilotGlobalKey(z.monat)).catch(() => null),
-    z.monat,
-  );
-  const rohAnfragen = await storeGetJson(store, PILOT_ANFRAGEN_KEY).catch(() => null);
-  const anfragen = Array.isArray(rohAnfragen) ? rohAnfragen.filter(istObjekt) : [];
-  const offeneAnfragen = anfragen.filter((a) => a.status === "offen").length;
+  const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+  const gmRes = pruefeGlobalMonatStreng(await leseJsonStreng(store, pilotGlobalKey(z.monat)), z.monat);
+  const anfRes = await leseJsonStreng(store, PILOT_ANFRAGEN_KEY);
+  const schluesselRes = await ladePilotSchluesselStreng(store);
 
-  const schluessel = await ladePilotSchluessel(store);
+  /** @type {Array<{ ebene: string, code: string, text: string, raum?: string, mandantId?: string }>} */
+  const warnungenUndSperrgruende = [];
+  const abgleichDifferenzen = [];
+  let lesefehlerAnzahl = 0;
+  let fehlerStatus = null;
+
+  if (!konfigRes.ok) {
+    lesefehlerAnzahl += 1;
+    fehlerStatus = fehlerStatus || konfigRes.grund;
+    warnungenUndSperrgruende.push({
+      ebene: "global",
+      code: konfigRes.grund,
+      text: "Pilotbudget-Konfiguration konnte nicht gelesen werden oder ist beschädigt (fail-closed gesperrt).",
+    });
+  }
+  if (!gmRes.ok) {
+    lesefehlerAnzahl += 1;
+    fehlerStatus = fehlerStatus || gmRes.grund;
+    warnungenUndSperrgruende.push({
+      ebene: "global_monat",
+      code: gmRes.grund,
+      text: `Globaler Pilot-Monatsstand (${z.monat}) nicht lesbar oder beschädigt (fail-closed gesperrt).`,
+    });
+  }
+  if (!anfRes.ok || (anfRes.status === "vorhanden" && !Array.isArray(anfRes.daten))) {
+    lesefehlerAnzahl += 1;
+    fehlerStatus = fehlerStatus || (anfRes.ok ? "anfragen_ungueltig" : "anfragen_lesefehler");
+    warnungenUndSperrgruende.push({
+      ebene: "global",
+      code: anfRes.ok ? "anfragen_ungueltig" : "anfragen_lesefehler",
+      text: "Nachbewilligungsanfragen nicht lesbar oder beschädigt.",
+    });
+  }
+  if (!schluesselRes.ok) {
+    lesefehlerAnzahl += 1;
+    fehlerStatus = fehlerStatus || schluesselRes.grund;
+    warnungenUndSperrgruende.push({
+      ebene: "global",
+      code: schluesselRes.grund,
+      text: "Pilotbudget-Index nicht lesbar oder beschädigt.",
+    });
+  }
+
+  const konfig = konfigRes.ok ? konfigRes.konfig : null;
+  const globalMonat = gmRes.ok ? gmRes.globalMonat : null;
+  if (globalMonat && Array.isArray(globalMonat.abgleichDifferenzen) && globalMonat.abgleichDifferenzen.length > 0) {
+    abgleichDifferenzen.push(...klon(globalMonat.abgleichDifferenzen));
+  }
+  const anfragen = anfRes.ok && anfRes.status === "vorhanden" && Array.isArray(anfRes.daten)
+    ? anfRes.daten.filter(istObjekt) : [];
+  const offeneAnfragen = anfRes.ok && (anfRes.status === "fehlt" || Array.isArray(anfRes.daten))
+    ? anfragen.filter((a) => a.status === "offen").length : null;
+
   let aktivePiloten = 0;
   let abgelaufenePiloten = 0;
   let gesperrteKontingente = 0;
@@ -1456,37 +2494,67 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
   let reserviertGesamtMikroEuro = 0;
   let zugesagteBudgetsGesamtMikroEuro = 0;
 
-  const warnungenUndSperrgruende = [];
-  if (konfig.zugewiesenePilotFinanzierungMikroEuro <= 0) {
-    warnungenUndSperrgruende.push({
-      ebene: "global",
-      code: "finanzierung_fehlt",
-      text: "Keine Pilotfinanzierung zugewiesen (0 EUR). Live-Aufrufe von Pilotbetrieben sind fail-closed gesperrt.",
-    });
-  }
-  if (konfig.globalPausiert) {
-    warnungenUndSperrgruende.push({
-      ebene: "global",
-      code: "global_pausiert",
-      text: "Pilot-KI-Nutzung ist global pausiert.",
-    });
+  if (konfig) {
+    if (konfig.zugewiesenePilotFinanzierungMikroEuro <= 0) {
+      warnungenUndSperrgruende.push({
+        ebene: "global",
+        code: "finanzierung_fehlt",
+        text: "Keine Pilotfinanzierung zugewiesen (0 EUR). Live-Aufrufe von Pilotbetrieben sind fail-closed gesperrt.",
+      });
+    }
+    if (konfig.globalPausiert) {
+      warnungenUndSperrgruende.push({
+        ebene: "global",
+        code: "global_pausiert",
+        text: "Pilot-KI-Nutzung ist global pausiert.",
+      });
+    }
   }
 
-  const gBelegt = globalMonat.verbrauchtMikroEuro + globalMonat.reserviertMikroEuro;
-  const gProzent = prozentAusInteger(gBelegt, konfig.globalesMonatsLimitMikroEuro);
-  if (gProzent >= 75 || konfig.globalesMonatsLimitMikroEuro === 0) {
-    warnungenUndSperrgruende.push({
-      ebene: "global_monat",
-      code: gProzent >= 100 || konfig.globalesMonatsLimitMikroEuro === 0
-        ? "globales_monatslimit_erreicht" : "globales_monatslimit_warnung",
-      text: `Globales Monatslimit (${z.monat}): ${gProzent} % belegt.`,
-    });
+  if (konfig && globalMonat) {
+    const gBelegt = globalMonat.verbrauchtMikroEuro + globalMonat.reserviertMikroEuro;
+    const gProzent = prozentAusInteger(gBelegt, konfig.globalesMonatsLimitMikroEuro);
+    if (gProzent >= 75 || konfig.globalesMonatsLimitMikroEuro === 0) {
+      warnungenUndSperrgruende.push({
+        ebene: "global_monat",
+        code: gProzent >= 100 || konfig.globalesMonatsLimitMikroEuro === 0
+          ? "globales_monatslimit_erreicht" : "globales_monatslimit_warnung",
+        text: `Globales Monatslimit (${z.monat}): ${gProzent} % belegt.`,
+      });
+    }
   }
 
   const piloten = [];
-  for (const { raum, mandantId } of schluessel) {
-    const b = normalisiereBetrieb(await storeGetJson(store, pilotBetriebKey(raum, mandantId)).catch(() => null));
-    if (!b) continue;
+  for (const { raum, mandantId } of schluesselRes.schluessel) {
+    const bRes = pruefeBetriebStreng(await leseJsonStreng(store, pilotBetriebKey(raum, mandantId)), raum, mandantId);
+    if (!bRes.ok) {
+      lesefehlerAnzahl += 1;
+      fehlerStatus = fehlerStatus || bRes.grund;
+      warnungenUndSperrgruende.push({
+        ebene: "betrieb",
+        raum,
+        mandantId,
+        code: bRes.grund,
+        text: `Pilotbudget-Datensatz (${raum}:${mandantId}) nicht lesbar oder beschädigt.`,
+      });
+      continue;
+    }
+    if (bRes.status === "fehlt" || !bRes.betrieb) continue;
+    const b = bRes.betrieb;
+    if (Array.isArray(b.abgleichDifferenzen) && b.abgleichDifferenzen.length > 0) {
+      for (const d of b.abgleichDifferenzen) {
+        const dup = abgleichDifferenzen.some((x) =>
+          istObjekt(x) && x.reservierungId === d.reservierungId && x.grund === d.grund && x.monat === d.monat);
+        if (!dup) abgleichDifferenzen.push(klon(d));
+      }
+      warnungenUndSperrgruende.push({
+        ebene: "betrieb",
+        raum,
+        mandantId,
+        code: "abgleich_offen",
+        text: `Ungeklärte Buchungsdifferenz (${b.abgleichDifferenzen.length}) — weitere ungedeckte Aufrufe gesperrt.`,
+      });
+    }
     const a = ausschoepfungVon(b);
     const abgelaufen = kalendertagEcht(b.pilotEnde) ? z.heute > b.pilotEnde : true;
     const gestartet = kalendertagEcht(b.pilotBeginn) && z.heute >= b.pilotBeginn;
@@ -1497,7 +2565,7 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
     } else if (gestartet && !b.pausiert) {
       aktivePiloten += 1;
     }
-    if (b.pausiert || a.erschoepft) {
+    if (b.pausiert || a.erschoepft || hatUngeklaerteDifferenz(b)) {
       gesperrteKontingente += 1;
     }
     if (!abgelaufen) {
@@ -1556,6 +2624,8 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
       abgelaufen,
       pausiert: b.pausiert,
       sperrgrund: b.sperrgrund,
+      abgleichOffen: hatUngeklaerteDifferenz(b),
+      abgleichDifferenzenAnzahl: b.abgleichDifferenzen.length,
       zugewiesenCredits: b.zugewiesenCredits,
       verbrauchtCredits: b.verbrauchtCredits,
       reserviertCredits: b.reserviertCredits,
@@ -1571,38 +2641,50 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
     });
   }
 
+  if (abgleichDifferenzen.length > 0 && !warnungenUndSperrgruende.some((w) => w.code === "abgleich_offen")) {
+    warnungenUndSperrgruende.push({
+      ebene: "global_monat",
+      code: "abgleich_offen",
+      text: `Ungeklärte Buchungsdifferenzen (${abgleichDifferenzen.length}) im Pilotbudget-Ledger.`,
+    });
+  }
+
   piloten.sort((x, y) => {
     const d = y.pilotBeginn.localeCompare(x.pilotBeginn);
     return d !== 0 ? d : x.raum.localeCompare(y.raum);
   });
 
   const gesamtBelegt = kostenSeitBeginnMikroEuro + reserviertGesamtMikroEuro;
-  const gesamtProzent = prozentAusInteger(gesamtBelegt, konfig.gesamtBetriebsLimitMikroEuro);
-  if (gesamtProzent >= 75 || konfig.gesamtBetriebsLimitMikroEuro === 0) {
-    warnungenUndSperrgruende.push({
-      ebene: "global_gesamt",
-      code: gesamtProzent >= 100 || konfig.gesamtBetriebsLimitMikroEuro === 0
-        ? "gesamtlimit_erreicht" : "gesamtlimit_warnung",
-      text: `Gesamt-Betriebslimit: ${gesamtProzent} % belegt.`,
-    });
+  if (konfig) {
+    const gesamtProzent = prozentAusInteger(gesamtBelegt, konfig.gesamtBetriebsLimitMikroEuro);
+    if (gesamtProzent >= 75 || konfig.gesamtBetriebsLimitMikroEuro === 0) {
+      warnungenUndSperrgruende.push({
+        ebene: "global_gesamt",
+        code: gesamtProzent >= 100 || konfig.gesamtBetriebsLimitMikroEuro === 0
+          ? "gesamtlimit_erreicht" : "gesamtlimit_warnung",
+        text: `Gesamt-Betriebslimit: ${gesamtProzent} % belegt.`,
+      });
+    }
   }
 
-  const rechnerischeUeberbelegungMikroEuro = Math.max(
-    0,
-    zugesagteBudgetsGesamtMikroEuro - konfig.gesamtBetriebsLimitMikroEuro,
-  );
-  const rechnerischeUeberbelegungFinanzierungMikroEuro = Math.max(
-    0,
-    zugesagteBudgetsGesamtMikroEuro - konfig.zugewiesenePilotFinanzierungMikroEuro,
-  );
+  const rechnerischeUeberbelegungMikroEuro = konfig
+    ? Math.max(0, zugesagteBudgetsGesamtMikroEuro - konfig.gesamtBetriebsLimitMikroEuro)
+    : null;
+  const rechnerischeUeberbelegungFinanzierungMikroEuro = konfig
+    ? Math.max(0, zugesagteBudgetsGesamtMikroEuro - konfig.zugewiesenePilotFinanzierungMikroEuro)
+    : null;
   const tagImMonat = Math.max(1, Number(z.heute.slice(8, 10)));
   const tageGesamt = tageImKalendermonat(z.monat);
-  const prognoseMonatMikroEuro = globalMonat.verbrauchtMikroEuro === 0
-    ? 0
-    : Number((BigInt(globalMonat.verbrauchtMikroEuro) * BigInt(tageGesamt)) / BigInt(tagImMonat));
+  const prognoseMonatMikroEuro = globalMonat
+    ? (globalMonat.verbrauchtMikroEuro === 0
+      ? 0
+      : Number((BigInt(globalMonat.verbrauchtMikroEuro) * BigInt(tageGesamt)) / BigInt(tagImMonat)))
+    : null;
 
-  return {
-    ok: true,
+  const ergebnis = {
+    lesefehlerAnzahl,
+    abgleichOffen: abgleichDifferenzen.length > 0,
+    abgleichDifferenzen,
     standIso: z.iso,
     monat: z.monat,
     aktivePiloten,
@@ -1612,27 +2694,28 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
     creditsZugewiesenGesamt,
     creditsVerbrauchtGesamt,
     creditsRestGesamt,
-    kostenMonatMikroEuro: globalMonat.verbrauchtMikroEuro,
+    kostenMonatMikroEuro: globalMonat ? globalMonat.verbrauchtMikroEuro : null,
     kostenSeitBeginnMikroEuro,
-    globalesMonatsLimitMikroEuro: konfig.globalesMonatsLimitMikroEuro,
-    globalesMonatsRestMikroEuro: Math.max(
-      0,
-      konfig.globalesMonatsLimitMikroEuro - globalMonat.verbrauchtMikroEuro - globalMonat.reserviertMikroEuro,
-    ),
-    gesamtBetriebsLimitMikroEuro: konfig.gesamtBetriebsLimitMikroEuro,
+    globalesMonatsLimitMikroEuro: konfig ? konfig.globalesMonatsLimitMikroEuro : null,
+    globalesMonatsRestMikroEuro: konfig && globalMonat
+      ? Math.max(0, konfig.globalesMonatsLimitMikroEuro - globalMonat.verbrauchtMikroEuro - globalMonat.reserviertMikroEuro)
+      : null,
+    gesamtBetriebsLimitMikroEuro: konfig ? konfig.gesamtBetriebsLimitMikroEuro : null,
     reserviertGesamtMikroEuro,
-    reserviertMonatMikroEuro: globalMonat.reserviertMikroEuro,
+    reserviertMonatMikroEuro: globalMonat ? globalMonat.reserviertMikroEuro : null,
     zugesagteBudgetsGesamtMikroEuro,
     rechnerischeUeberbelegungMikroEuro,
     rechnerischeUeberbelegungFinanzierungMikroEuro,
     prognoseMonatMikroEuro,
-    zugewiesenePilotFinanzierungMikroEuro: konfig.zugewiesenePilotFinanzierungMikroEuro,
-    finanzierungRestMikroEuro: Math.max(0, konfig.zugewiesenePilotFinanzierungMikroEuro - gesamtBelegt),
-    finanzierungFehlt: konfig.zugewiesenePilotFinanzierungMikroEuro <= 0,
+    zugewiesenePilotFinanzierungMikroEuro: konfig ? konfig.zugewiesenePilotFinanzierungMikroEuro : null,
+    finanzierungRestMikroEuro: konfig
+      ? Math.max(0, konfig.zugewiesenePilotFinanzierungMikroEuro - gesamtBelegt)
+      : null,
+    finanzierungFehlt: konfig ? konfig.zugewiesenePilotFinanzierungMikroEuro <= 0 : null,
     guthabenStand: guthabenStatus ?? null,
     warnungenUndSperrgruende,
-    globalPausiert: konfig.globalPausiert,
-    konfig: {
+    globalPausiert: konfig ? konfig.globalPausiert : null,
+    konfig: konfig ? {
       version: konfig.version,
       standardCredits: konfig.standardCredits,
       standardKostenLimitMikroEuro: konfig.standardKostenLimitMikroEuro,
@@ -1642,8 +2725,19 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
       globalPausiert: konfig.globalPausiert,
       aktualisiertAm: konfig.aktualisiertAm,
       aktualisiertVon: konfig.aktualisiertVon,
-    },
+    } : null,
     piloten,
+  };
+  if (lesefehlerAnzahl > 0) {
+    return {
+      ok: /** @type {const} */ (false),
+      ...(fehlerStatus ? { grund: fehlerStatus, fehlerStatus } : {}),
+      ...ergebnis,
+    };
+  }
+  return {
+    ok: /** @type {const} */ (true),
+    ...ergebnis,
   };
 }
 
@@ -1655,8 +2749,9 @@ export async function pilotBudgetDetail(store, { raum, mandantId, jetzt = undefi
   if (!store || typeof store.get !== "function" || !schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
     return null;
   }
-  const b = normalisiereBetrieb(await storeGetJson(store, pilotBetriebKey(raum, mandantId)).catch(() => null));
-  if (!b) return null;
+  const bRes = pruefeBetriebStreng(await leseJsonStreng(store, pilotBetriebKey(raum, mandantId)), raum, mandantId);
+  if (!bRes.ok || bRes.status === "fehlt" || !bRes.betrieb) return null;
+  const b = bRes.betrieb;
   const z = zeitstempel(jetzt);
   const a = ausschoepfungVon(b);
   const abgelaufen = kalendertagEcht(b.pilotEnde) ? z.heute > b.pilotEnde : true;
@@ -1698,6 +2793,8 @@ export async function pilotBudgetDetail(store, { raum, mandantId, jetzt = undefi
     sperrgrund: b.sperrgrund,
     warnungenGesendet: b.warnungenGesendet,
     offeneReservierungenAnzahl: Object.keys(b.reservierungen).length,
+    abgleichOffen: hatUngeklaerteDifferenz(b),
+    abgleichDifferenzen: b.abgleichDifferenzen,
     nachbewilligungen: b.nachbewilligungen,
     aenderungsHistorie: b.aenderungsHistorie,
   };
@@ -1710,13 +2807,19 @@ export async function pilotBudgetDetail(store, { raum, mandantId, jetzt = undefi
  */
 export async function pilotBudgetKundenSicht(store, { raum, mandantId, jetzt = undefined } = /** @type {any} */ ({})) {
   if (!store || typeof store.get !== "function" || !schluesselTeilOk(raum) || !schluesselTeilOk(mandantId)) {
-    return { istPilot: false };
+    return { ok: false, status: "fehler", istPilot: null };
   }
-  const b = normalisiereBetrieb(await storeGetJson(store, pilotBetriebKey(raum, mandantId)).catch(() => null));
-  if (!b) return { istPilot: false };
-  const konfig = await pilotBudgetKonfigLesen(store);
+  const bRes = pruefeBetriebStreng(await leseJsonStreng(store, pilotBetriebKey(raum, mandantId)), raum, mandantId);
+  if (!bRes.ok) {
+    return { ok: false, status: bRes.status, istPilot: null };
+  }
+  if (bRes.status === "fehlt" || !bRes.betrieb) return { istPilot: false };
+  const konfigRes = await pilotBudgetKonfigLesenStreng(store);
+  if (!konfigRes.ok) {
+    return { ok: false, status: konfigRes.status, istPilot: true };
+  }
   const { heute } = zeitstempel(jetzt);
-  return baueKundenSichtAusBetrieb(b, heute, { globalPausiert: konfig.globalPausiert });
+  return baueKundenSichtAusBetrieb(bRes.betrieb, heute, { globalPausiert: konfigRes.konfig.globalPausiert });
 }
 
 /**
@@ -1725,7 +2828,7 @@ export async function pilotBudgetKundenSicht(store, { raum, mandantId, jetzt = u
  */
 export async function pilotBudgetExportDaten(store, { format = "json", jetzt = undefined } = /** @type {any} */ ({})) {
   if (format !== "json" && format !== "csv") {
-    return { ok: false, grund: "format_ungueltig" };
+    return { ok: /** @type {const} */ (false), grund: "format_ungueltig" };
   }
   const z = zeitstempel(jetzt);
   const uebersicht = await pilotBudgetUebersicht(store, { jetzt: z.ms });
@@ -1736,12 +2839,16 @@ export async function pilotBudgetExportDaten(store, { format = "json", jetzt = u
     const d = await pilotBudgetDetail(store, { raum: p.raum, mandantId: p.mandantId, jetzt: z.ms });
     if (d) details.push(d);
   }
-  const rohAnfragen = await storeGetJson(store, PILOT_ANFRAGEN_KEY).catch(() => null);
-  const anfragen = Array.isArray(rohAnfragen) ? klon(rohAnfragen) : [];
+  const anfRes = await leseJsonStreng(store, PILOT_ANFRAGEN_KEY);
+  if (!anfRes.ok) return { ok: /** @type {const} */ (false), grund: "anfragen_lesefehler" };
+  if (anfRes.status === "vorhanden" && !Array.isArray(anfRes.daten)) {
+    return { ok: /** @type {const} */ (false), grund: "anfragen_ungueltig" };
+  }
+  const anfragen = anfRes.status === "vorhanden" ? klon(anfRes.daten) : [];
 
   if (format === "json") {
     return {
-      ok: true,
+      ok: /** @type {const} */ (true),
       format: "json",
       contentType: "application/json; charset=utf-8",
       dateiname: `ki-pilotbudget-${z.heute}.json`,
@@ -1814,7 +2921,7 @@ export async function pilotBudgetExportDaten(store, { format = "json", jetzt = u
     ].map(csvZelle).join(","));
   }
   return {
-    ok: true,
+    ok: /** @type {const} */ (true),
     format: "csv",
     contentType: "text/csv; charset=utf-8",
     dateiname: `ki-pilotbudget-${z.heute}.csv`,
