@@ -67,6 +67,7 @@ services:
         soft: 0
         hard: 0
     environment:
+      TZ: "UTC0"
       CLAMAV_NO_FRESHCLAM: "true"
       CLAMAV_NO_MILTERD: "true"
       CLAMD_CONF_MaxFileSize: "10M"

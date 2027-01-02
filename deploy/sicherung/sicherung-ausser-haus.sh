@@ -81,6 +81,8 @@ status_schreiben() {
 }
 
 konfig_pruefen
+# $1 dieses Skripts ist KONFIG; aufbewahrung_optionen wird hier bewusst ohne Argumente gerufen.
+# shellcheck disable=SC2119
 aufbewahrung_optionen
 # S-9 Block 6.1 (Betreiberentscheidung 01.01.2027): opt-in Sicherungsstaffel Variante 1.
 # Die Altregel aus gemeinsam.sh bleibt unverändert Vorgabe, bis S-2 ausdrücklich freigegeben ist.
@@ -88,6 +90,10 @@ STAFFEL_MODUS="${CENTRIC_RESTIC_STAFFEL:-}"
 if [[ -n "$STAFFEL_MODUS" ]]; then
   case "$STAFFEL_MODUS" in
     variante1)
+      # Die beiden Routen sind Alternativen. Niemals eine bereits gesetzte
+      # individuelle Höchstaltersregel durch eine zweite Staffel überstimmen.
+      [[ "$RESTIC_AUFBEWAHRUNG" == ist ]] ||
+        abbruch_konfig "Nur eine Aufbewahrungsregel wählen (S-2)"
       AUFBEWAHRUNG_OPTS=(--keep-daily 14 --keep-within-weekly 18d)
       ;;
     *)

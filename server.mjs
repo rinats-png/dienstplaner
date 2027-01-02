@@ -179,7 +179,7 @@ const INHALT = {
  *             lesen: ((pfad: string) => boolean)|null,
  *             aktiv: ((pfad?: string) => boolean)|null,
  *             kiDispatcher: boolean,
- *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
+ *             handler: ((req: Request, context: object) => Promise<Response>|Response) & { aufraeumenStarten?: () => void, aufraeumenStoppen?: () => Promise<void>|void } }} Route
  */
 
 /** @type {null | (() => any)} */
@@ -784,6 +784,7 @@ try {
 } catch (e) { console.error(`FEHLER Frühere Kennungen beim Start: ${e && e.message ? e.message : e}`); }
 
 const routen = await funktionenLaden();
+const quarantaeneHandler = routen.find((r) => r.name === "altplan-upload")?.handler;
 console.log("Funktionen: " + routen.map((r) => `${r.name} ${r.muster}`).join(", "));
 
 const server = createServer(async (req, res) => {
@@ -935,6 +936,8 @@ server.keepAliveTimeout = 65_000;
    (pruefungen/w247-pruef-isolation.test.js). */
 const LAUSCHADRESSE = process.env.CENTRIC_LAUSCHADRESSE || "0.0.0.0";
 server.listen(PORT, LAUSCHADRESSE, () => {
+  // Bereits gespeicherte Originale behalten ihre Frist auch bei abgeschaltetem Upload.
+  if (!beendet) quarantaeneHandler?.aufraeumenStarten?.();
   console.log(`CENTRIC läuft auf Port ${PORT}, Daten: ${process.env.CENTRIC_DATEN || "/data"}`);
 });
 
@@ -1381,6 +1384,7 @@ let AUSFALL_INTERVALL_TIMER = null;
 function beenden(signal) {
   if (beendet) return;
   beendet = true;
+  jobVerfolgen(quarantaeneHandler?.aufraeumenStoppen?.());
   if (BINDUNG_INTERVALL_TIMER) { clearInterval(BINDUNG_INTERVALL_TIMER); BINDUNG_INTERVALL_TIMER = null; }
   if (AUFRAEUMEN_START_TIMER) { clearTimeout(AUFRAEUMEN_START_TIMER); AUFRAEUMEN_START_TIMER = null; }
   if (AUFRAEUMEN_INTERVALL_TIMER) { clearInterval(AUFRAEUMEN_INTERVALL_TIMER); AUFRAEUMEN_INTERVALL_TIMER = null; }

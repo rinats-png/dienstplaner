@@ -4103,6 +4103,137 @@ export function altplanUploadUebernommen(id, status) {
 }
 
 /**
+ * E26-D/E: Fordert eine serverseitige, reproduzierbare Tagesplan-Entwurfsvorschau
+ * für einen freigegebenen Altplan-Upload an (keine Klarnamen, keine Rekonstruktion
+ * aus gekürzter Vorschau).
+ * @param {string} id
+ * @param {Record<string, any> | null | undefined} status
+ * @param {{ monat?: string | null, ueberschneidungModus?: string, personZuordnungen?: Record<string, string>, zellEntscheidungen?: Record<string, string> }} [opt]
+ */
+export async function altplanUploadEntwurfVorschau(id, status, opt = {}) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (!altplanUploadStatusErlaubt(status)) {
+    throw Object.assign(new Error("Der Altplan-Upload ist derzeit deaktiviert."), { status: 404, code: "UPLOAD_AUS" });
+  }
+  const sauberId = typeof id === "string" ? id.trim() : "";
+  if (!ALTPLAN_UPLOAD_ID_MUSTER.test(sauberId)) {
+    throw Object.assign(new Error("Ungültige Kennung."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  const o = opt && typeof opt === "object" && !Array.isArray(opt) ? opt : {};
+  const rumpf = {};
+  if (typeof o.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(o.monat)) rumpf.monat = o.monat;
+  if (typeof o.ueberschneidungModus === "string" && o.ueberschneidungModus) {
+    rumpf.ueberschneidungModus = o.ueberschneidungModus === "schuetzen" ? "ergaenzen" : o.ueberschneidungModus;
+  }
+  if (o.personZuordnungen && typeof o.personZuordnungen === "object" && !Array.isArray(o.personZuordnungen)) {
+    rumpf.personZuordnungen = o.personZuordnungen;
+  }
+  if (o.zellEntscheidungen && typeof o.zellEntscheidungen === "object" && !Array.isArray(o.zellEntscheidungen)) {
+    rumpf.zellEntscheidungen = o.zellEntscheidungen;
+  }
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/altplan-upload/${encodeURIComponent(sauberId)}/entwurf-vorschau`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json", "content-type": "application/json" }),
+      body: JSON.stringify(rumpf),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, code: "UPLOAD_NETZ", unklar: true });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : "Die Entwurfsvorschau konnte nicht geladen werden.";
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), { status: a.status, code });
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.bestaetigung !== "string") {
+    throw Object.assign(new Error("Die Serverantwort konnte nicht verarbeitet werden."), { status: a.status, code: "UPLOAD_FEHLER" });
+  }
+  return d;
+}
+
+/**
+ * E26-D/E: Speichert bestätigte Tagesplan-Entwurfsänderungen atomar über den Serverweg.
+ * Bewahrt `entwurfGespeichert: true` ausdrücklich auch bei fehlgeschlagener Originalbereinigung,
+ * damit die Oberfläche ausschließlich die Bereinigung nachholt (kein Doppelimport).
+ * @param {string} id
+ * @param {Record<string, any> | null | undefined} status
+ * @param {Record<string, any>} payload
+ */
+export async function altplanUploadEntwurfUebernehmen(id, status, payload = {}) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (!altplanUploadStatusErlaubt(status)) {
+    throw Object.assign(new Error("Der Altplan-Upload ist derzeit deaktiviert."), { status: 404, code: "UPLOAD_AUS" });
+  }
+  const sauberId = typeof id === "string" ? id.trim() : "";
+  if (!ALTPLAN_UPLOAD_ID_MUSTER.test(sauberId)) {
+    throw Object.assign(new Error("Ungültige Kennung."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  const p = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const rumpf = {
+    entwurfSpeichern: true,
+    bestaetigung: typeof p.bestaetigung === "string" ? p.bestaetigung : "",
+    planRevision: typeof p.planRevision === "string" ? p.planRevision : "",
+    monate: Array.isArray(p.monate) ? p.monate : [],
+    ueberschneidungModus: p.ueberschneidungModus === "schuetzen" ? "ergaenzen" : (p.ueberschneidungModus || "ergaenzen"),
+    personZuordnungen: p.personZuordnungen && typeof p.personZuordnungen === "object" && !Array.isArray(p.personZuordnungen) ? p.personZuordnungen : {},
+    zellEntscheidungen: p.zellEntscheidungen && typeof p.zellEntscheidungen === "object" && !Array.isArray(p.zellEntscheidungen) ? p.zellEntscheidungen : {},
+    hinweiseBestaetigt: p.hinweiseBestaetigt === true,
+  };
+  if (typeof p.monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.monat)) rumpf.monat = p.monat;
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/altplan-upload/${encodeURIComponent(sauberId)}/uebernommen`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json", "content-type": "application/json" }),
+      body: JSON.stringify(rumpf),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, code: "UPLOAD_NETZ", unklar: true });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : "Der Tagesplan-Entwurf konnte nicht gespeichert werden.";
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), {
+      status: a.status,
+      code,
+      entwurfGespeichert: okObj && d.entwurfGespeichert === true,
+      bereinigungOffen: okObj && d.bereinigungOffen === true,
+      stand: okObj && d.stand !== undefined ? d.stand : null,
+      monate: okObj && Array.isArray(d.monate) ? d.monate : [],
+      zellen: okObj && Number.isInteger(d.zellen) ? d.zellen : 0,
+      blocker: okObj && Array.isArray(d.blocker) ? d.blocker : [],
+    });
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d) || d.entwurfGespeichert !== true) {
+    throw Object.assign(new Error("Die Serverantwort zur Entwurfsspeicherung ist unvollständig."), {
+      status: a.status,
+      code: "UPLOAD_FEHLER",
+      unklar: true,
+    });
+  }
+  return d;
+}
+
+/**
  * E26-B (Variante C): Betriebsleitung aktiviert oder deaktiviert die lokale
  * Dokumentenverarbeitung für den eigenen Betrieb persistent.
  * Exakte Feld-Allowlist passend zu `server/funktionen/altplan-upload.mjs`:

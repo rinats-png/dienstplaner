@@ -20,8 +20,8 @@ const BILD = `sha256:${"a".repeat(64)}`;
 const FLOCK = spawnSync("bash", ["-c", "command -v flock"]).status === 0;
 let tmp, stub, status;
 
-const konfig = (zeilen = []) => {
-  const d = path.join(tmp, "konfig.env");
+const konfig = (zeilen = [], name = "konfig.env") => {
+  const d = path.join(tmp, name);
   writeFileSync(d, [
     `CENTRIC_PROD_IMAGE=${BILD}`, `CENTRIC_DATEN_PFAD=${path.join(tmp, "daten")}`, `CENTRIC_ENV_DATEI=${path.join(tmp, "prod.env")}`,
     `RESTIC_REPOSITORY=${path.join(tmp, "repo")}`, `RESTIC_PASSWORD_FILE=${path.join(tmp, "pw")}`,
@@ -30,9 +30,9 @@ const konfig = (zeilen = []) => {
   return d;
 };
 const env = () => ({ ...process.env, STUB: stub });
-const optionen = (k) => spawnSync("bash", ["-c",
+const optionen = (k, extraEnv = {}) => spawnSync("bash", ["-c",
   `set -euo pipefail; . "${SICH}/gemeinsam.sh"; konfig_laden "$1"; aufbewahrung_optionen; printf '%s\\n' "\${AUFBEWAHRUNG_OPTS[*]}"`, "x", k],
-{ encoding: "utf8", env: env() });
+{ encoding: "utf8", env: { ...env(), ...extraEnv } });
 const resticLog = () => (existsSync(path.join(stub, "restic.log")) ? readFileSync(path.join(stub, "restic.log"), "utf8") : "");
 const snap = (zeit, id) => ({ time: zeit, short_id: id, id: id.repeat(8), hostname: "centric", tags: ["centric"] });
 
@@ -51,10 +51,19 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
   it("A1: Regeln und Prüfung der Werte", () => {
     expect(optionen(konfig()).stdout.trim()).toBe("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
     expect(optionen(konfig(["RESTIC_AUFBEWAHRUNG=ist"])).stdout.trim()).toBe("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
+    expect(optionen(konfig(["CENTRIC_RESTIC_STAFFEL="])).stdout.trim()).toBe("--keep-daily 7 --keep-weekly 4 --keep-monthly 12");
+    expect(optionen(konfig(["CENTRIC_RESTIC_STAFFEL=variante1"])).stdout.trim()).toBe("--keep-daily 14 --keep-within-weekly 18d");
+    expect(optionen(konfig(["CENTRIC_RESTIC_STAFFEL=variante1", "RESTIC_AUFBEWAHRUNG=ist"])).stdout.trim())
+      .toBe("--keep-daily 14 --keep-within-weekly 18d");
     expect(optionen(konfig(["RESTIC_AUFBEWAHRUNG=hoechstalter"])).stdout.trim()).toBe("--keep-within-daily 14d --keep-within-weekly 60d");
     expect(optionen(konfig(["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=46", "RESTIC_TAEGLICH_TAGE=10"])).stdout.trim())
       .toBe("--keep-within-daily 10d --keep-within-weekly 46d");
-    for (const z of [["RESTIC_AUFBEWAHRUNG=kurz"], ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=0"],
+    for (const z of [["RESTIC_AUFBEWAHRUNG=kurz"], ["RESTIC_AUFBEWAHRUNG=variante1"],
+      ["CENTRIC_RESTIC_STAFFEL=unbekannt"],
+      ["CENTRIC_RESTIC_STAFFEL=variante1", "CENTRIC_RESTIC_STAFFEL=variante1"],
+      ["CENTRIC_RESTIC_STAFFEL=variante1", "RESTIC_AUFBEWAHRUNG=hoechstalter"],
+      ["CENTRIC_RESTIC_STAFFEL=variante1", "RESTIC_AUFBEWAHRUNG=variante1"],
+      ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=0"],
       ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=30", "RESTIC_TAEGLICH_TAGE=31"],
       ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=60d"], ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=401"],
       /* W13 L-1: Überlauf der Bash-Arithmetik (2^64+1 wäre sonst 1). */
@@ -62,6 +71,7 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
       ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=60", "RESTIC_TAEGLICH_TAGE=18446744073709551617"],
       ["RESTIC_AUFBEWAHRUNG=hoechstalter", "RESTIC_HOECHSTALTER_TAGE=060"]])
       expect(optionen(konfig(z)).status, z.join(" ")).toBe(78);
+    expect(optionen(konfig(["CENTRIC_RESTIC_STAFFEL="]), { CENTRIC_RESTIC_STAFFEL: "variante1" }).status).toBe(78);
   });
 
   it("A2: der tägliche Lauf nimmt die Regel aus der Konfiguration", () => {
@@ -72,6 +82,15 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
     const r2 = spawnSync("bash", [path.join(SICH, "sicherung-ausser-haus.sh"), konfig(["RESTIC_AUFBEWAHRUNG=hoechstalter"])], { encoding: "utf8", env: env() });
     expect(r2.status, r2.stdout + r2.stderr).toBe(0);
     expect(resticLog()).toMatch(/^forget .*--keep-within-daily 14d --keep-within-weekly 60d --prune$/m);
+    rmSync(path.join(stub, "restic.log"));
+    const r3 = spawnSync("bash", [path.join(SICH, "sicherung-ausser-haus.sh"), konfig(["CENTRIC_RESTIC_STAFFEL=variante1"])], { encoding: "utf8", env: env() });
+    expect(r3.status, r3.stdout + r3.stderr).toBe(0);
+    expect(r3.stdout + r3.stderr).toMatch(/Aufbewahrungsstaffel Variante 1 aktiv \(CENTRIC_RESTIC_STAFFEL=variante1\)/);
+    expect(resticLog()).toMatch(/^forget .*--keep-daily 14 --keep-within-weekly 18d --prune$/m);
+    rmSync(path.join(stub, "restic.log"));
+    const r4 = spawnSync("bash", [path.join(SICH, "sicherung-ausser-haus.sh"), konfig(["CENTRIC_RESTIC_STAFFEL=variante1", "RESTIC_AUFBEWAHRUNG=hoechstalter"])], { encoding: "utf8", env: env() });
+    expect(r4.status, r4.stdout + r4.stderr).toBe(78);
+    expect(resticLog()).toBe("");
   });
 
   it("A3: Löschvorschau nur mit --dry-run, Zahlen und Probe", () => {
@@ -88,6 +107,7 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
     expect(log).toMatch(/^forget --dry-run --json --host centric --tag centric --group-by host --keep-within-daily 14d --keep-within-weekly 60d$/m);
     expect(log).not.toMatch(/--prune/);
     expect(log.split("\n").filter((z) => z.startsWith("forget") && !z.includes("--dry-run"))).toEqual([]);
+    expect(r.stdout).toMatch(/Quelle: Vorgabe · Konfig: RESTIC_AUFBEWAHRUNG=ist, CENTRIC_RESTIC_STAFFEL=leer · Modus: dry-run \(kein --prune\)/);
     expect(r.stdout).toMatch(/Snapshots: 3 · bleiben: 2 · entfielen: 1/);
     expect(r.stdout).toMatch(/ältester bleibender: 2026-11-29T02:30:09Z/);
     expect(r.stdout).toMatch(/entfiele: 2026-09-20T02:30:00Z aaaa1111/);
@@ -99,8 +119,36 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
     const ist = spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--regel", "ist"], { encoding: "utf8", env: env() });
     expect(ist.status).toBe(0);
     expect(resticLog()).toMatch(/^forget --dry-run --json .*--keep-daily 7 --keep-weekly 4 --keep-monthly 12$/m);
+    const kv1 = konfig(["CENTRIC_RESTIC_STAFFEL=variante1"], "konfig-v1.env");
+    rmSync(path.join(stub, "restic.log"));
+    const v1 = spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), kv1], { encoding: "utf8", env: env() });
+    expect(v1.status, v1.stdout + v1.stderr).toBe(0);
+    expect(resticLog()).toMatch(/^forget --dry-run --json --host centric --tag centric --group-by host --keep-daily 14 --keep-within-weekly 18d$/m);
+    expect(resticLog()).not.toMatch(/--prune/);
+    expect(v1.stdout).toMatch(/Quelle: Konfig CENTRIC_RESTIC_STAFFEL · Konfig: RESTIC_AUFBEWAHRUNG=ist, CENTRIC_RESTIC_STAFFEL=variante1 · Modus: dry-run \(kein --prune\)/);
+    rmSync(path.join(stub, "restic.log"));
+    const v1Ist = spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), kv1, "--regel", "ist"], { encoding: "utf8", env: env() });
+    expect(v1Ist.status, v1Ist.stdout + v1Ist.stderr).toBe(0);
+    expect(resticLog()).toMatch(/^forget --dry-run --json .*--keep-daily 7 --keep-weekly 4 --keep-monthly 12$/m);
+    expect(v1Ist.stdout).toMatch(/Quelle: CLI --regel · Konfig: RESTIC_AUFBEWAHRUNG=ist, CENTRIC_RESTIC_STAFFEL=variante1/);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), kv1, "--hoechstalter-tage", "30"], { env: env() }).status).toBe(78);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--regel", "variante1", "--taeglich-tage", "7"], { env: env() }).status).toBe(78);
     expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--prune"], { env: env() }).status).toBe(2);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--regel"], { env: env() }).status).toBe(2);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--hoechstalter-tage"], { env: env() }).status).toBe(2);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--taeglich-tage"], { env: env() }).status).toBe(2);
     expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k, "--hoechstalter-tage", "x"], { env: env() }).status).toBe(78);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), konfig(["RESTIC_AUFBEWAHRUNG=kurz"], "konfig-kurz.env"), "--regel", "variante1"], { env: env() }).status).toBe(78);
+    expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), konfig(["CENTRIC_RESTIC_STAFFEL=variante1", "RESTIC_AUFBEWAHRUNG=hoechstalter"], "konfig-konflikt.env")], { env: env() }).status).toBe(78);
+    /* Schutzwarnung: kein bleibender Snapshot und Snapshot der letzten Probe entfiele. */
+    writeFileSync(path.join(stub, "forget.json"), JSON.stringify([{ host: "centric", tags: null, paths: null,
+      keep: [], remove: [snap("2026-09-20T02:30:00Z", "aaaa1111")], reasons: [] }]));
+    writeFileSync(path.join(status, "probe-status.json"), JSON.stringify({ art: "probe", zeit: "2026-12-03T04:15:00Z", ergebnis: "ok", snapshot_id: "aaaa1111" }));
+    const warn = spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k], { encoding: "utf8", env: env() });
+    expect(warn.status, warn.stdout + warn.stderr).toBe(0);
+    expect(warn.stdout).toMatch(/WARNUNG: kein bleibender Snapshot in der Auswahl/);
+    expect(warn.stdout).toMatch(/Snapshot aaaa1111 entfiele/);
+    expect(warn.stdout).toMatch(/WARNUNG: Snapshot der letzten Wiederherstellungsprobe entfiele/);
     /* L-2 auch im Fehlerfall: restic scheitert → keine Restdatei. */
     writeFileSync(path.join(stub, "forget.json"), "kein json");
     expect(spawnSync("bash", [path.join(SICH, "restic-loeschvorschau.sh"), k], { env: env() }).status).not.toBe(0);

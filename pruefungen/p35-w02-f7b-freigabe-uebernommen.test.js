@@ -569,4 +569,49 @@ describe("P35-W02: Mandantenisolation, Zustandsautomat, Speicherbereinigung & Nu
     expect(hUeFrist.speicher.roh(kUeFrist).grund).toBe("frist");
     expect(hUeFrist.speicher.roh(kUeFrist).bytes).toBeNull();
   });
+
+  it("lässt Originalbytes bei leerer oder blockierter Entwurfsübernahme unangetastet und speichert gültige offene Zukunfts-Entwurfstage atomar", async () => {
+    const h = baueLokalHarness();
+    const entwurfId = await anfrage(h.handler, "/api/altplan-upload", {
+      methode: "POST",
+      token: T.lt,
+      contentType: MIME_CSV,
+      body: Buffer.from("Personalnummer;2027-02-02\n10001;F\n", "utf8"),
+    });
+    expect(entwurfId.http).toBe(201);
+    const id = entwurfId.daten.id;
+    const key = speicherSchluesselFuer(h.speicher, id);
+    expect((await anfrage(h.handler, `/api/altplan-upload/${id}/freigeben`, { methode: "POST", token: T.lt })).http).toBe(200);
+
+    // Ohne aktiviertes Entwurfsmodell / Basisversion: blockiert, Bytes bleiben erhalten
+    const vsBlock = await anfrage(h.handler, `/api/altplan-upload/${id}/entwurf-vorschau`, {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/json",
+      body: JSON.stringify({ monat: "2027-02", ueberschneidungModus: "ergaenzen" }),
+    });
+    expect(vsBlock.http).toBe(200);
+    expect(vsBlock.daten.uebernahmeMoeglich).toBe(false);
+    expect(vsBlock.daten.blocker.map((b) => b.code)).toContain("entwurfsmodell-aus");
+    expect(h.speicher.roh(key).bytes).not.toBeNull();
+
+    const saveBlock = await anfrage(h.handler, `/api/altplan-upload/${id}/uebernommen`, {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/json",
+      body: JSON.stringify({
+        entwurfSpeichern: true,
+        bestaetigung: vsBlock.daten.bestaetigung,
+        planRevision: vsBlock.daten.planRevision,
+        monat: "2027-02",
+        monate: [{ ym: "2027-02", basisVersion: 1, marke: null }],
+        ueberschneidungModus: "ergaenzen",
+      }),
+    });
+    expect(saveBlock.http).toBe(409);
+    expect(saveBlock.daten.code).toBe("VORSCHAU_VERALTET");
+    expect(saveBlock.daten.entwurfGespeichert).toBe(false);
+    expect(h.speicher.roh(key).zustand).toBe("freigegeben");
+    expect(h.speicher.roh(key).bytes).not.toBeNull();
+  });
 });

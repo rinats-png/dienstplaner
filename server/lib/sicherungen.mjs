@@ -57,16 +57,58 @@ export const RESTORE_SCHUTZ_KATEGORIEN = Object.freeze([
   Object.freeze({ nr: 10, schluessel: "op09Nebenablagen", titel: "OP-09-Nebenablagen (vertragliche und S-9-Ablagen)", schicht: "nebenablagen", praefixe: RESTORE_NEBENABLAGEN }),
 ]);
 
+const RESTORE_STATUS_OK = new Set(["geprueft", "angewandt", "geschuetzt"]);
+const RESTORE_TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+const RESTORE_SPERR_STATUS = new Set(["aktiv", "aufgehoben", "abgelaufen"]);
+const RESTORE_SPERR_UMFAENGE = new Set(["betrieb", "datenklasse", "person", "vorgang"]);
+
+function restoreTagEcht(t) {
+  if (typeof t !== "string" || !RESTORE_TAG_MUSTER.test(t)) return false;
+  const ms = Date.parse(`${t}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === t;
+}
+
+function sperrenStandUngueltig(mandant) {
+  if (!mandant || typeof mandant !== "object") return false;
+  const hatDirekt = Object.hasOwn(mandant, "loeschsperren");
+  if (!hatDirekt && mandant.aufbewahrung !== undefined && mandant.aufbewahrung !== null
+    && (typeof mandant.aufbewahrung !== "object" || Array.isArray(mandant.aufbewahrung))) return true;
+  const liste = hatDirekt
+    ? mandant.loeschsperren
+    : (mandant.aufbewahrung && Object.hasOwn(mandant.aufbewahrung, "loeschsperren")
+      ? mandant.aufbewahrung.loeschsperren : undefined);
+  if (liste === undefined) return false;
+  if (!Array.isArray(liste)) return true;
+  const mandantId = mandant.id !== undefined ? String(mandant.id) : null;
+  for (const e of liste) {
+    if (!e || typeof e !== "object" || Array.isArray(e)) return true;
+    if (mandantId && e.mandantId !== undefined && String(e.mandantId) !== mandantId) return true;
+    if (!RESTORE_SPERR_STATUS.has(e.status) || !RESTORE_SPERR_UMFAENGE.has(e.umfang)) return true;
+    if (!restoreTagEcht(e.gueltigAb)) return true;
+    if (e.gueltigBis !== undefined && e.gueltigBis !== null && (!restoreTagEcht(e.gueltigBis) || e.gueltigBis < e.gueltigAb)) return true;
+    if (e.status === "abgelaufen" && !e.gueltigBis) return true;
+    if (e.status === "aufgehoben" && !restoreTagEcht(e.aufgehobenAm)) return true;
+  }
+  return false;
+}
+
 /**
  * Liefert die vollständige 10-Kategorien-Prüfliste für §6.4-Wiederherstellungsschutz.
- * @param {{ schutzStatus?: Record<string, string>, datenrettungAktiv?: boolean }} [kontext]
+ * @param {{ schutzStatus?: Record<string, string>, ungeklaerteKategorien?: string[], datenrettungAktiv?: boolean }} [kontext]
  */
 export function restoreSchutzCheckliste(kontext = {}) {
   const statusMap = kontext && kontext.schutzStatus && typeof kontext.schutzStatus === "object" && !Array.isArray(kontext.schutzStatus)
     ? kontext.schutzStatus
     : {};
-  const gueltig = new Set(["geprueft", "angewandt", "geschuetzt"]);
+  const ungeklaert = new Set(
+    Array.isArray(kontext && kontext.ungeklaerteKategorien)
+      ? kontext.ungeklaerteKategorien.map((k) => String(k))
+      : [],
+  );
   const kategorien = RESTORE_SCHUTZ_KATEGORIEN.map((k) => {
+    if (ungeklaert.has(k.schluessel)) {
+      return { ...k, failClosed: true, status: "ungeklaert" };
+    }
     const rohStatus = Object.hasOwn(statusMap, k.schluessel) ? statusMap[k.schluessel] : "erforderlich";
     const status = typeof rohStatus === "string" && rohStatus ? rohStatus : "nicht_pruefbar";
     return {
@@ -75,7 +117,7 @@ export function restoreSchutzCheckliste(kontext = {}) {
       status,
     };
   });
-  const fehlendeKategorien = kategorien.filter((k) => !gueltig.has(k.status)).map((k) => k.schluessel);
+  const fehlendeKategorien = kategorien.filter((k) => !RESTORE_STATUS_OK.has(k.status)).map((k) => k.schluessel);
   return {
     fassung: 1,
     datenrettungAusnahme: kontext?.datenrettungAktiv === true,
@@ -379,15 +421,46 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   if (schutzNachweis !== undefined) {
     if (!schutzNachweis || typeof schutzNachweis !== "object" || Array.isArray(schutzNachweis))
       return { verweigert: "Schutznachweis für die Wiederherstellung ist ungültig.", status: 503 };
+    if (Array.isArray(schutzNachweis.ungeklaerteKategorien) && schutzNachweis.ungeklaerteKategorien.length > 0) {
+      const offen = schutzNachweis.ungeklaerteKategorien.map((k) => String(k));
+      return {
+        verweigert: `Ungeklärter neuerer Stand bei Wiederherstellungskategorien (${offen.join(", ")}) — Verarbeitung zurückgehalten (fail-closed).`,
+        status: 503,
+        code: "RESTORE_SCHUTZ_UNPRUEFBAR",
+        kategorie: offen[0],
+        zurueckgehalteneKategorien: offen,
+      };
+    }
+    if (schutzNachweis.kategorienStatus !== undefined) {
+      if (!schutzNachweis.kategorienStatus || typeof schutzNachweis.kategorienStatus !== "object" || Array.isArray(schutzNachweis.kategorienStatus)) {
+        return { verweigert: "Kategorienstatus im Schutznachweis ist ungültig.", status: 503, code: "RESTORE_SCHUTZ_UNPRUEFBAR" };
+      }
+      for (const k of RESTORE_SCHUTZ_KATEGORIEN) {
+        if (Object.hasOwn(schutzNachweis.kategorienStatus, k.schluessel)
+          && !RESTORE_STATUS_OK.has(schutzNachweis.kategorienStatus[k.schluessel])) {
+          return {
+            verweigert: `Kategorie ${k.schluessel} hat einen ungeklärten oder fehlgeschlagenen Stand — Wiederherstellung verweigert (fail-closed).`,
+            status: 503,
+            code: "RESTORE_SCHUTZ_UNPRUEFBAR",
+            kategorie: k.schluessel,
+          };
+        }
+      }
+    }
     const pflichtPruefungen = [
       ["loeschbuchPruefbar", "loeschungen", "Löschbuch ist nicht prüfbar"],
+      ["anonymisierungenPruefbar", "anonymisierungen", "Anonymisierungsstand ist nicht prüfbar"],
       ["geloeschteKontenPruefbar", "geloeschteKonten", "Löschstatus gelöschter Konten ist nicht prüfbar"],
       ["mitgliedschaftenPruefbar", "widerrufeneMitgliedschaften", "Konto-Widerrufbuch (Mitgliedschaften) ist nicht prüfbar"],
       ["widerrufbuchPruefbar", "gesperrteZugangscodes", "Widerrufbuch (Zugangscodes) ist nicht prüfbar"],
       ["gesperrteZugangscodesPruefbar", "gesperrteZugangscodes", "Gesperrte Zugangscodes sind nicht prüfbar"],
       ["kontobuchPruefbar", "widerrufeneMitgliedschaften", "Konto-Widerrufbuch ist nicht prüfbar"],
       ["zweifaktorPruefbar", "widerrufeneZweifaktoren", "2FA-Widerrufstand ist nicht prüfbar"],
+      ["entzogeneBerechtigungenPruefbar", "entzogeneBerechtigungen", "Entzogene Berechtigungen sind nicht prüfbar"],
+      ["sperrenVertragsstaendePruefbar", "sperrenVertragsstaende", "Sperr- und Vertragsstände sind nicht prüfbar"],
+      ["aufbewahrungsregelnPruefbar", "aufbewahrungsregeln", "Aufbewahrungs- und Löschregeln sind nicht prüfbar"],
       ["nebenablagenGeschuetzt", "op09Nebenablagen", "Schutz der OP-09-Nebenablagen ist nicht nachgewiesen"],
+      ["zustellstandGeklaert", "op09Nebenablagen", "Neuerer Zustellstand ist ungeklärt"],
     ];
     for (const [feld, kategorie, grund] of pflichtPruefungen) {
       if (Object.hasOwn(schutzNachweis, feld) && schutzNachweis[feld] !== true) {
@@ -720,7 +793,15 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      künftigen Plandaten kommen als Entwurf; veröffentlicht bleibt der heutige Plan (Notweg, keine Daten verloren). */
   const mitVersion = versionNachWiederherstellung(alt, stempelProtokoll, { am: heute.toISOString(), heute: heuteIso, sitzung, befunde });
   const pruefung = mitVersion && mitVersion[PRUEFUNG] ? mitVersion[PRUEFUNG] : null;
-  const mitFristen = { ...mitVersion, aufbewahrung: alt.aufbewahrung ?? mitVersion.aufbewahrung };
+  /* Heutige Aufbewahrungsangaben (einschl. erweiterter/verschachtelter Individualwerte) gelten weiter;
+     eine alte Sicherung bringt keine Aufbewahrungsüberschreibungen in einen Betrieb ohne eigene zurück. */
+  const mitFristen = hat(alt, "aufbewahrung") && alt.aufbewahrung !== undefined
+    ? { ...mitVersion, aufbewahrung: alt.aufbewahrung }
+    : (() => {
+      const rest = { ...mitVersion };
+      delete rest.aufbewahrung;
+      return rest;
+    })();
   const ungueltig = aufbewahrungFehler(mitFristen.aufbewahrung);
   /* S-8: nur bestätigte Regeln wenden das Zurückspielen an — wie der Datenschutzlauf (loeschregeln.mjs). */
   const basisRegeln = regeln || LOESCHREGELN;
@@ -757,25 +838,42 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   const rw = rollenwechselErlaubt(jetzt, neu, sitzung);
   if (!rw.ok) return { verweigert: rw.grund, status: 403 };
   const sn = schutzNachweis && typeof schutzNachweis === "object" ? schutzNachweis : {};
+  const katStatus = sn.kategorienStatus && typeof sn.kategorienStatus === "object" && !Array.isArray(sn.kategorienStatus)
+    ? sn.kategorienStatus : {};
+  const sperrenFehler = sperrenStandUngueltig(alt);
   const schutzCheckliste = restoreSchutzCheckliste({
     datenrettungAktiv: istAusSicherung === true,
+    ungeklaerteKategorien: Array.isArray(sn.ungeklaerteKategorien) ? sn.ungeklaerteKategorien : [],
     schutzStatus: {
-      loeschungen: sn.loeschbuchPruefbar === true ? "angewandt" : "erforderlich_extern",
-      anonymisierungen: "angewandt",
-      geloeschteKonten: sn.geloeschteKontenPruefbar === true || sn.loeschbuchPruefbar === true ? "angewandt" : "erforderlich_extern",
-      widerrufeneMitgliedschaften: sn.mitgliedschaftenPruefbar === true || sn.kontobuchPruefbar === true ? "geprueft" : "erforderlich_extern",
-      gesperrteZugangscodes: sn.gesperrteZugangscodesPruefbar === true || sn.widerrufbuchPruefbar === true ? "geprueft" : "erforderlich_extern",
-      widerrufeneZweifaktoren: sn.zweifaktorPruefbar === true || sn.kontobuchPruefbar === true ? "geprueft" : "erforderlich_extern",
-      entzogeneBerechtigungen: "angewandt",
-      sperrenVertragsstaende: "angewandt",
-      aufbewahrungsregeln: ungueltig ? "fehler" : "angewandt",
-      op09Nebenablagen: sn.nebenablagenGeschuetzt === false ? "fehler" : "geschuetzt",
+      loeschungen: sn.loeschbuchPruefbar === true ? "angewandt" : (katStatus.loeschungen || "erforderlich_extern"),
+      anonymisierungen: Object.hasOwn(sn, "anonymisierungenPruefbar")
+        ? (sn.anonymisierungenPruefbar === true ? "angewandt" : "fehler")
+        : (katStatus.anonymisierungen || "angewandt"),
+      geloeschteKonten: sn.geloeschteKontenPruefbar === true ? "angewandt" : (katStatus.geloeschteKonten || "erforderlich_extern"),
+      widerrufeneMitgliedschaften: sn.mitgliedschaftenPruefbar === true || sn.kontobuchPruefbar === true
+        ? "geprueft" : (katStatus.widerrufeneMitgliedschaften || "erforderlich_extern"),
+      gesperrteZugangscodes: sn.gesperrteZugangscodesPruefbar === true || sn.widerrufbuchPruefbar === true
+        ? "geprueft" : (katStatus.gesperrteZugangscodes || "erforderlich_extern"),
+      widerrufeneZweifaktoren: sn.zweifaktorPruefbar === true ? "geprueft" : (katStatus.widerrufeneZweifaktoren || "erforderlich_extern"),
+      entzogeneBerechtigungen: Object.hasOwn(sn, "entzogeneBerechtigungenPruefbar")
+        ? (sn.entzogeneBerechtigungenPruefbar === true ? "angewandt" : "fehler")
+        : (katStatus.entzogeneBerechtigungen || "angewandt"),
+      sperrenVertragsstaende: sperrenFehler || sn.sperrenVertragsstaendePruefbar === false
+        ? "fehler" : (katStatus.sperrenVertragsstaende || "angewandt"),
+      aufbewahrungsregeln: ungueltig || sn.aufbewahrungsregelnPruefbar === false
+        ? "fehler" : (katStatus.aufbewahrungsregeln || "angewandt"),
+      // Ein fehlender externer Beleg oder ungeklärter Zustellstand darf die Checkliste nicht vervollständigen.
+      op09Nebenablagen: Object.hasOwn(sn, "nebenablagenGeschuetzt") && sn.nebenablagenGeschuetzt === true
+        && (!Object.hasOwn(sn, "zustellstandGeklaert") || sn.zustellstandGeklaert === true)
+        ? "geschuetzt" : "erforderlich_extern",
     },
   });
   return { bestand: neu, fristen, stempelBehalten: st.behalten, stempelNurSicherung,
     istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl, ...(istMitStempel ? { ausSicherung: istMitStempel } : {}) },
     ...(stempelOhneIst ? { stempelOhneIst } : {}), ...(pruefung ? { pruefung } : {}),
-    schutzCheckliste };
+    schutzCheckliste,
+    wiederaufnahmeGesperrt: !schutzCheckliste.alleGeprueft,
+    zurueckgehalteneKategorien: schutzCheckliste.fehlendeKategorien };
 }
 
 /* --------------------------------------------------------------------------

@@ -36,6 +36,7 @@ const SPERRGRUND_TEXTE = Object.freeze({
   scanner_daemon: "Malware-Scanner nicht aktiv",
   scanner_fehlt: "Malware-Scanner fehlt / nicht erreichbar",
   scanner_nicht_erreichbar: "Malware-Scanner nicht erreichbar",
+  scanner_signatur_unbekannt: "Der geladene Stand der Virensignaturen ist unbekannt.",
   scanner_signatur_veraltet: "Virensignaturen abgelaufen (> 7 Tage)",
   signatur_abgelaufen: "Virensignaturen abgelaufen (> 7 Tage)",
   signatur_warnung: "Virensignaturen veraltet (> 4 Tage)",

@@ -2452,6 +2452,7 @@ function parseXlsxBlatt(sheetXml, sharedStrings, opt = {}) {
  * mehrzeiligen Köpfen sowie Blatt-, Zeilen- und Formelhinweisen (ohne Makro-
  * oder Formelausführung).
  * @param {Buffer | Uint8Array} bytes
+ * @returns {{ format: string, quelle: string|null, code?: string, kopfzeile?: any[], zeilen?: any[], spaltenAnzahl?: number, mittlereKonfidenz?: number, zellenKonfidenz?: any[], neutralisierteFormeln?: number, gekuerzt?: boolean, xlsxHinweise?: any, hinweise: any[] }}
  */
 export function extrahiereXlsxHinweise(bytes) {
   const buf = sichereBytes(bytes);

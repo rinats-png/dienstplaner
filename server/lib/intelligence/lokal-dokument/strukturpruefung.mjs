@@ -236,7 +236,7 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
  * Begrenzter ZIP-Eintragsleser für XLSX-Prüfung und -Extraktion (kein ZIP64, keine
  * Verschlüsselung, harter Schutz gegen ZIP-Bomben).
  * @param {Buffer} buf
- * @returns {{ ok: true, eintraege: Map<string, () => Buffer>, namen: string[] } | { ok: false, code: string, grund: string }}
+ * @returns {{ ok: boolean, eintraege?: Map<string, () => Buffer>, namen?: string[], code?: string, grund?: string }}
  */
 export function leseZipArchivBegrenzt(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 22 || !hatPrefix(buf, MAGIC_ZIP)) {
@@ -530,6 +530,7 @@ function pruefeXlsxBytes(buf, maxBytes) {
  * und Polyglot-Prüfung durch (ohne externen Daemon).
  * @param {{ mime?: string, bytes: Buffer | Uint8Array }} eingabe
  * @param {{ bytesMax?: number, seitenMax?: number }} [grenzen]
+ * @returns {{ ok: boolean, code?: string, pruefart: string, clamavAktiv: boolean, befundCodes: string[], mime?: string, kurz?: string, groesse?: number, breite?: number|null, hoehe?: number|null, seiten?: number, [k: string]: any }}
  */
 export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
   const g = grenzen && typeof grenzen === "object" ? grenzen : {};
@@ -688,6 +689,10 @@ export function erzeugeLokalenMalwarePruefer(o = {}) {
     grund: null,
   });
 
+  /**
+   * @param {Uint8Array} bytes
+   * @param {{ signal?: AbortSignal, mime?: string }} [opts]
+   */
   async function pruefe(bytes, opts = {}) {
     if (!(bytes instanceof Uint8Array) || bytes.length < 1) {
       throw new Error("SCAN_EINGABE_UNGUELTIG");

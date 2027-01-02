@@ -37,19 +37,24 @@
    - Quarantäne-Persistenz läuft über `ablage.mjs` (`f7b:<mandant>:<objekt>`, fail-closed ohne RAM-Rückfall).
    ========================================================================== */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../lib/rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf, schichtBereich, SCHREIBEN_EINHEIT } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { istFreigegeben } from "../lib/betreiber-freigaben.mjs";
 import { AltplanMappingsFehler, altplanMappingsFuerScope, mappingAufloesen } from "../lib/import/altplan-mappings-store.mjs";
-import { schichtUebernehmen } from "../lib/import/schichtuebernahme.mjs";
+import { geschuetzteStellen, schichtUebernehmen } from "../lib/import/schichtuebernahme.mjs";
+import { ENTWURFSMODELL_AN, ENTWURF_MONATE_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, pruefeEntwurfsmodell } from "../lib/entwurfsmodell.mjs";
+import { entwurfMarke, MARKE } from "../lib/entwurfsmarke.mjs";
+import { monatAbgeschlossen } from "../lib/monatsabschluss.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
+import { aktivePerson, entwurfMonateSchreibenAktion, umfangDer, ZELLEN_JE_ANFRAGE } from "../lib/plan-entwurf.mjs";
 import { legendeAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
 import {
@@ -66,6 +71,7 @@ import {
   leseBetriebNotschalter,
   leseGlobalNotschalter,
   mandantHash24,
+  signaturUngeklaert,
   pruefeClamAvSignaturFrische,
   schreibeBetriebEinstellung,
 } from "../lib/dok-freigabe.mjs";
@@ -93,7 +99,7 @@ import {
   pruefeAltplanPlausibilitaet,
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
-import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
+import { geladeneDailyZeit, pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
 import { neutralisiereFormel } from "../lib/intelligence/lokal-dokument/tabellen.mjs";
 import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
 import { HAELT_INHALT } from "../lib/intelligence/quarantaene/zustand.mjs";
@@ -129,10 +135,61 @@ const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
 const BETRIEB_EINSTELLUNG_PFAD = "/api/altplan-upload/betrieb-einstellung";
 const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
-const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|uebernommen)$/;
+const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|entwurf-vorschau|uebernommen)$/;
 const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
 const ERLAUBTE_BETRIEB_FELDER = new Set(["aktiviert", "grund"]);
-const ERLAUBTE_UEBERNAHME_FELDER = new Set(["entwurfSpeichern", "bestaetigung", "vorgang", "momentaufnahme", "planRevision"]);
+const ERLAUBTE_ENTWURF_VORSCHAU_FELDER = new Set(["monat", "ueberschneidungModus", "personZuordnungen", "zellEntscheidungen"]);
+const ERLAUBTE_UEBERNAHME_SCHICHT_FELDER = new Set(["entwurfSpeichern", "bestaetigung", "vorgang", "momentaufnahme", "planRevision"]);
+const ERLAUBTE_UEBERNAHME_ENTWURF_FELDER = new Set([
+  "entwurfSpeichern",
+  "bestaetigung",
+  "planRevision",
+  "monat",
+  "monate",
+  "ueberschneidungModus",
+  "personZuordnungen",
+  "zellEntscheidungen",
+  "hinweiseBestaetigt",
+]);
+const HEX64_MUSTER = /^[0-9a-f]{64}$/;
+const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
+const PERSON_SCHLUESSEL_MUSTER = /^up:[0-9a-f]{12}$/;
+const PERSON_ID_MUSTER = /^[A-Za-z0-9_.-]{1,64}$/;
+const ZELL_SCHLUESSEL_MUSTER = /^[A-Za-z0-9_.-]{1,64}\|\d{4}-\d{2}-\d{2}$/;
+const MAX_PERSON_ZUORDNUNGEN = 500;
+const MAX_ZELL_ENTSCHEIDUNGEN = 5000;
+const MAX_KONFLIKTE_VORSCHAU = 200;
+const OCR_CACHE_MAX_BYTES = 2 * 1024 * 1024;
+const OCR_CACHE_QUELLEN = new Set(["ocr_sidecar", "gemischt_pdf", "pdftotext_bbox"]);
+const letzterTagDesMonats = (ym) => {
+  const [y, mo] = ym.split("-").map(Number);
+  return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`;
+};
+const normalisiereUebernahmeModus = (wert) => {
+  if (wert === undefined || wert === null || wert === "") return "ergaenzen";
+  if (wert === "schuetzen" || wert === "ergaenzen") return "ergaenzen";
+  if (wert === "ueberspringen" || wert === "ersetzen") return wert;
+  return null;
+};
+const hashGleich = (a, b) => {
+  if (typeof a !== "string" || typeof b !== "string" || !HEX64_MUSTER.test(a) || !HEX64_MUSTER.test(b)) return false;
+  return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+};
+const ocrCacheSauber = (roh) => {
+  if (roh === null || roh === undefined) return null;
+  if (typeof roh !== "object" || Array.isArray(roh)) return null;
+  if ((roh.format !== "tsv" && roh.format !== "text")
+    || typeof roh.inhalt !== "string"
+    || roh.inhalt.includes("\0")
+    || !roh.inhalt.trim()
+    || typeof roh.hash !== "string"
+    || !HEX64_MUSTER.test(roh.hash)
+    || Buffer.byteLength(roh.inhalt, "utf8") > OCR_CACHE_MAX_BYTES) {
+    return null;
+  }
+  const quelle = typeof roh.quelle === "string" && OCR_CACHE_QUELLEN.has(roh.quelle) ? roh.quelle : null;
+  return { hash: roh.hash, format: roh.format, inhalt: roh.inhalt, quelle };
+};
 
 const ANTWORT_KOEPFE = Object.freeze({
   "content-type": "application/json; charset=utf-8",
@@ -234,6 +291,9 @@ function kodierenQuarantaene(objekt) {
   } else {
     throw new Error("QUARANTAENE_BYTES_UNGUELTIG");
   }
+  if (kopie.ocrErgebnis !== undefined) {
+    kopie.ocrErgebnis = ocrCacheSauber(kopie.ocrErgebnis);
+  }
   return kopie;
 }
 
@@ -254,6 +314,9 @@ function dekodierenQuarantaene(objekt) {
     kopie.bytes = Buffer.from(kopie.bytes.wert, "base64");
   } else {
     kopie.bytes = null;
+  }
+  if (kopie.ocrErgebnis !== undefined) {
+    kopie.ocrErgebnis = ocrCacheSauber(kopie.ocrErgebnis);
   }
   return kopie;
 }
@@ -296,7 +359,8 @@ function erzeugeAblageQuarantaeneSpeicher(storeHolen) {
       }
       const st = holeQuarantaeneStore(storeHolen);
       const res = await st.list({ prefix: praefix });
-      const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+      if (!res || !Array.isArray(res.blobs)) throw new Error("QUARANTAENE_LISTE_UNGUELTIG");
+      const blobs = res.blobs;
       return blobs.map((b) => (b && typeof b.key === "string" ? b.key : ""))
         .filter((k) => k.startsWith(praefix));
     },
@@ -576,6 +640,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     schalter: schalterFn,
     speicher,
     sperrMap,
+    fristMelden,
     scanner: scannerBereit ? scannerAdapter : null,
     schwaerzer: o.schwaerzer || null,
     audit: auditFn,
@@ -590,6 +655,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       schalter: schalterFn,
       speicher,
       sperrMap,
+      fristMelden,
       scanner: erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext),
       schwaerzer: o.schwaerzer || null,
       erlaubeLokalTabellen: true,
@@ -606,38 +672,58 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     try { return schalterFn() === true; } catch { return false; }
   };
 
-  let aufraeumLauf = false;
-  const fuehreAufraeumenAus = async () => {
-    if (aufraeumLauf) return 0;
-    aufraeumLauf = true;
-    try {
-      return await dienst.aufraeumenAlle();
-    } catch {
-      return 0;
-    } finally {
-      aufraeumLauf = false;
-    }
-  };
   const aufraeumIntervallRoh = o.aufraeumIntervallMs;
   const aufraeumIntervallMs = aufraeumIntervallRoh === 0 || aufraeumIntervallRoh === false
     ? 0
     : (Number.isInteger(aufraeumIntervallRoh) && aufraeumIntervallRoh > 0
       ? Math.min(aufraeumIntervallRoh, QUARANTAENE_AUFRAEUM_INTERVALL_MAX_MS)
       : QUARANTAENE_AUFRAEUM_INTERVALL_MS);
+  // Ein einziger Wecker für beide Dienste. Weder Datei noch Anfrage im Timer behalten.
+  const ohneAnfrage = AsyncLocalStorage.snapshot();
   let aufraeumTimer = null;
-  const aufraeumTimerStarten = () => {
-    if (aufraeumTimer || aufraeumIntervallMs <= 0) return;
-    aufraeumTimer = setInterval(() => { void fuehreAufraeumenAus(); }, aufraeumIntervallMs);
-    if (typeof aufraeumTimer.unref === "function") aufraeumTimer.unref();
-  };
-  if (aufraeumIntervallMs > 0 && istSchalterAn()) {
-    aufraeumTimerStarten();
+  let aufraeumLauf = null;
+  let naechsterTermin = Infinity;
+  let gestoppt = false;
+
+  function fristMelden(restMs) {
+    if (gestoppt || !aufraeumIntervallMs || !Number.isFinite(restMs)) return;
+    const ziel = Date.now() + Math.min(aufraeumIntervallMs, Math.max(1, Math.ceil(restMs)));
+    if (ziel >= naechsterTermin) return;
+    naechsterTermin = ziel;
+    if (aufraeumTimer) clearTimeout(aufraeumTimer);
+    aufraeumTimer = ohneAnfrage(() => setTimeout(wecken, Math.max(1, ziel - Date.now())));
+    aufraeumTimer.unref?.();
   }
-  const aufraeumenStoppen = () => {
-    if (aufraeumTimer) {
-      clearInterval(aufraeumTimer);
-      aufraeumTimer = null;
+  async function wecken() {
+    aufraeumTimer = null;
+    naechsterTermin = Infinity;
+    // Ein schon laufender Durchgang kann die jetzt fällige Datei bereits passiert haben.
+    if (aufraeumLauf) await aufraeumLauf.catch(() => {});
+    if (gestoppt) return;
+    try {
+      await fuehreAufraeumenAus();
+    } catch {
+      console.error("Altplan-Quarantäne konnte nicht vollständig bereinigt werden.");
+      try { await fehlerZaehlen(storeHolen(), "upload_fehler"); } catch { /* keine Inhalte protokollieren */ }
+    } finally {
+      fristMelden(aufraeumIntervallMs);
     }
+  }
+  function fuehreAufraeumenAus() {
+    if (!aufraeumLauf) {
+      aufraeumLauf = dienst.aufraeumenAlle().finally(() => { aufraeumLauf = null; });
+    }
+    return aufraeumLauf;
+  }
+  function aufraeumTimerStarten() {
+    fristMelden(aufraeumIntervallMs);
+  }
+  if (istSchalterAn() && !o.bereinigungBeiServerstart) aufraeumTimerStarten();
+  const aufraeumenStoppen = () => {
+    gestoppt = true;
+    if (aufraeumTimer) clearTimeout(aufraeumTimer);
+    aufraeumTimer = null;
+    return aufraeumLauf;
   };
 
   async function sitzungPruefen(req, store) {
@@ -687,6 +773,503 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       : [];
     return { ...tab, kopfzeile, zeilen };
   };
+
+  const baueTabelleAusExtrakt = ({ mime, bytes, ocrErgebnis, monat }) => {
+    const extr = extrahiereLokalDokument({ mime, bytes });
+    const erg = extr && extr.ergebnis ? extr.ergebnis : {};
+    const ocrOk = ocrErgebnis
+      && typeof ocrErgebnis === "object"
+      && !Array.isArray(ocrErgebnis)
+      && (ocrErgebnis.format === "tsv" || ocrErgebnis.format === "text")
+      && typeof ocrErgebnis.inhalt === "string"
+      && !ocrErgebnis.inhalt.includes("\0")
+      && ocrErgebnis.inhalt.trim().length > 0;
+    let tab = null;
+    let ocrBenoetigt = false;
+    if (extr.art === "tabelle") {
+      tab = erg;
+    } else if (extr.art === "text") {
+      const textInhalt = typeof erg.inhalt === "string" ? erg.inhalt : "";
+      if (erg.hatTextlayer && textInhalt.trim().length > 0) {
+        tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: "text", inhalt: textInhalt, monat }));
+      } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig") {
+        ocrBenoetigt = !ocrOk;
+        if (ocrOk) {
+          tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: ocrErgebnis.format, inhalt: ocrErgebnis.inhalt, monat }));
+        }
+      }
+    } else if (extr.art === "bild") {
+      ocrBenoetigt = !ocrOk;
+      if (ocrOk) {
+        tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: ocrErgebnis.format, inhalt: ocrErgebnis.inhalt, monat }));
+      }
+    }
+    return { extr, erg, tab, ocrBenoetigt };
+  };
+
+  function entwurfEingabePruefen(roh, erlaubteFelder) {
+    if (!roh || typeof roh !== "object" || Array.isArray(roh)) {
+      return { ok: false, fehler: "Anfragekörper muss ein JSON-Objekt sein.", code: "UPLOAD_EINGABE", status: 400 };
+    }
+    const proto = Object.getPrototypeOf(roh);
+    if ((proto !== Object.prototype && proto !== null)
+      || Object.getOwnPropertyNames(roh).some((k) => !erlaubteFelder.has(k))) {
+      return { ok: false, fehler: "Unzulässige Felder im Anfragekörper.", code: "UPLOAD_EINGABE", status: 400 };
+    }
+    const monatRoh = roh.monat === undefined || roh.monat === null || roh.monat === "" ? null : roh.monat;
+    if (monatRoh !== null && (typeof monatRoh !== "string" || !MONAT_MUSTER.test(monatRoh))) {
+      return { ok: false, fehler: "Ungültiger Zielmonat (erwartet JJJJ-MM).", code: "UPLOAD_EINGABE", status: 400 };
+    }
+    const modus = normalisiereUebernahmeModus(roh.ueberschneidungModus);
+    if (!modus) {
+      return { ok: false, fehler: "Ungültiger Überschneidungsmodus.", code: "UPLOAD_EINGABE", status: 400 };
+    }
+    const personZuordnungen = {};
+    if (roh.personZuordnungen !== undefined && roh.personZuordnungen !== null) {
+      if (typeof roh.personZuordnungen !== "object" || Array.isArray(roh.personZuordnungen)) {
+        return { ok: false, fehler: "personZuordnungen muss ein Objekt sein.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      const pProto = Object.getPrototypeOf(roh.personZuordnungen);
+      const pKeys = Object.getOwnPropertyNames(roh.personZuordnungen);
+      if ((pProto !== Object.prototype && pProto !== null) || pKeys.length > MAX_PERSON_ZUORDNUNGEN) {
+        return { ok: false, fehler: "Ungültige personZuordnungen.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      for (const key of pKeys) {
+        const val = roh.personZuordnungen[key];
+        if (!PERSON_SCHLUESSEL_MUSTER.test(key)
+          || typeof val !== "string"
+          || (val !== "ueberspringen" && !PERSON_ID_MUSTER.test(val))) {
+          return { ok: false, fehler: "Ungültige Personenzuordnung.", code: "UPLOAD_EINGABE", status: 400 };
+        }
+        personZuordnungen[key] = val;
+      }
+    }
+    const zellEntscheidungen = {};
+    if (roh.zellEntscheidungen !== undefined && roh.zellEntscheidungen !== null) {
+      if (typeof roh.zellEntscheidungen !== "object" || Array.isArray(roh.zellEntscheidungen)) {
+        return { ok: false, fehler: "zellEntscheidungen muss ein Objekt sein.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      const zProto = Object.getPrototypeOf(roh.zellEntscheidungen);
+      const zKeys = Object.getOwnPropertyNames(roh.zellEntscheidungen);
+      if ((zProto !== Object.prototype && zProto !== null) || zKeys.length > MAX_ZELL_ENTSCHEIDUNGEN) {
+        return { ok: false, fehler: "Ungültige Zellentscheidungen.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      for (const key of zKeys) {
+        const normVal = normalisiereUebernahmeModus(roh.zellEntscheidungen[key]);
+        if (!ZELL_SCHLUESSEL_MUSTER.test(key) || !normVal) {
+          return { ok: false, fehler: "Ungültige Zellentscheidung.", code: "UPLOAD_EINGABE", status: 400 };
+        }
+        zellEntscheidungen[key] = normVal;
+      }
+    }
+    return { ok: true, monat: monatRoh, modus, personZuordnungen, zellEntscheidungen };
+  }
+
+  async function baueEntwurfAusUpload({ aktiverDienst, sitzungKern, store, s, id, eingabe, jetztDate, ocrBeiBedarf = false }) {
+    const arbeitsstand = await aktiverDienst.arbeitsstandLesen(sitzungKern, id);
+    const mit = await bestandLesenStreng(store, s.bestand);
+    const m = mit && mit.bestand ? eigenerMandant(mit.bestand, s) : null;
+    if (!m || typeof m !== "object") {
+      return { fehlerAntwort: NICHT_GEFUNDEN() };
+    }
+    const heute = betriebstag(jetztDate);
+    const umfang = umfangDer(s);
+    if (!umfang) {
+      return { fehlerAntwort: antwort({ fehler: "Keine Berechtigung für Entwurfsänderungen.", code: "UPLOAD_ROLLE" }, 403) };
+    }
+    const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, s) : null;
+    const personenById = new Map((Array.isArray(m.personen) ? m.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+    for (const [schluessel, zielId] of Object.entries(eingabe.personZuordnungen)) {
+      if (zielId === "ueberspringen") continue;
+      if (!aktivePerson(m, zielId, heute) || !personenById.has(zielId) || personenById.get(zielId).anonym === true) {
+        return {
+          fehlerAntwort: antwort({
+            fehler: `Personenzuordnung (${schluessel}) verweist auf keine aktive vorhandene Person.`,
+            code: "PERSON_UNGUELTIG",
+          }, 422),
+        };
+      }
+    }
+
+    let ocrErgebnis = arbeitsstand.ocrErgebnis;
+    let tabInfo = baueTabelleAusExtrakt({
+      mime: arbeitsstand.mime,
+      bytes: arbeitsstand.bytes,
+      ocrErgebnis,
+      monat: eingabe.monat,
+    });
+    if (tabInfo.ocrBenoetigt && ocrBeiBedarf) {
+      const ocrSidecarAktiv = Boolean(
+        sidecarAdapter
+        && typeof sidecarAdapter.extrahiereDokument === "function"
+        && sidecarAdapter.konfig
+        && sidecarAdapter.konfig.ocrKonfiguriert === true,
+      );
+      if (ocrSidecarAktiv) {
+        try {
+          const ocrErg = await sidecarAdapter.extrahiereDokument({ mime: arbeitsstand.mime, bytes: arbeitsstand.bytes });
+          if (ocrErg && ocrErg.verwendet === true && ocrErg.ergebnis) {
+            ocrErgebnis = ocrErg.ergebnis;
+            await aktiverDienst.zusatzSpeichern(sitzungKern, id, { ocrErgebnis });
+            tabInfo = baueTabelleAusExtrakt({
+              mime: arbeitsstand.mime,
+              bytes: arbeitsstand.bytes,
+              ocrErgebnis,
+              monat: eingabe.monat,
+            });
+          }
+        } catch {
+          await fehlerZaehlen(store, "ocr_fehler");
+        }
+      }
+    }
+
+    const blocker = [];
+    const blockerHinzufuegen = (code, nachricht, extra = {}) => {
+      blocker.push({ code, nachricht, ...extra });
+    };
+    const hatTabelle = Boolean(tabInfo.tab && Array.isArray(tabInfo.tab.kopfzeile) && tabInfo.tab.kopfzeile.length > 0);
+    if (tabInfo.ocrBenoetigt) {
+      blockerHinzufuegen("OCR_ERGEBNIS_FEHLT", "Für dieses Bild oder Scan-PDF liegt keine reproduzierbare lokale Texterkennung vor.");
+    }
+    const entwurf = hatTabelle
+      ? zuordnenDienstplanEntwurf(tabInfo.tab, m, {
+        monat: eingabe.monat,
+        personUeberschreibungen: eingabe.personZuordnungen,
+        sammleOffenePersonen: true,
+      })
+      : {
+        monat: eingabe.monat,
+        spalten: [],
+        zuordnungen: [],
+        unbekanntePersonen: [],
+        mehrdeutigePersonen: [],
+        unbekannteDienste: [],
+        mehrdeutigeDienste: [],
+        ungueltigeDaten: [],
+        doppelteDaten: [],
+        offenePersonen: [],
+        uebersprungenePersonen: [],
+        verwechslungsHinweise: [],
+      };
+    const plaus = hatTabelle ? pruefeAltplanPlausibilitaet(entwurf, m, { heute }) : null;
+    const plausSaniert = plaus ? {
+      fehlerAnzahl: Array.isArray(plaus.fehler) ? plaus.fehler.length : 0,
+      warnungenAnzahl: Array.isArray(plaus.warnungen) ? plaus.warnungen.length : 0,
+      unsichereZellen: Number.isInteger(plaus.unsichereZellen) ? plaus.unsichereZellen : 0,
+      warnungCodes: [...new Set((Array.isArray(plaus.warnungen) ? plaus.warnungen : []).map((w) => String(w).split(":")[0]).filter((c) => /^[A-Z_]{3,40}$/.test(c)))],
+    } : { fehlerAnzahl: 0, warnungenAnzahl: 0, unsichereZellen: 0, warnungCodes: [] };
+
+    const offenePersonenMap = new Map();
+    for (const op of Array.isArray(entwurf.offenePersonen) ? entwurf.offenePersonen : []) {
+      if (!op || !PERSON_SCHLUESSEL_MUSTER.test(op.schluessel)) continue;
+      if (!offenePersonenMap.has(op.schluessel)) {
+        const sichtbareKandidaten = (Array.isArray(op.kandidatenIds) ? op.kandidatenIds : [])
+          .filter((pid) => aktivePerson(m, pid, heute) && (!imBereich || imBereich(pid, heute)));
+        offenePersonenMap.set(op.schluessel, {
+          schluessel: op.schluessel,
+          art: op.art === "mehrdeutig" ? "mehrdeutig" : "unbekannt",
+          zeilen: [],
+          seiten: [],
+          kandidatenIds: sichtbareKandidaten,
+          zugeordnet: Object.hasOwn(eingabe.personZuordnungen, op.schluessel) ? eingabe.personZuordnungen[op.schluessel] : null,
+        });
+      }
+      const ziel = offenePersonenMap.get(op.schluessel);
+      if (Number.isInteger(op.zeile) && !ziel.zeilen.includes(op.zeile) && ziel.zeilen.length < 20) ziel.zeilen.push(op.zeile);
+      if (Number.isInteger(op.seite) && !ziel.seiten.includes(op.seite) && ziel.seiten.length < 20) ziel.seiten.push(op.seite);
+    }
+    const offenePersonen = [...offenePersonenMap.values()];
+
+    if (!hatTabelle && !tabInfo.ocrBenoetigt) {
+      blockerHinzufuegen("KEINE_SCHICHTEN_ERKANNT", "Im hochgeladenen Dokument wurde keine auswertbare Dienstplantabelle erkannt.");
+    }
+    if (entwurf.unbekanntePersonen.length > 0 || entwurf.mehrdeutigePersonen.length > 0) {
+      blockerHinzufuegen("PERSON_OFFEN", "Alle unbekannten oder mehrdeutigen Personen müssen einer aktiven vorhandenen Person zugeordnet oder bewusst übersprungen werden.");
+    }
+    if (entwurf.unbekannteDienste.length > 0 || entwurf.mehrdeutigeDienste.length > 0) {
+      blockerHinzufuegen("DIENST_OFFEN", "Unbekannte oder mehrdeutige Dienstcodes müssen vor der Übernahme geklärt werden.");
+    }
+    if (entwurf.ungueltigeDaten.length > 0 || entwurf.doppelteDaten.length > 0) {
+      blockerHinzufuegen("DATUM_UNGUELTIG", "Ungültige oder doppelte Datumsspalten blockieren die Übernahme.");
+    }
+    if (plaus && Array.isArray(plaus.fehler) && plaus.fehler.some((f) => String(f).startsWith("DOPPELT:"))) {
+      blockerHinzufuegen("doppelt", "Mehrere nicht eindeutige Einträge für dieselbe Person und denselben Tag blockieren die Übernahme.");
+    }
+    if (ENTWURFSMODELL_AN !== true || !betriebMarkiert(m)) {
+      blockerHinzufuegen("entwurfsmodell-aus", "Das Entwurfsmodell ist für diesen Betrieb nicht aktiviert. Eine direkte Änderung des Produktivplans ist gesperrt.");
+    }
+    if (pruefeEntwurfsmodell(m)) {
+      blockerHinzufuegen("entwurf-unstimmig", "Der bestehende Entwurfsstand dieses Betriebs ist unstimmig und muss zuerst geprüft werden.");
+    }
+
+    const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && typeof d.id === "string").map((d) => d.id));
+    const monateSet = new Set();
+    let minDatum = null;
+    let maxDatum = null;
+    for (const z of entwurf.zuordnungen) {
+      if (!z || typeof z.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(z.datum)) continue;
+      monateSet.add(z.datum.slice(0, 7));
+      if (minDatum === null || z.datum < minDatum) minDatum = z.datum;
+      if (maxDatum === null || z.datum > maxDatum) maxDatum = z.datum;
+    }
+    const sortierteMonate = [...monateSet].sort();
+    if (sortierteMonate.length > ENTWURF_MONATE_HOECHSTENS) {
+      blockerHinzufuegen("bestand-grenze", `Höchstens ${ENTWURF_MONATE_HOECHSTENS} Monate dürfen in einer gemeinsamen Übernahme gespeichert werden.`);
+    }
+
+    const monateMeta = new Map();
+    const aufgeloestJeMonat = new Map();
+    for (const ym of sortierteMonate) {
+      const v = m.veroeffentlichung && typeof m.veroeffentlichung === "object" && m.veroeffentlichung[ym] && typeof m.veroeffentlichung[ym] === "object"
+        ? m.veroeffentlichung[ym]
+        : null;
+      const version = v && Number.isInteger(v.version) ? v.version : 0;
+      const e = m.entwuerfe && typeof m.entwuerfe === "object" && m.entwuerfe[ym] && typeof m.entwuerfe[ym] === "object"
+        ? m.entwuerfe[ym]
+        : null;
+      const gespeichertHash = e && typeof e.entwurf === "string" ? e.entwurf : null;
+      const marke = entwurfMarke(m, ym);
+      let sperrgrund = null;
+      if (monatAbgeschlossen(m, ym)) sperrgrund = "monat-abgeschlossen";
+      else if (letzterTagDesMonats(ym) <= heute) sperrgrund = "vergangen";
+      else if (version < 1) sperrgrund = "keine-version";
+      else if (marke === undefined) sperrgrund = "einrichtung-fehlt";
+      else if (gespeichertHash && entwurfZellenHash(m, ym) !== gespeichertHash) sperrgrund = "entwurf-unstimmig";
+      if (sperrgrund === "monat-abgeschlossen") {
+        blockerHinzufuegen(sperrgrund, `Der Monat ${ym} ist abgeschlossen und kann nicht geändert werden.`, { monat: ym });
+      } else if (sperrgrund === "vergangen") {
+        blockerHinzufuegen(sperrgrund, `Der Monat ${ym} liegt vollständig in der Vergangenheit oder ist heute beendet.`, { monat: ym });
+      } else if (sperrgrund === "keine-version") {
+        blockerHinzufuegen(sperrgrund, `Für den Monat ${ym} liegt noch keine Veröffentlichungsversion (ab 1) vor. Erstpläne ohne Basisversion können hier nicht als Entwurf gespeichert werden.`, { monat: ym });
+      } else if (sperrgrund === "einrichtung-fehlt") {
+        blockerHinzufuegen(sperrgrund, "Die Entwurfsmarke kann derzeit nicht erzeugt werden (Serverschlüssel fehlt).", { monat: ym });
+      } else if (sperrgrund === "entwurf-unstimmig") {
+        blockerHinzufuegen(sperrgrund, `Der gespeicherte Entwurf für ${ym} ist unstimmig.`, { monat: ym });
+      }
+      monateMeta.set(ym, {
+        ym,
+        basisVersion: version >= 1 ? version : null,
+        marke: marke === undefined ? null : marke,
+        status: sperrgrund ? "gesperrt" : "offen",
+        sperrgrund,
+        geplanteZellenAnzahl: 0,
+      });
+      if (!sperrgrund) aufgeloestJeMonat.set(ym, aufgeloesterMonat(m, ym));
+    }
+
+    const schutz = minDatum && maxDatum ? geschuetzteStellen(m, minDatum, maxDatum) : { genehmigteTausche: new Map(), abwesenheiten: new Map() };
+    const entwurfZellenMap = m.entwurfAbweichungen && typeof m.entwurfAbweichungen === "object" ? m.entwurfAbweichungen : {};
+    const geplanteZellen = [];
+    const konflikteAlle = [];
+    let ergaenzenAnzahl = 0;
+    let ersetzenAnzahl = 0;
+    let unveraendertAnzahl = 0;
+    let geschuetztAnzahl = 0;
+    let uebersprungenAnzahl = 0;
+    const geseheneZellKeys = new Set();
+    let hatVergangenZelle = false;
+    let hatFremdBereich = false;
+    let hatPersonUngueltig = false;
+    let hatDienstUnbekannt = false;
+    let hatErsetzenNichtEntwurf = false;
+    let hatGeschuetzteErsetzung = false;
+
+    for (const z of entwurf.zuordnungen) {
+      if (!z || typeof z.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(z.datum)) continue;
+      const ym = z.datum.slice(0, 7);
+      const pid = String(z.personId ?? "");
+      const key = `${pid}|${z.datum}`;
+      if (geseheneZellKeys.has(key)) continue;
+      geseheneZellKeys.add(key);
+
+      if (imBereich && !imBereich(pid, z.datum)) {
+        hatFremdBereich = true;
+        continue;
+      }
+      if (z.datum <= heute) {
+        hatVergangenZelle = true;
+        continue;
+      }
+      if (!aktivePerson(m, pid, heute) || !personenById.has(pid) || personenById.get(pid).anonym === true) {
+        hatPersonUngueltig = true;
+        continue;
+      }
+      if (!z.dienstId || !dienste.has(String(z.dienstId))) {
+        hatDienstUnbekannt = true;
+        continue;
+      }
+      const mInfo = monateMeta.get(ym);
+      if (!mInfo || mInfo.sperrgrund) continue;
+      const veroeffentlicht = aufgeloestJeMonat.get(ym);
+      if (!veroeffentlicht || typeof veroeffentlicht[key] !== "string") {
+        hatPersonUngueltig = true;
+        continue;
+      }
+      const neuerDienstId = String(z.dienstId);
+      const offeneEntwurfZelle = Object.hasOwn(entwurfZellenMap, key) && entwurfZellenMap[key] && typeof entwurfZellenMap[key] === "object"
+        ? entwurfZellenMap[key]
+        : null;
+      const vorhandenerWert = offeneEntwurfZelle && typeof offeneEntwurfZelle.wert === "string"
+        ? offeneEntwurfZelle.wert
+        : (offeneEntwurfZelle && offeneEntwurfZelle.wert === null ? "-" : veroeffentlicht[key]);
+      if (vorhandenerWert === neuerDienstId) {
+        unveraendertAnzahl += 1;
+        continue;
+      }
+      const istTausch = Boolean(schutz.genehmigteTausche.get(pid)?.has(z.datum));
+      const istAbwesend = Boolean((schutz.abwesenheiten.get(pid) || []).some((a) => a.von <= z.datum && a.bis >= z.datum));
+      const geschuetzt = istTausch || istAbwesend;
+      const istOffenerEntwurf = Boolean(offeneEntwurfZelle);
+      const hatKonflikt = geschuetzt || istOffenerEntwurf || veroeffentlicht[key] !== "-";
+      const entscheidung = Object.hasOwn(eingabe.zellEntscheidungen, key)
+        ? eingabe.zellEntscheidungen[key]
+        : eingabe.modus;
+
+      if (!hatKonflikt) {
+        if (entscheidung === "ueberspringen") {
+          uebersprungenAnzahl += 1;
+        } else {
+          geplanteZellen.push({ ym, person: pid, tag: z.datum, wert: neuerDienstId });
+          ergaenzenAnzahl += 1;
+          mInfo.geplanteZellenAnzahl += 1;
+        }
+        continue;
+      }
+
+      const grund = geschuetzt
+        ? (istAbwesend ? "geschuetzte_abwesenheit" : "geschuetzter_tausch")
+        : (istOffenerEntwurf ? "offener_entwurf" : "veroeffentlichter_dienst");
+      const erlaubteEntscheidungen = (istOffenerEntwurf && !geschuetzt)
+        ? ["ergaenzen", "ueberspringen", "ersetzen"]
+        : ["ergaenzen", "ueberspringen"];
+
+      if (entscheidung === "ersetzen") {
+        if (geschuetzt) {
+          hatGeschuetzteErsetzung = true;
+        } else if (!istOffenerEntwurf) {
+          hatErsetzenNichtEntwurf = true;
+        } else {
+          geplanteZellen.push({ ym, person: pid, tag: z.datum, wert: neuerDienstId });
+          ersetzenAnzahl += 1;
+          mInfo.geplanteZellenAnzahl += 1;
+        }
+      } else if (entscheidung === "ueberspringen") {
+        uebersprungenAnzahl += 1;
+      } else {
+        geschuetztAnzahl += 1;
+      }
+
+      konflikteAlle.push({
+        key,
+        personId: pid,
+        datum: z.datum,
+        neuerDienstId,
+        vorhandenerWert,
+        istOffenerEntwurf,
+        geschuetzt,
+        grund,
+        entscheidung,
+        erlaubteEntscheidungen,
+      });
+    }
+
+    if (hatFremdBereich) {
+      blockerHinzufuegen("keine-berechtigung", "Mindestens ein Eintrag liegt außerhalb Ihres zuständigen Bereichs.");
+    }
+    if (hatVergangenZelle) {
+      blockerHinzufuegen("vergangen", "Vergangene Tage und der heutige Tag können hier nicht in den Entwurf übernommen werden.");
+    }
+    if (hatPersonUngueltig) {
+      blockerHinzufuegen("person-ungueltig", "Mindestens eine zugeordnete Person ist nicht aktiv oder für den Zielmonat nicht im Dienst.");
+    }
+    if (hatDienstUnbekannt) {
+      blockerHinzufuegen("DIENST_OFFEN", "Mindestens ein Dienstcode konnte keiner vorhandenen Dienstart zugeordnet werden.");
+    }
+    if (hatErsetzenNichtEntwurf) {
+      blockerHinzufuegen("ersetzen_nur_offene_entwuerfe", "Ersetzen ist ausschließlich für offene Entwurfszellen zulässig, nicht für veröffentlichte Dienste ohne Entwurfszelle.");
+    }
+    if (hatGeschuetzteErsetzung) {
+      blockerHinzufuegen("geschuetzte_zelle", "Zellen mit aktiver Abwesenheit oder genehmigtem Diensttausch dürfen nicht ersetzt werden.");
+    }
+
+    const schreibMonateMap = new Map();
+    for (const z of geplanteZellen) {
+      if (!schreibMonateMap.has(z.ym)) schreibMonateMap.set(z.ym, []);
+      schreibMonateMap.get(z.ym).push({ person: z.person, tag: z.tag, wert: z.wert });
+    }
+    const schreibMonate = [];
+    for (const [ym, zellen] of [...schreibMonateMap.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (zellen.length > ZELLEN_JE_ANFRAGE) {
+        blockerHinzufuegen("bestand-grenze", `Der Monat ${ym} überschreitet die Zellengrenze (${ZELLEN_JE_ANFRAGE}).`, { monat: ym });
+      }
+      const mInfo = monateMeta.get(ym);
+      if (mInfo && mInfo.basisVersion !== null) {
+        schreibMonate.push({ ym, basisVersion: mInfo.basisVersion, marke: mInfo.marke, zellen });
+      }
+    }
+    if (geplanteZellen.length === 0 && blocker.length === 0) {
+      blockerHinzufuegen("NICHTS_ZU_UEBERNEHMEN", "Nach Anwendung aller Entscheidungen bleiben keine Änderungen zum Speichern im Entwurf.");
+    }
+
+    const monateListe = sortierteMonate.map((ym) => monateMeta.get(ym));
+    const gekuerzt = Boolean((tabInfo.erg && tabInfo.erg.gekuerzt === true) || (tabInfo.tab && tabInfo.tab.gekuerzt === true));
+    const hatWarnungen = plausSaniert.warnungenAnzahl > 0 || plausSaniert.unsichereZellen > 0 || gekuerzt;
+    const kanonischePersonen = Object.entries(eingabe.personZuordnungen).sort((a, b) => a[0].localeCompare(b[0]));
+    const kanonischeEntscheidungen = Object.entries(eingabe.zellEntscheidungen).sort((a, b) => a[0].localeCompare(b[0]));
+    const kanonischeZellen = [...geplanteZellen]
+      .sort((a, b) => a.tag.localeCompare(b.tag) || a.person.localeCompare(b.person) || a.wert.localeCompare(b.wert));
+    const bestaetigung = createHash("sha256").update(JSON.stringify({
+      v: 1,
+      raum: String(s.bestand),
+      mandantId: String(m.id),
+      akteur: String(s.person),
+      uploadId: arbeitsstand.id,
+      uploadHash: arbeitsstand.hash,
+      ablauf: arbeitsstand.ablauf,
+      planRevision: String(mit.stand),
+      monate: monateListe.map((x) => [x.ym, x.basisVersion, x.marke]),
+      ueberschneidungModus: eingabe.modus,
+      personZuordnungen: kanonischePersonen,
+      zellEntscheidungen: kanonischeEntscheidungen,
+      zellen: kanonischeZellen,
+    })).digest("hex");
+
+    const konflikteGekuerzt = konflikteAlle.length > MAX_KONFLIKTE_VORSCHAU;
+    return {
+      vorschau: {
+        id: arbeitsstand.id,
+        zustand: arbeitsstand.zustand,
+        ablauf: arbeitsstand.ablauf,
+        planRevision: String(mit.stand),
+        uebernahmeMoeglich: blocker.length === 0 && schreibMonate.length > 0 && geplanteZellen.length > 0,
+        blocker,
+        ueberschneidungModus: eingabe.modus,
+        monate: monateListe,
+        offenePersonen,
+        konflikte: konflikteAlle.slice(0, MAX_KONFLIKTE_VORSCHAU),
+        konflikteGesamt: konflikteAlle.length,
+        konflikteGekuerzt,
+        zusammenfassung: {
+          gesamtZellen: geseheneZellKeys.size,
+          geplanteZellenAnzahl: geplanteZellen.length,
+          ergaenzenAnzahl,
+          ersetzenAnzahl,
+          unveraendertAnzahl,
+          geschuetztAnzahl,
+          uebersprungenAnzahl,
+          warnungenAnzahl: plausSaniert.warnungenAnzahl,
+          unsichereZellen: plausSaniert.unsichereZellen,
+          gekuerzt,
+        },
+        warnungCodes: plausSaniert.warnungCodes,
+        hatWarnungen,
+        bestaetigung,
+      },
+      schreibMonate,
+      planRevision: String(mit.stand),
+    };
+  }
 
   async function gespeicherteZuordnungenAufloesen(req, { storeHolen: sh, sitzungKern, mandant, aktiverDienst, eintragId, tabelleErstellen }) {
     const standortHeader = (req.headers.get("x-altplan-standort") || "").trim();
@@ -842,7 +1425,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const [globalNot, betriebNot, signatur] = await Promise.all([
           leseGlobalNotschalter(store),
           leseBetriebNotschalter(store, mHash),
-          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs }),
+          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs, geladeneDailyZeitFn: geladeneDailyZeit }),
         ]);
         const lokalModus = istLokalAktiv();
         const schalterAn = istSchalterAn();
@@ -885,14 +1468,15 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           leseBetriebEinstellung(store, mHash),
           leseGlobalNotschalter(store),
           leseBetriebNotschalter(store, mHash),
-          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs }),
+          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs, geladeneDailyZeitFn: geladeneDailyZeit }),
         ]);
         const aktiviert = dienstSt.schalterAn
           && !notschalterAktiv
           && !globalNot.gesperrt
           && !betriebNot.gesperrt
           && betriebEinst.aktiviert;
-        const signaturGesperrt = failClosedOhneScanner && signatur.signaturStatus === "abgelaufen";
+        const ungeklaert = signaturUngeklaert(signatur.signaturStatus);
+        const signaturGesperrt = failClosedOhneScanner && (ungeklaert || signatur.signaturStatus === "abgelaufen");
         const dsfaLokalErlaubt = !erzwingeDsfaLokal || dsfaFreigabe;
         const dsfaLokalVorbehalt = Boolean(lokalModus && !dsfaFreigabe && !erzwingeDsfaLokal);
         const dsfaHinweis = (!dsfaFreigabe && lokalModus) ? DSFA_LOKAL_VORBEHALT_HINWEIS : null;
@@ -976,7 +1560,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         if (globalNot.gesperrt) offeneTore.push("global_notschalter");
         if (betriebNot.gesperrt) offeneTore.push("betrieb_notschalter");
         if (!betriebEinst.aktiviert) offeneTore.push("betrieb_deaktiviert");
-        if (signaturGesperrt) offeneTore.push("scanner_signatur_veraltet");
+        if (signaturGesperrt) offeneTore.push(ungeklaert ? "scanner_signatur_unbekannt" : "scanner_signatur_veraltet");
         if (!scannerBereit && !lokalClamavAktiv) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
         if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
         if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
@@ -1075,7 +1659,15 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         }
         if (failClosedOhneScanner) {
           const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
-          const signatur = await pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs });
+          const signatur = await pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs, geladeneDailyZeitFn: geladeneDailyZeit });
+          if (signaturUngeklaert(signatur.signaturStatus)) {
+            await fehlerZaehlen(store, "scanner_fehler", new Date(jetztMs).toISOString());
+            return antwort({
+              fehler: "Der Stand der Virensignaturen ist unbekannt. Uploads sind vorübergehend gesperrt.",
+              code: "SCANNER_SIGNATUR_UNBEKANNT",
+              signaturStatus: signatur.signaturStatus,
+            }, 503);
+          }
           if (signatur.signaturStatus === "abgelaufen") {
             await fehlerZaehlen(store, "scanner_signatur_veraltet", new Date(jetztMs).toISOString());
             return antwort({
@@ -1280,6 +1872,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               };
             }
           }
+          if (verwendetesOcrErgebnis) {
+            await aktiverDienst.zusatzSpeichern(sitzungKern, eintrag.id, { ocrErgebnis: verwendetesOcrErgebnis });
+          }
           const mappingErg = await gespeicherteZuordnungenAufloesen(req, {
             storeHolen,
             sitzungKern,
@@ -1287,32 +1882,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             aktiverDienst,
             eintragId: eintrag.id,
             tabelleErstellen: () => {
-              const extr = extrahiereLokalDokument({ mime, bytes });
-              const erg = extr && extr.ergebnis ? extr.ergebnis : {};
-              const ocrOk = verwendetesOcrErgebnis
-                && typeof verwendetesOcrErgebnis === "object"
-                && !Array.isArray(verwendetesOcrErgebnis)
-                && (verwendetesOcrErgebnis.format === "tsv" || verwendetesOcrErgebnis.format === "text")
-                && typeof verwendetesOcrErgebnis.inhalt === "string"
-                && !verwendetesOcrErgebnis.inhalt.includes("\0")
-                && verwendetesOcrErgebnis.inhalt.trim().length > 0;
-              let tab = null;
-              if (extr.art === "tabelle") {
-                tab = erg;
-              } else if (extr.art === "text") {
-                const textInhalt = typeof erg.inhalt === "string" ? erg.inhalt : "";
-                if (erg.hatTextlayer && textInhalt.trim().length > 0) {
-                  tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: "text", inhalt: textInhalt, monat }));
-                } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrOk) {
-                  tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat }));
-                }
-              } else if (extr.art === "bild" && ocrOk) {
-                tab = neutralisiereTabelleZellen(erkenneTabellenStruktur({ format: verwendetesOcrErgebnis.format, inhalt: verwendetesOcrErgebnis.inhalt, monat }));
-              }
-              const ent = tab && Array.isArray(tab.kopfzeile) && tab.kopfzeile.length > 0
-                ? zuordnenDienstplanEntwurf(tab, mandant, { monat })
+              const info = baueTabelleAusExtrakt({ mime, bytes, ocrErgebnis: verwendetesOcrErgebnis, monat });
+              const ent = info.tab && Array.isArray(info.tab.kopfzeile) && info.tab.kopfzeile.length > 0
+                ? zuordnenDienstplanEntwurf(info.tab, mandant, { monat })
                 : null;
-              return { tabelle: tab, entwurf: ent };
+              return { tabelle: info.tab, entwurf: ent };
             },
           });
           if (mappingErg.fehlerAntwort) return mappingErg.fehlerAntwort;
@@ -1442,12 +2016,59 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           });
         }
 
+        if (aktion === "entwurf-vorschau") {
+          if (!betriebEinst.aktiviert) {
+            return antwort({
+              fehler: "Dokumentenverarbeitung ist für diesen Betrieb deaktiviert.",
+              code: "DOK_BETRIEB_DEAKTIVIERT",
+            }, 403);
+          }
+          if (!lokalModus && (!scannerBereit || !dsfaFreigabe)) {
+            return antwort({
+              fehler: "Upload ist derzeit nicht freigegeben.",
+              code: !scannerBereit ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_DSFA_AUSSTEHEND",
+              dsfaFreigabe,
+            }, 503);
+          }
+          if (lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+            return antwort({
+              fehler: "Upload ist derzeit nicht freigegeben.",
+              code: "UPLOAD_DSFA_AUSSTEHEND",
+              dsfaFreigabe,
+            }, 503);
+          }
+          let rohText = "";
+          try { rohText = (await req.text()).trim(); } catch { return antwort({ fehler: "Anfrage nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
+          let rumpf = {};
+          if (rohText.length > 0) {
+            try { rumpf = JSON.parse(rohText); } catch { return antwort({ fehler: "Ungültiges JSON im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400); }
+          }
+          const eingabe = entwurfEingabePruefen(rumpf, ERLAUBTE_ENTWURF_VORSCHAU_FELDER);
+          if (!eingabe.ok) {
+            return antwort({ fehler: eingabe.fehler, code: eingabe.code }, eingabe.status);
+          }
+          const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
+          const erg = await baueEntwurfAusUpload({
+            aktiverDienst,
+            sitzungKern,
+            store,
+            s,
+            id,
+            eingabe,
+            jetztDate: new Date(jetztMs),
+            ocrBeiBedarf: lokalModus,
+          });
+          if (erg.fehlerAntwort) return erg.fehlerAntwort;
+          return antwort(erg.vorschau);
+        }
+
         /* POST /api/altplan-upload/:id/uebernommen:
-           - Ohne Rumpf: bestehender F7B-Vertrag (`bytes: null`, exakt 6 Metadatenfelder).
-           - Mit JSON-Rumpf (`vorgang`, `bestaetigung`, `momentaufnahme`): E26-D/E26-E
-             bestätigte Übernahme als Entwurf über `schichtUebernehmen` (`nurBestaetigt: true`,
-             keine Auto-Veröffentlichung, keine Änderung abgeschlossener Pläne, keine
-             Auto-Konten/Einladungen). `bytes: null` wird NUR nach erfolgreicher Speicherung gesetzt! */
+           - Ohne Rumpf: bestehender F7B-Vertrag (`bytes: null`, `ocrErgebnis: null`, exakt 6 Metadatenfelder).
+           - Mit `entwurfSpeichern: true`: E26-D/E Tagesplan-Entwurfsübernahme über `plan-entwurf.mjs`
+             unter genau einer Raumsperre (reproduzierbare serverseitige Auswertung, keine Auto-Personen,
+             keine Auto-Veröffentlichung, kein Direkt-PUT, Original nur nach bestätigter Speicherung gelöscht).
+           - Mit `vorgang`/`momentaufnahme`: bestehender Schichtmodell-Weg über `schichtUebernehmen`
+             (klar getrennt als `uebernahmeArt: "schichtmodelle"`, `tageszellenGespeichert: false`). */
         let rohText = "";
         try { rohText = (await req.text()).trim(); } catch { return antwort({ fehler: "Anfrage nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
         if (rohText.length > 0) {
@@ -1456,9 +2077,170 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) {
             return antwort({ fehler: "Anfragekörper muss ein JSON-Objekt sein.", code: "UPLOAD_EINGABE" }, 400);
           }
+          if (!betriebEinst.aktiviert) {
+            return antwort({
+              fehler: "Dokumentenverarbeitung ist für diesen Betrieb deaktiviert.",
+              code: "DOK_BETRIEB_DEAKTIVIERT",
+            }, 403);
+          }
+          if (!lokalModus && (!scannerBereit || !dsfaFreigabe)) {
+            return antwort({
+              fehler: "Upload ist derzeit nicht freigegeben.",
+              code: !scannerBereit ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_DSFA_AUSSTEHEND",
+              dsfaFreigabe,
+            }, 503);
+          }
+          if (lokalModus && erzwingeDsfaLokal && !dsfaFreigabe) {
+            return antwort({
+              fehler: "Upload ist derzeit nicht freigegeben.",
+              code: "UPLOAD_DSFA_AUSSTEHEND",
+              dsfaFreigabe,
+            }, 503);
+          }
           const proto = Object.getPrototypeOf(rumpf);
-          if ((proto !== Object.prototype && proto !== null)
-            || Object.getOwnPropertyNames(rumpf).some((k) => !ERLAUBTE_UEBERNAHME_FELDER.has(k))) {
+          if (proto !== Object.prototype && proto !== null) {
+            return antwort({ fehler: "Unzulässige Felder im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400);
+          }
+          if (rumpf.entwurfSpeichern === true) {
+            const eingabe = entwurfEingabePruefen(rumpf, ERLAUBTE_UEBERNAHME_ENTWURF_FELDER);
+            if (!eingabe.ok) {
+              return antwort({ fehler: eingabe.fehler, code: eingabe.code }, eingabe.status);
+            }
+            if (Object.hasOwn(rumpf, "hinweiseBestaetigt") && typeof rumpf.hinweiseBestaetigt !== "boolean") {
+              return antwort({ fehler: "Ungültiger Wert für hinweiseBestaetigt.", code: "UPLOAD_EINGABE", entwurfGespeichert: false }, 400);
+            }
+            if (typeof rumpf.bestaetigung !== "string" || !HEX64_MUSTER.test(rumpf.bestaetigung)
+              || typeof rumpf.planRevision !== "string" || !rumpf.planRevision.trim()
+              || !Array.isArray(rumpf.monate) || rumpf.monate.length < 1) {
+              return antwort({ fehler: "Unvollständige Bestätigungsangaben für die Entwurfsübernahme.", code: "UPLOAD_EINGABE", entwurfGespeichert: false }, 400);
+            }
+            for (const me of rumpf.monate) {
+              if (!me || typeof me !== "object" || Array.isArray(me)
+                || typeof me.ym !== "string" || !MONAT_MUSTER.test(me.ym)
+                || !Number.isInteger(me.basisVersion) || me.basisVersion < 1
+                || !(me.marke === null || (typeof me.marke === "string" && MARKE.test(me.marke)))) {
+                return antwort({ fehler: "Ungültige Monatsangabe in der Entwurfsbestätigung.", code: "UPLOAD_EINGABE", entwurfGespeichert: false }, 400);
+              }
+            }
+            const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
+            const jetztDate = new Date(jetztMs);
+            const pruefung = await baueEntwurfAusUpload({
+              aktiverDienst,
+              sitzungKern,
+              store,
+              s,
+              id,
+              eingabe,
+              jetztDate,
+              ocrBeiBedarf: false,
+            });
+            if (pruefung.fehlerAntwort) return pruefung.fehlerAntwort;
+            const vs = pruefung.vorschau;
+            if (String(rumpf.planRevision) !== String(vs.planRevision) || !hashGleich(rumpf.bestaetigung, vs.bestaetigung)) {
+              return antwort({
+                fehler: "Die Entwurfsvorschau ist veraltet oder passt nicht zum aktuellen Stand. Die Originaldatei wurde nicht gelöscht.",
+                code: "VORSCHAU_VERALTET",
+                entwurfGespeichert: false,
+                blocker: vs.blocker,
+              }, 409);
+            }
+            const monateSoll = vs.monate.filter((x) => x.geplanteZellenAnzahl > 0);
+            const monateIst = [...rumpf.monate].sort((a, b) => a.ym.localeCompare(b.ym));
+            const monatePassen = monateSoll.length === monateIst.length
+              && monateSoll.every((soll, idx) => (
+                soll.ym === monateIst[idx].ym
+                && soll.basisVersion === monateIst[idx].basisVersion
+                && soll.marke === monateIst[idx].marke
+              ));
+            if (!monatePassen) {
+              return antwort({
+                fehler: "Die bestätigten Monatsstände passen nicht mehr zum aktuellen Plan. Die Originaldatei wurde nicht gelöscht.",
+                code: "VORSCHAU_VERALTET",
+                entwurfGespeichert: false,
+                blocker: vs.blocker,
+              }, 409);
+            }
+            if (!vs.uebernahmeMoeglich || pruefung.schreibMonate.length === 0 || vs.zusammenfassung.geplanteZellenAnzahl === 0) {
+              const erster = vs.blocker[0] || { code: "NICHTS_ZU_UEBERNEHMEN", nachricht: "Keine zulässigen Entwurfsänderungen vorhanden." };
+              const status = erster.code === "keine-berechtigung" ? 403
+                : (erster.code === "einrichtung-fehlt" ? 503
+                  : (["entwurfsmodell-aus", "monat-abgeschlossen", "vergangen", "keine-version", "entwurf-unstimmig", "ersetzen_nur_offene_entwuerfe", "geschuetzte_zelle", "doppelt"].includes(erster.code) ? 409 : 422));
+              return antwort({
+                fehler: `${erster.nachricht} Die Originaldatei wurde nicht gelöscht.`,
+                code: erster.code,
+                entwurfGespeichert: false,
+                blocker: vs.blocker,
+              }, status);
+            }
+            if (vs.hatWarnungen && rumpf.hinweiseBestaetigt !== true) {
+              return antwort({
+                fehler: "Offene Hinweise oder gekürzte Bereiche müssen ausdrücklich bestätigt werden. Die Originaldatei wurde nicht gelöscht.",
+                code: "HINWEISE_NICHT_BESTAETIGT",
+                entwurfGespeichert: false,
+              }, 422);
+            }
+            const schreibErg = await entwurfMonateSchreibenAktion({
+              store,
+              sitzung: s,
+              monate: pruefung.schreibMonate,
+              erwarteterStand: vs.planRevision,
+              jetzt: jetztDate,
+            });
+            await protokoll(
+              schreibErg.status === 200 ? "info" : "warnung",
+              mHash.slice(0, 12),
+              "dok.entwurf_uebernahme",
+              schreibErg.spur,
+            ).catch(() => {});
+            if (schreibErg.status !== 200 || !schreibErg.daten || schreibErg.daten.geschrieben !== true) {
+              const code = (schreibErg.daten && schreibErg.daten.code) || "UPLOAD_INTERN";
+              return antwort({
+                fehler: "Der Tagesplan-Entwurf konnte nicht gespeichert werden. Die Originaldatei wurde nicht gelöscht.",
+                code,
+                entwurfGespeichert: false,
+              }, schreibErg.status || 409);
+            }
+            let ergebnis;
+            try {
+              ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
+            } catch {
+              return antwort({
+                fehler: "Tagesplan-Entwurf gespeichert, Originalbereinigung jedoch fehlgeschlagen. Bitte nur die Bereinigung nachholen (kein erneuter Import).",
+                code: "UPLOAD_INTERN",
+                entwurf: true,
+                entwurfGespeichert: true,
+                bereinigungOffen: true,
+                veroeffentlicht: false,
+                planStatus: "entwurf",
+                uebernahmeArt: "tagesplan_entwurf",
+                tageszellenGespeichert: true,
+                stand: schreibErg.daten.stand ?? null,
+                monate: schreibErg.daten.monate ?? [],
+                zellen: schreibErg.daten.zellen ?? 0,
+              }, 500);
+            }
+            return antwort({
+              id: ergebnis.id,
+              zustand: ergebnis.zustand,
+              typ: ergebnis.typ,
+              groesse: ergebnis.groesse,
+              grund: ergebnis.grund,
+              ablauf: ergebnis.ablauf,
+              entwurf: true,
+              entwurfGespeichert: true,
+              bereinigungOffen: false,
+              veroeffentlicht: false,
+              planStatus: "entwurf",
+              uebernahmeArt: "tagesplan_entwurf",
+              tageszellenGespeichert: true,
+              stand: schreibErg.daten.stand ?? null,
+              monate: schreibErg.daten.monate ?? [],
+              zellen: schreibErg.daten.zellen ?? 0,
+              hinweise: schreibErg.daten.hinweise ?? null,
+            });
+          }
+
+          if (Object.getOwnPropertyNames(rumpf).some((k) => !ERLAUBTE_UEBERNAHME_SCHICHT_FELDER.has(k))) {
             return antwort({ fehler: "Unzulässige Felder im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400);
           }
           if (!rumpf.vorgang || typeof rumpf.vorgang !== "object" || !rumpf.momentaufnahme || typeof rumpf.bestaetigung !== "string") {
@@ -1484,8 +2266,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           });
           if (!uebErg || uebErg.ok !== true) {
             return antwort({
-              fehler: (uebErg && uebErg.nachricht) || "Entwurf konnte nicht gespeichert werden.",
+              fehler: (uebErg && uebErg.nachricht) || "Schichtmodelle konnten nicht gespeichert werden. Die Originaldatei wurde nicht gelöscht.",
               code: (uebErg && uebErg.code) || "UPLOAD_INTERN",
+              entwurfGespeichert: false,
             }, (uebErg && uebErg.status) || 409);
           }
           let ergebnis;
@@ -1493,9 +2276,17 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
           } catch {
             return antwort({
-              fehler: "Entwurf gespeichert, Originalbereinigung jedoch fehlgeschlagen.",
+              fehler: "Schichtmodelle und Personenzuordnungen gespeichert, Originalbereinigung jedoch fehlgeschlagen. Es wurden keine Tageszellen geändert. Bitte nur die Bereinigung nachholen.",
               code: "UPLOAD_INTERN",
+              entwurf: true,
               entwurfGespeichert: true,
+              bereinigungOffen: true,
+              veroeffentlicht: false,
+              planStatus: "entwurf",
+              uebernahmeArt: "schichtmodelle",
+              tageszellenGespeichert: false,
+              stand: uebErg.stand ?? null,
+              zaehler: uebErg.zaehler ?? null,
             }, 500);
           }
           return antwort({
@@ -1506,9 +2297,15 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             grund: ergebnis.grund,
             ablauf: ergebnis.ablauf,
             entwurf: true,
+            entwurfGespeichert: true,
+            bereinigungOffen: false,
             veroeffentlicht: false,
             planStatus: "entwurf",
+            uebernahmeArt: "schichtmodelle",
+            tageszellenGespeichert: false,
+            hinweis: "Schichtmodelle und Personenzuordnungen wurden als Entwurf gespeichert. Es wurden keine Tageszellen im Dienstplan geändert.",
             stand: uebErg.stand ?? null,
+            zaehler: uebErg.zaehler ?? null,
           });
         }
         const ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
@@ -1539,6 +2336,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   }
   return Object.freeze(Object.assign(altplanUploadBehandeln, {
     aufraeumen: fuehreAufraeumenAus,
+    aufraeumenStarten: () => fristMelden(0),
     aufraeumenStoppen,
     aufraeumIntervallMs: () => aufraeumIntervallMs,
   }));
@@ -1554,19 +2352,22 @@ export async function zaehleQuarantaeneVorgaenge(store, jetztMs) {
     if (!b || typeof b.key !== "string" || !b.key.startsWith(SCHLUESSEL_PRAEFIX)) continue;
     const r = await store.get(b.key, { type: "json" });
     if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-    const hatBytes = r.bytes !== null && r.bytes !== undefined;
+    const hatBytes = (r.bytes !== null && r.bytes !== undefined) || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined);
     if (HAELT_INHALT.includes(r.zustand)) {
       offeneVorgaenge += 1;
       const ablauf = typeof r.ablauf === "number" && Number.isFinite(r.ablauf) ? r.ablauf : NaN;
       const effektivAblauf = (typeof r.angelegt === "number" && Number.isFinite(r.angelegt) && Number.isFinite(ablauf))
         ? Math.min(ablauf, r.angelegt + UPLOAD_GRENZEN.originalFristMaxMs)
         : ablauf;
-      if (hatBytes && (!Number.isFinite(effektivAblauf) || jetztMs > effektivAblauf)) {
+      if (hatBytes && (!Number.isFinite(effektivAblauf) || jetztMs >= effektivAblauf)) {
         ueberfaelligeBereinigungen += 1;
       }
     } else if (r.zustand === "verworfen") {
-      if (hatBytes) ueberfaelligeBereinigungen += 1;
-      else inhaltsleereNachweise += 1;
+      if (hatBytes || !Number.isFinite(r.ende) || jetztMs >= r.ende + UPLOAD_GRENZEN.nachweisFristMaxMs) {
+        ueberfaelligeBereinigungen += 1;
+      } else {
+        inhaltsleereNachweise += 1;
+      }
     }
   }
   return Object.freeze({
@@ -1577,7 +2378,7 @@ export async function zaehleQuarantaeneVorgaenge(store, jetztMs) {
 }
 
 // Liest die DOK-Schalter (inkl. CENTRIC_DOK_DSFA_FREIGABE) einmalig beim Prozessstart (kein dsfaFreigabe in o → nutztUmgebungsLokalModus intakt).
-export default erzeugeAltplanUploadHandler();
+export default erzeugeAltplanUploadHandler({ bereinigungBeiServerstart: true });
 
 export const config = {
   path: ["/api/altplan-upload/status", "/api/altplan-upload/betrieb-einstellung", "/api/altplan-upload", "/api/altplan-upload/*"],
@@ -1585,7 +2386,7 @@ export const config = {
     [STATUS_PFAD]: 4 * 1024,
     [BETRIEB_EINSTELLUNG_PFAD]: 4 * 1024,
     [BASIS_PFAD]: UPLOAD_GRENZEN.bytesMax,
-    "/api/altplan-upload/*": 4 * 1024,
+    "/api/altplan-upload/*": 256 * 1024,
   },
   ohneSitzungMax: 4 * 1024,
   lesegrenze: true,

@@ -1249,7 +1249,7 @@ export function mandantMitRegelfristen(m, tafel) {
   const basis = fristen(m);
   let geaendert = false;
   const altAufb = m.aufbewahrung && typeof m.aufbewahrung === "object" && !Array.isArray(m.aufbewahrung) ? m.aufbewahrung : {};
-  const aufb = { ...altAufb, ...basis };
+  const aufb = { ...basis, ...altAufb };
   for (const [regelName, feld] of REGELFRIST_ZUORDNUNG) {
     const r = tafel[regelName];
     const minMonate = r && typeof r === "object" && Number.isInteger(r.regelfristMonate) && r.regelfristMonate >= 1
@@ -1271,14 +1271,18 @@ export function mandantMitRegelfristen(m, tafel) {
  */
 export function aufbewahrungNachRaeumen(geraeumtMandant, originalMandant) {
   if (!geraeumtMandant || !originalMandant || geraeumtMandant === originalMandant) return geraeumtMandant;
+  const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  const origRoh = istObj(originalMandant.aufbewahrung) ? originalMandant.aufbewahrung : {};
   const origFristen = fristen(originalMandant);
-  const gAufb = geraeumtMandant.aufbewahrung && typeof geraeumtMandant.aufbewahrung === "object"
-    ? geraeumtMandant.aufbewahrung
-    : {};
+  const gAufb = istObj(geraeumtMandant.aufbewahrung) ? geraeumtMandant.aufbewahrung : {};
+  /* Alle erweiterten, verschachtelten und individuellen Einträge aus dem Original erhalten;
+     niemals still auf die fünf Kernfelder kürzen. */
+  const basis = { ...origFristen, ...origRoh };
+  delete basis.zuletztGesperrt;
   return {
     ...geraeumtMandant,
     aufbewahrung: {
-      ...origFristen,
+      ...basis,
       ...(gAufb.zuletztGeraeumt ? { zuletztGeraeumt: gAufb.zuletztGeraeumt } : {}),
       ...(Array.isArray(gAufb.zuletztGesperrt) && gAufb.zuletztGesperrt.length ? { zuletztGesperrt: gAufb.zuletztGesperrt } : {}),
     },

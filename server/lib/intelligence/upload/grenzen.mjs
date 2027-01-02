@@ -276,6 +276,7 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
   return true;
 }
 
+/** @param {string} code @returns {{ ok: false, code: string }} */
 const nein = (code) => ({ ok: false, code });
 
 const pixelGrenzenOk = (breite, hoehe, maxSeitePx, maxPixel) =>
@@ -545,6 +546,7 @@ function pruefeHeicMasse(buf, maxSeitePx, maxPixel) {
  * TIFF, BMP und HEIC.
  * @param {Buffer | Uint8Array} bytes
  * @param {{ maxSeitePx?: number, maxPixel?: number, seitenMax?: number }} [opt]
+ * @returns {{ ok: boolean, code?: string, grund?: string|null, mime?: string|null, kurz?: string, decoderUnterstuetzt?: boolean, hinweis?: string, breite?: number|null, hoehe?: number|null, seiten?: number, animiert?: boolean }}
  */
 export function erkenneUndPruefeBildformat(bytes, opt = {}) {
   const maxSeitePx = Number.isInteger(opt.maxSeitePx) && opt.maxSeitePx >= 1 ? opt.maxSeitePx : BILD_PIXEL_GRENZEN.maxSeitePx;
@@ -603,6 +605,7 @@ export function erkenneUndPruefeBildformat(bytes, opt = {}) {
 
 /**
  * @param {unknown} datei { mime: string, bytes: Buffer | Uint8Array }
+ * @param {{ bytesMax?: number, seitenMax?: number, maxSeitePx?: number, maxPixel?: number }} [grenzen]
  * @returns {{ ok: true, mime: string, kurz: string, groesse: number } | { ok: false, code: string, mime?: string, kurz?: string, breite?: number | null, hoehe?: number | null, hinweis?: string }}
  *   Codes: UPLOAD_EINGABE (Form), UPLOAD_GROESSE (leer/zu groß/Pixel-Limit), UPLOAD_TYP (Typ unzulässig oder unstimmig),
  *          UPLOAD_AKTIV (aktiver Inhalt), UPLOAD_SEITEN (PDF-/TIFF-Seitengrenze überschritten oder ungültig)
@@ -622,8 +625,9 @@ export function dateiPruefen(datei, grenzen = UPLOAD_GRENZEN) {
     const namen = Object.getOwnPropertyNames(datei);
     if (namen.some((k) => !ERLAUBTE_DATEI_FELDER.has(k))) return nein("UPLOAD_EINGABE");   // kein Name, keine Zusatzfelder
     if (!grenzen || typeof grenzen !== "object" || Array.isArray(grenzen)) return nein("UPLOAD_EINGABE");
-    mime = datei.mime;
-    const rohBytes = datei.bytes;
+    const d = /** @type {Record<string, any>} */ (datei);
+    mime = d.mime;
+    const rohBytes = d.bytes;
     if (typeof mime !== "string" || !(rohBytes instanceof Uint8Array)) return nein("UPLOAD_EINGABE");
     const len = U8_LEN_GETTER.call(rohBytes);
     bytesMax = grenzen.bytesMax;

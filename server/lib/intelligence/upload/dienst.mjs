@@ -54,6 +54,8 @@ const ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_SCAN_FRIST_MS = 2_147_483_647;
 const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
 const ERLAUBTE_DATEI_FELDER = new Set(["mime", "bytes"]);
+const OCR_ERGEBNIS_MAX_BYTES = 2 * 1024 * 1024;
+const OCR_ERGEBNIS_QUELLEN = new Set(["ocr_sidecar", "gemischt_pdf", "pdftotext_bbox"]);
 const TABELLEN_TYPEN = Object.freeze({
   "text/csv": "csv",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
@@ -63,6 +65,16 @@ const inhaltIntakt = (r) => !!r
   && r.bytes.length >= 1
   && typeof r.hash === "string"
   && sha256(r.bytes) === r.hash;
+
+function ocrErgebnisBereinigen(roh, hash) {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh) || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) return null;
+  const format = roh.format;
+  const inhalt = roh.inhalt;
+  if ((format !== "tsv" && format !== "text") || typeof inhalt !== "string" || inhalt.includes("\0") || !inhalt.trim()) return null;
+  if (Buffer.byteLength(inhalt, "utf8") > OCR_ERGEBNIS_MAX_BYTES) return null;
+  const quelle = typeof roh.quelle === "string" && OCR_ERGEBNIS_QUELLEN.has(roh.quelle) ? roh.quelle : null;
+  return Object.freeze({ hash, format, inhalt, quelle });
+}
 
 /** Weißliste des Protokolls: nur diese Felder mit diesen Werten verlassen den Dienst. */
 const AUDIT_FELDER = {
@@ -90,6 +102,7 @@ const PFLICHT_ARTEN = new Set(["f7b.hochgeladen", "f7b.freigegeben"]);
  *   audit?: (ereignis: Readonly<Record<string, unknown>>) => unknown,   // Senke; wirft sie bei Pflichtereignissen, geschieht nichts
  *   jetzt?: () => number, zufallId?: () => string,
  *   fristen?: { offenMs?: number, freigegebenMs?: number },
+ *   fristMelden?: (restMs: number) => void, // keine Objekt- oder Mandantendaten
  *   grenzen?: Partial<typeof UPLOAD_GRENZEN>,
  * }} o
  */
@@ -131,6 +144,7 @@ export function erzeugeUploadDienst(o) {
   };
   const speicherSchreiben = async (k, wert) => {
     try { await speicher.schreiben(k, wert); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+    meldeFrist(wert);
   };
   const speicherLoeschen = async (k) => {
     try { await speicher.loeschen(k); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
@@ -219,6 +233,15 @@ export function erzeugeUploadDienst(o) {
     const grenze = originalAblaufGrenze(r);
     return !Number.isFinite(grenze) || aktuelleZeit() >= grenze;
   };
+  function meldeFrist(r) {
+    if (typeof o.fristMelden !== "function") return;
+    try {
+      const bis = r.zustand === "verworfen"
+        ? r.ende + nachweisDeckelMs
+        : HAELT_INHALT.includes(r.zustand) ? originalAblaufGrenze(r) : NaN;
+      if (Number.isFinite(bis)) o.fristMelden(Math.max(0, bis - aktuelleZeit()));
+    } catch { /* Keine bereits bestätigte Speicherung zurücknehmen. Der Kontrolllauf bleibt aktiv. */ }
+  }
 
   /** Objekt des eigenen Betriebs oder UPLOAD_NICHT_GEFUNDEN (U3). */
   async function holen(k, id) {
@@ -231,15 +254,16 @@ export function erzeugeUploadDienst(o) {
   /** Löscht die Bytes sofort und setzt verworfen (U7). Der Eintrag ohne Inhalt bleibt als Nachweis bis zur Aufräumung. */
   async function verwerfenIntern(k, r, anlass) {
     if (r.zustand === "verworfen") {
-      if (r.bytes !== null && r.bytes !== undefined) {
+      if ((r.bytes !== null && r.bytes !== undefined) || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined)) {
         const schluessel = schluesselFuer(k.mandant, r.id);
         const bereinigt = {
           ...r,
           bytes: null,
+          ocrErgebnis: null,
           ende: typeof r.ende === "number" && Number.isFinite(r.ende) ? r.ende : aktuelleZeit(),
         };
         try {
-          await speicher.schreiben(schluessel, bereinigt);
+          await speicherSchreiben(schluessel, bereinigt);
         } catch {
           try { await speicher.loeschen(schluessel); } catch { /* Best-Effort-Löschung bei Schreibfehler */ }
           throw new UploadFehler("UPLOAD_INTERN");
@@ -250,9 +274,9 @@ export function erzeugeUploadDienst(o) {
     }
     if (!uebergangErlaubt(r.zustand, "verworfen", anlass)) throw new UploadFehler("UPLOAD_ZUSTAND");
     const schluessel = schluesselFuer(k.mandant, r.id);
-    const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ende: aktuelleZeit() };
+    const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ocrErgebnis: null, ende: aktuelleZeit() };
     try {
-      await speicher.schreiben(schluessel, neu);
+      await speicherSchreiben(schluessel, neu);
     } catch {
       try { await speicher.loeschen(schluessel); } catch { /* Best-Effort-Löschung bei Schreibfehler */ }
       throw new UploadFehler("UPLOAD_INTERN");
@@ -362,7 +386,7 @@ export function erzeugeUploadDienst(o) {
       angelegt: jetztMs, ablauf: Math.min(jetztMs + fristOffen, jetztMs + originalDeckelMs), scanVersuche: 0, grund: null, bytes };
     await protokollieren(k, "f7b.hochgeladen", id, { zustand: "neu", typ: p.kurz, groesse: p.groesse });   // U8: ohne Protokoll nichts gespeichert
     try {
-      await speicher.schreiben(schluesselFuer(k.mandant, id), r);
+      await speicherSchreiben(schluesselFuer(k.mandant, id), r);
     } catch {
       await protokollieren(k, "f7b.abgelehnt", id, { code: "UPLOAD_INTERN" });
       throw new UploadFehler("UPLOAD_INTERN");
@@ -446,6 +470,51 @@ export function erzeugeUploadDienst(o) {
       if (r.zustand !== "freigegeben") throw new UploadFehler("UPLOAD_ZUSTAND");
       if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
       return Object.freeze({ id, mime: r.mime, bytes: Buffer.from(r.bytes) });
+    });
+  }
+
+  /**
+   * Speichert einen lokal erzeugten, an den Dateihash gebundenen OCR-Zwischenstand
+   * im selben Quarantäne-Datensatz (gleiche 24-h-Frist, keine Fristverlängerung,
+   * sofortige Löschung zusammen mit den Originalbytes).
+   */
+  async function zusatzSpeichern(sitzung, id, { ocrErgebnis } = {}) {
+    const k = sitzungPruefen(sitzung);
+    return nacheinander(`${k.mandant}:${id}`, async () => {
+      const r = await fristPruefen(k, await holen(k, id));
+      if (!HAELT_INHALT.includes(r.zustand)) throw new UploadFehler("UPLOAD_ZUSTAND");
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
+      const sauber = ocrErgebnisBereinigen(ocrErgebnis, r.hash);
+      if (!sauber) return ansicht(r);
+      const neu = { ...r, ocrErgebnis: sauber };
+      await speicherSchreiben(schluesselFuer(k.mandant, id), neu);
+      return ansicht(neu);
+    });
+  }
+
+  /**
+   * Vollständiger geprüfter Arbeitsstand für Vorschau & Entwurfsübernahme eines
+   * freigegebenen Uploads (inkl. Hashbindung und lokalem OCR-Zwischenstand,
+   * ohne Bytes zu löschen).
+   */
+  async function arbeitsstandLesen(sitzung, id) {
+    const k = sitzungPruefen(sitzung);
+    return nacheinander(`${k.mandant}:${id}`, async () => {
+      const r = await fristPruefen(k, await holen(k, id));
+      if (r.zustand !== "freigegeben") throw new UploadFehler("UPLOAD_ZUSTAND");
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
+      const ocr = r.ocrErgebnis && typeof r.ocrErgebnis === "object" && r.ocrErgebnis.hash === r.hash
+        ? ocrErgebnisBereinigen(r.ocrErgebnis, r.hash)
+        : null;
+      return Object.freeze({
+        id,
+        zustand: r.zustand,
+        mime: r.mime,
+        bytes: Buffer.from(r.bytes),
+        hash: r.hash,
+        ablauf: r.ablauf,
+        ocrErgebnis: ocr ? Object.freeze({ format: ocr.format, inhalt: ocr.inhalt, quelle: ocr.quelle }) : null,
+      });
     });
   }
 
@@ -545,9 +614,9 @@ export function erzeugeUploadDienst(o) {
           if (abgelaufen(aktuell)) { await verwerfenIntern(k, aktuell, "frist"); n += 1; }
           else if (aktuell.zustand === "verworfen") {
             const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
-            if (aktuelleZeit() - ende > nachweisDeckelMs) await speicherLoeschen(s);
-            else if (aktuell.bytes !== null && aktuell.bytes !== undefined) {
-              await speicherSchreiben(s, { ...aktuell, bytes: null });
+            if (aktuelleZeit() - ende >= nachweisDeckelMs) await speicherLoeschen(s);
+            else if ((aktuell.bytes !== null && aktuell.bytes !== undefined) || (aktuell.ocrErgebnis !== null && aktuell.ocrErgebnis !== undefined)) {
+              await speicherSchreiben(s, { ...aktuell, bytes: null, ocrErgebnis: null });
             }
           }
         });
@@ -560,33 +629,46 @@ export function erzeugeUploadDienst(o) {
   /** Mandantenübergreifender Aufräumlauf (nur serverintern, z. B. für periodischen Timer inaktiver Mandanten). */
   async function aufraeumenAlle() {
     let n = 0;
+    let unvollstaendig = false;
     for (const s of await speicherSchluessel(SCHLUESSEL_PRAEFIX)) {
-      const r = await speicherLesen(s);
-      if (!r || typeof r !== "object" || typeof r.mandant !== "string" || !/^[0-9a-f]{24}$/.test(r.mandant)
-        || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
-        || s !== schluesselFuer(r.mandant, r.id)) {
-        continue;
-      }
-      if (abgelaufen(r) || r.zustand === "verworfen") {
-        const kPseudo = { mandant: r.mandant, rolle: "system", betrieb12: r.mandant.slice(0, 12) };
-        await nacheinander(`${r.mandant}:${r.id}`, async () => {
-          const aktuell = await speicherLesen(s);
-          if (!aktuell || typeof aktuell !== "object" || aktuell.mandant !== r.mandant || aktuell.id !== r.id) return;
-          if (abgelaufen(aktuell)) {
-            await verwerfenIntern(kPseudo, aktuell, "frist");
-            n += 1;
-          } else if (aktuell.zustand === "verworfen") {
-            const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
-            if (aktuelleZeit() - ende > nachweisDeckelMs) await speicherLoeschen(s);
-            else if (aktuell.bytes !== null && aktuell.bytes !== undefined) {
-              await speicherSchreiben(s, { ...aktuell, bytes: null });
+      try {
+        const r = await speicherLesen(s);
+        if (!r || typeof r !== "object" || typeof r.mandant !== "string" || !/^[0-9a-f]{24}$/.test(r.mandant)
+          || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
+          || s !== schluesselFuer(r.mandant, r.id)) {
+          continue;
+        }
+        if (abgelaufen(r) || r.zustand === "verworfen") {
+          const kPseudo = { mandant: r.mandant, rolle: "system", betrieb12: r.mandant.slice(0, 12) };
+          await nacheinander(`${r.mandant}:${r.id}`, async () => {
+            const aktuell = await speicherLesen(s);
+            if (!aktuell || typeof aktuell !== "object" || aktuell.mandant !== r.mandant || aktuell.id !== r.id) return;
+            if (abgelaufen(aktuell)) {
+              await verwerfenIntern(kPseudo, aktuell, "frist");
+              n += 1;
+            } else if (aktuell.zustand === "verworfen") {
+              const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
+              if (aktuelleZeit() - ende >= nachweisDeckelMs) await speicherLoeschen(s);
+              else if ((aktuell.bytes !== null && aktuell.bytes !== undefined) || (aktuell.ocrErgebnis !== null && aktuell.ocrErgebnis !== undefined)) {
+                await speicherSchreiben(s, { ...aktuell, bytes: null, ocrErgebnis: null });
+              } else {
+                meldeFrist(aktuell);
+              }
+            } else {
+              meldeFrist(aktuell);
             }
-          }
-        });
+          });
+        } else {
+          meldeFrist(r);
+        }
+      } catch {
+        // Ein defekter Datensatz darf die Frist der folgenden Betriebe nicht verschieben.
+        unvollstaendig = true;
       }
     }
+    if (unvollstaendig) throw new UploadFehler("UPLOAD_INTERN");
     return n;
   }
 
-  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, bereinigtenInhalt, aufraeumen, aufraeumenAlle, status, statusFuerSitzung });
+  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, zusatzSpeichern, arbeitsstandLesen, bereinigtenInhalt, aufraeumen, aufraeumenAlle, status, statusFuerSitzung });
 }

@@ -109,7 +109,9 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
     /* P18-12: planer-entwurfsziel.mjs — Intelligence schreibt im Monat mit Version in den Entwurf; nur mit der Konstante und der Marke (Test p18-12). */
     /* P18 Nr. 4 (W48): entwurfsmitteilung.mjs (aus zustellregeln.mjs herausgelöst) — Planmitteilungen ohne Tages- oder Veröffentlichungsbezug zurückhalten; nur mit der
        Konstante und der Marke (betriebMarkiert), ohne Schalter unverändert (Test entwuerfe-p18-nr4). */
-    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs",
+    /* E-26: altplan-upload.mjs — Tagesplan-Entwurfsübernahme nur bei ENTWURFSMODELL_AN === true && betriebMarkiert(m),
+       ohne Direkt-PUT und ohne Auto-Veröffentlichung (über plan-entwurf.mjs). */
+    expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/altplan-upload.mjs", "server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs",
       "server/lib/entwurfsmitteilung.mjs", "server/lib/entwurfsmodell-aktivierung.mjs", "server/lib/entwurfsmodell-migration.mjs", "server/lib/plan-entwurf.mjs",
       "server/lib/plan-sofort.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/planer-entwurfsziel.mjs", "server/lib/rechte.mjs", "server/lib/sicherungen.mjs",
       "server/lib/sicht.mjs", "src/lib/entwurfsansicht.js", "src/lib/entwurfsweg.js", "src/lib/sofortweg.js"]);

@@ -483,6 +483,9 @@ export function ermittleEffektivenDokStatus({
   if (lokalModus && failClosedOhneScanner && !clamavAktiv) {
     sperrgruende.push("scanner_fehlt");
   }
+  if (failClosedOhneScanner && signaturUngeklaert(signaturStatus)) {
+    sperrgruende.push("scanner_signatur_unbekannt");
+  }
   if (failClosedOhneScanner && signaturStatus === "abgelaufen") {
     sperrgruende.push("scanner_signatur_veraltet");
   }
@@ -578,6 +581,14 @@ async function leseVdbKopf(dateiPfad, format) {
   }
 }
 
+function nutzeScannerZeit() {
+  return process.env.CENTRIC_ALTPLAN_CLAMAV_HOST?.trim().toLowerCase() === "clamav";
+}
+
+export function signaturUngeklaert(status) {
+  return nutzeScannerZeit() && status === "unbekannt";
+}
+
 /**
  * Laufzeit-Prüfung der ClamAV-Signaturfrische ohne `sigtool` (O-3).
  * Liest ausschließlich read-only die ersten 512 Bytes je `main`/`daily`/`bytecode`
@@ -591,6 +602,17 @@ export async function pruefeClamAvSignaturFrische(optionen = {}) {
     letzteSignaturAktualisierung: null,
   });
   const rohDir = optionen.dbDir !== undefined ? optionen.dbDir : process.env.CENTRIC_CLAMAV_DB_DIR;
+  // Overlay: kein dritter Host-Mount der App. Der aktuelle clamd kann
+  // nach einer atomaren Rotation noch eine ältere Daily geladen haben.
+  const scanner = nutzeScannerZeit();
+  const geladen = scanner && typeof optionen.geladeneDailyZeitFn === "function"
+    ? await optionen.geladeneDailyZeitFn()
+    : null;
+  if (scanner && !Number.isSafeInteger(geladen)) return unbekannt;
+  const jetzt = Number.isFinite(optionen.jetztMs) ? optionen.jetztMs : Date.now();
+  if (scanner && (rohDir === undefined || rohDir === "")) {
+    return bewerteDaily(geladen, Math.floor(jetzt / 1000), unbekannt);
+  }
   if (typeof rohDir !== "string" || !rohDir.trim() || rohDir.includes("\0")) return unbekannt;
   const dbDir = rohDir.trim();
   const jetztMs = Number.isFinite(optionen.jetztMs) ? optionen.jetztMs : Date.now();
@@ -618,6 +640,11 @@ export async function pruefeClamAvSignaturFrische(optionen = {}) {
     if (fam === "daily") dailyStime = erg.stime;
   }
 
+  if (scanner && dailyStime !== geladen) return unbekannt;
+  return bewerteDaily(dailyStime, jetztEpoch, unbekannt);
+}
+
+function bewerteDaily(dailyStime, jetztEpoch, unbekannt) {
   if (!Number.isSafeInteger(dailyStime)) return unbekannt;
   const alterSek = jetztEpoch - dailyStime;
   if (alterSek < 0) return unbekannt;

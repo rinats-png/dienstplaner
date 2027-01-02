@@ -3,7 +3,8 @@ import { vertragsereignisLauf } from "./vertragsereignis-lauf.mjs";
 import { vertragsdatenAn } from "./schalter.mjs";
 import { qaModusAktiv } from "./qa-raum.mjs";
 import { kontaktPaar, slaLesen } from "./sla-ablage.mjs";
-import { betriebstag } from "./betriebszeit.mjs";
+import { betriebstag, kalendertagEcht } from "./betriebszeit.mjs";
+import { SPERR_STATUS, SPERR_UMFAENGE, sperrenAktivFuerKlasse } from "./loeschsperren.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { pruefeGestalt } from "./gestalt.mjs";
@@ -144,6 +145,41 @@ export async function loeschstandFuerEreignis(v, lesen) {
     zulaessigAm:s.zulaessigAm, nachweis:n ? {am:n.am,umfang:n.umfang,vollzogen:true,belegId:n.belegId} : null};
 }
 
+// Auch beim zweiten Lesen direkt vor der Zustellung gilt der aktuelle
+// Mandantenstand. Ein tatsächlicher Vollzug bleibt nach der Raumlöschung belegbar.
+async function mitSperrstand(store, v, lesen) {
+  const stand = await loeschstandFuerEreignis(v, lesen);
+  if (!stand || stand.nachweis) return stand;
+  try {
+    if (!kalendertagEcht(stand.zulaessigAm) || !await raumBedienbar(store, v.raum)) return null;
+    const { bestand } = await bestandLesenStreng(store, v.raum);
+    const m = eigenerMandant(bestand, { mandantId: v.mandantId });
+    if (!m || String(m.id) !== v.mandantId) return null;
+    // Dieselbe Priorität wie in aufbewahrung-verwaltung.mjs:214,784,840.
+    // Ein vorhandener ungültiger Wert darf keine leere Sperrliste vortäuschen.
+    if (!Object.hasOwn(m, "loeschsperren") && m.aufbewahrung !== undefined && m.aufbewahrung !== null
+      && (typeof m.aufbewahrung !== "object" || Array.isArray(m.aufbewahrung))) return null;
+    const liste = Object.hasOwn(m, "loeschsperren") ? m.loeschsperren
+      : m.aufbewahrung && Object.hasOwn(m.aufbewahrung, "loeschsperren")
+        ? m.aufbewahrung.loeschsperren : [];
+    if (!Array.isArray(liste)) return null;
+    const heute = betriebstag();
+    for (const e of liste) {
+      if (!e || String(e.mandantId) !== v.mandantId || !SPERR_STATUS.includes(e.status)
+        || !SPERR_UMFAENGE.includes(e.umfang) || !kalendertagEcht(e.gueltigAb)
+        || (e.gueltigBis != null && (!kalendertagEcht(e.gueltigBis) || e.gueltigBis < e.gueltigAb))) return null;
+      if (e.status === "abgelaufen" && (!e.gueltigBis || e.gueltigBis >= heute)) return null;
+      if (e.status === "aufgehoben" && (!kalendertagEcht(e.aufgehobenAm) || e.aufgehobenAm > heute)) return null;
+    }
+    // Der Raum umfasst alle Klassen und Personen. Auch eine bereits
+    // terminierte Sperre am angekündigten Löschdatum schließt die Warnung aus.
+    for (const tag of [heute, stand.zulaessigAm]) {
+      if (sperrenAktivFuerKlasse(liste, "", tag, { mandantId: v.mandantId }).length) return null;
+    }
+    return stand;
+  } catch { return null; }
+}
+
 export async function vertragsereignisTakt(store, lesen = null) {
   if (!aktiv()) return;
   return vertragsereignisLauf(store, {
@@ -151,6 +187,6 @@ export async function vertragsereignisTakt(store, lesen = null) {
     kontakte: (vertrag) => kontakteLesen(store, vertrag),
     inApp: (eintrag, text) => postfach(store, eintrag, text),
     alarm: (meldung) => alarmieren(store, meldung),
-    loeschstand: v => loeschstandFuerEreignis(v, lesen),
+    loeschstand: v => mitSperrstand(store, v, lesen),
   });
 }

@@ -2467,8 +2467,17 @@ function entwurfHashBerechnen(nutzlast) {
  * Ordnet eine erkannte Tabelle einem Betrieb (`personen`, `dienstarten`) als
  * Korrekturvorschau zu — ohne Daten zu schreiben und ohne mehrdeutige Treffer zu raten.
  * @param {ReturnType<typeof erkenneTabellenStruktur>} tabelle
+/** Deterministischer, inhaltsfreier Schlüssel für manuelle Personenzuordnungen (ohne Klarnamen). */
+export function personUeberschreibSchluessel(rohText) {
+  const n = normText(rohText);
+  return n ? `up:${createHash("sha256").update(n).digest("hex").slice(0, 12)}` : "";
+}
+
+/**
+ * Erstellt aus einer erkannten Tabelle einen Zuordnungsentwurf (rein lokal, ohne Mutationen).
+ * @param {{ kopfzeile: string[], zeilen: string[][] }} tabelle
  * @param {any} mandant
- * @param {{ monat?: string | null, konfidenzSchwelle?: number }} [opt]
+ * @param {{ monat?: string | null, konfidenzSchwelle?: number, personUeberschreibungen?: Record<string, string> | Map<string, string> | null, sammleOffenePersonen?: boolean }} [opt]
  */
 export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
   const o = istObjekt(opt) ? opt : {};
@@ -2477,6 +2486,18 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     ? o.konfidenzSchwelle
     : 70;
   const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
+  const personenById = new Map(personen.filter((p) => p.id !== undefined && p.id !== null).map((p) => [String(p.id), p]));
+  const sammleOffenePersonen = o.sammleOffenePersonen === true;
+  const personUeberschreibungen = o.personUeberschreibungen && typeof o.personUeberschreibungen === "object"
+    ? o.personUeberschreibungen
+    : null;
+  const lesePersonUeberschreibung = (schluessel) => {
+    if (!personUeberschreibungen || !schluessel) return undefined;
+    if (personUeberschreibungen instanceof Map) return personUeberschreibungen.get(schluessel);
+    return Object.hasOwn(personUeberschreibungen, schluessel) ? personUeberschreibungen[schluessel] : undefined;
+  };
+  const offenePersonen = [];
+  const uebersprungenePersonen = [];
   const dienstarten = Array.isArray(mandant && mandant.dienstarten) ? mandant.dienstarten.filter(istObjekt) : [];
 
   /** @type {Map<string, Set<string>>} */
@@ -2692,6 +2713,42 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         }
       }
     }
+    const pSchluessel = personUeberschreibSchluessel(pRoh);
+    const manuelleZuordnung = (!treffer || treffer.size !== 1) ? lesePersonUeberschreibung(pSchluessel) : undefined;
+    if (manuelleZuordnung === "ueberspringen") {
+      if (sammleOffenePersonen) {
+        uebersprungenePersonen.push({
+          schluessel: pSchluessel,
+          zeile: r + 2,
+          spalte: Math.max(0, primaerPersonSpalte) + 1,
+          seite: pm0 && Number.isInteger(pm0.seite) ? pm0.seite : null,
+        });
+      }
+      merkeRef({
+        format: quellFormat,
+        ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+        zeile: r + 2,
+        spalte: Math.max(0, primaerPersonSpalte) + 1,
+        bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+        erkannteRolle: "person",
+        zuordnungsgrund: "person_uebersprungen",
+        status: ZELLEN_STATUS.LEER,
+      });
+      return null;
+    }
+    if (typeof manuelleZuordnung === "string" && personenById.has(manuelleZuordnung) && personenById.get(manuelleZuordnung).anonym !== true) {
+      merkeRef({
+        format: quellFormat,
+        ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
+        zeile: r + 2,
+        spalte: Math.max(0, primaerPersonSpalte) + 1,
+        bbox: pm0 && Array.isArray(pm0.bbox) ? pm0.bbox : null,
+        erkannteRolle: "person",
+        zuordnungsgrund: "person_manuell_zugeordnet",
+        status: ZELLEN_STATUS.ZUGEORDNET,
+      });
+      return { personId: manuelleZuordnung, viaPersonalnummer: false, viaVariante: false, pRoh };
+    }
     if (!treffer || treffer.size === 0) {
       if (!pnrRoh && SUMMENZEILE_PERSON_RE.test(kombiNameRoh)) {
         merkeRef({
@@ -2707,6 +2764,16 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
         return null;
       }
       unbekanntePersonen.push(pRoh);
+      if (sammleOffenePersonen) {
+        offenePersonen.push({
+          schluessel: pSchluessel,
+          art: "unbekannt",
+          zeile: r + 2,
+          spalte: Math.max(0, primaerPersonSpalte) + 1,
+          seite: pm0 && Number.isInteger(pm0.seite) ? pm0.seite : null,
+          kandidatenIds: [],
+        });
+      }
       if (pnrRoh || nutzePnrSpalte >= 0 || PNR_KERN_MUSTER.test(pRoh)) {
         merkeVerwechslung(
           erkenneOcrVerwechslungen(pRoh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: false }),
@@ -2727,6 +2794,16 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     }
     if (treffer.size > 1) {
       mehrdeutigePersonen.push(pRoh);
+      if (sammleOffenePersonen) {
+        offenePersonen.push({
+          schluessel: pSchluessel,
+          art: "mehrdeutig",
+          zeile: r + 2,
+          spalte: Math.max(0, primaerPersonSpalte) + 1,
+          seite: pm0 && Number.isInteger(pm0.seite) ? pm0.seite : null,
+          kandidatenIds: [...treffer].sort(),
+        });
+      }
       merkeRef({
         format: quellFormat,
         ...(pm0 && Number.isInteger(pm0.seite) ? { seite: pm0.seite } : {}),
@@ -3228,7 +3305,11 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       verwechslungsHinweise,
       verwechslungsHinweiseGekuerzt,
     };
-    return { ...entwurfListe, vorschauHash: entwurfHashBerechnen(entwurfListe) };
+    return {
+      ...entwurfListe,
+      ...(sammleOffenePersonen ? { offenePersonen, uebersprungenePersonen } : {}),
+      vorschauHash: entwurfHashBerechnen(entwurfListe),
+    };
   }
 
   /* 2) Transponiertes Layout (Tage × Personen): Datumsspalte links, Personen in der Kopfzeile. */
@@ -3277,6 +3358,44 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           }
         }
       }
+      const pSchluessel = personUeberschreibSchluessel(roh);
+      const manuelleZuordnung = (!treffer || treffer.size !== 1) ? lesePersonUeberschreibung(pSchluessel) : undefined;
+      if (manuelleZuordnung === "ueberspringen") {
+        if (sammleOffenePersonen) {
+          uebersprungenePersonen.push({
+            schluessel: pSchluessel,
+            zeile: 1,
+            spalte: c + 1,
+            seite: km && Number.isInteger(km.seite) ? km.seite : null,
+          });
+        }
+        merkeRef({
+          format: quellFormat,
+          ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+          zeile: 1,
+          spalte: c + 1,
+          bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+          erkannteRolle: "person",
+          zuordnungsgrund: "person_uebersprungen",
+          status: ZELLEN_STATUS.LEER,
+        });
+        continue;
+      }
+      if (typeof manuelleZuordnung === "string" && personenById.has(manuelleZuordnung) && personenById.get(manuelleZuordnung).anonym !== true) {
+        transPersonenZaehler.set(manuelleZuordnung, (transPersonenZaehler.get(manuelleZuordnung) || 0) + 1);
+        personenSpalten.push({ spalte: c, personId: manuelleZuordnung, viaPersonalnummer: false, viaVariante: false, roh });
+        merkeRef({
+          format: quellFormat,
+          ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
+          zeile: 1,
+          spalte: c + 1,
+          bbox: km && Array.isArray(km.bbox) ? km.bbox : null,
+          erkannteRolle: "person",
+          zuordnungsgrund: "person_manuell_zugeordnet",
+          status: ZELLEN_STATUS.ZUGEORDNET,
+        });
+        continue;
+      }
       if (!treffer || treffer.size === 0) {
         if (SUMMENZEILE_PERSON_RE.test(roh)) {
           merkeRef({
@@ -3292,6 +3411,16 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
           continue;
         }
         unbekanntePersonen.push(roh);
+        if (sammleOffenePersonen) {
+          offenePersonen.push({
+            schluessel: pSchluessel,
+            art: "unbekannt",
+            zeile: 1,
+            spalte: c + 1,
+            seite: km && Number.isInteger(km.seite) ? km.seite : null,
+            kandidatenIds: [],
+          });
+        }
         merkeVerwechslung(
           erkenneOcrVerwechslungen(roh, { kontext: "personalnummer", bekannteWerte: bekanntePersonalnummern, exaktBekannt: false }),
           { seite: km && Number.isInteger(km.seite) ? km.seite : null, zeile: 1, spalte: c + 1, bbox: km && Array.isArray(km.bbox) ? km.bbox : null },
@@ -3310,6 +3439,16 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       }
       if (treffer.size > 1) {
         mehrdeutigePersonen.push(roh);
+        if (sammleOffenePersonen) {
+          offenePersonen.push({
+            schluessel: pSchluessel,
+            art: "mehrdeutig",
+            zeile: 1,
+            spalte: c + 1,
+            seite: km && Number.isInteger(km.seite) ? km.seite : null,
+            kandidatenIds: [...treffer].sort(),
+          });
+        }
         merkeRef({
           format: quellFormat,
           ...(km && Number.isInteger(km.seite) ? { seite: km.seite } : {}),
@@ -3416,7 +3555,11 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       verwechslungsHinweise,
       verwechslungsHinweiseGekuerzt,
     };
-    return { ...entwurfTrans, vorschauHash: entwurfHashBerechnen(entwurfTrans) };
+    return {
+      ...entwurfTrans,
+      ...(sammleOffenePersonen ? { offenePersonen, uebersprungenePersonen } : {}),
+      vorschauHash: entwurfHashBerechnen(entwurfTrans),
+    };
   }
 
   const kopfDatumIndizes = [];
@@ -3554,7 +3697,11 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
     verwechslungsHinweise,
     verwechslungsHinweiseGekuerzt,
   };
-  return { ...entwurf, vorschauHash: entwurfHashBerechnen(entwurf) };
+  return {
+    ...entwurf,
+    ...(sammleOffenePersonen ? { offenePersonen, uebersprungenePersonen } : {}),
+    vorschauHash: entwurfHashBerechnen(entwurf),
+  };
 }
 
 const LOKAL_KONFLIKT_ARTEN = new Set(["ruhezeit", "folge", "nachtfolge", "qualifikation", "aufgabe", "fachkraft"]);

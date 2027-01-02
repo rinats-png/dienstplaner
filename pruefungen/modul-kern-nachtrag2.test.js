@@ -118,7 +118,7 @@ describe("M1 — Frist des Modulprotokolls: keine Übersteuerung je Betrieb (bis
     const m = { id: "m1", personen: [], aufbewahrung: { modulprotokollMonate: 1 }, einstellungen: { modulprotokoll: p } };
     const r = AUF.raeumen(m, "2026-11-03");
     expect(r.mandant.einstellungen.modulprotokoll).toEqual(p);
-    expect("modulprotokollMonate" in r.mandant.aufbewahrung).toBe(false);   // Übersteuerung entfällt
+    expect(r.mandant.aufbewahrung.modulprotokollMonate).toBe(1);   // S-9: Individualwert erhalten, wirkt aber nicht
   });
   it("Planung schreibt die Übersteuerung: gespeichert oder nicht — sie hat keine Wirkung", () => {
     const g = gesamt();

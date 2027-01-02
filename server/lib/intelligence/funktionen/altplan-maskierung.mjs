@@ -251,6 +251,7 @@ function kopfErkennen(tabelle, jahr) {
  * Maskiert Spaltenköpfe und optionale Form-Proben einer Altplan-Tabelle vor
  * der Leck-Prüfung und Kapselung. Verändert die Eingabe nicht.
  * @param {{ tabelle: unknown[][], sperrliste: any, proben?: number, jahr?: number, kopfzeile?: boolean }} o
+ * @returns {{ ok: boolean, code?: string, paket?: any }}
  */
 export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
   try {

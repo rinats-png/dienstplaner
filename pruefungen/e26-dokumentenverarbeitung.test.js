@@ -25,6 +25,8 @@ import { BetreiberDokStatus } from "../src/komponenten/betreiber-dok-status.jsx"
 import { BetreiberDatenschutz } from "../src/ansichten/betreiber-governance.jsx";
 import {
   altplanBetriebEinstellungSetzen,
+  altplanUploadEntwurfUebernehmen,
+  altplanUploadEntwurfVorschau,
   altplanUploadUebernommen,
   betreiberDokStatusLesen,
   betreiberDokNotschalterSetzen,
@@ -468,5 +470,97 @@ describe("E-26 (4): Betreiberkonsole (§ 7), 0 PII/Inhalte, getrennte Schalter &
     expect(panelSrc).not.toMatch(/window\.(confirm|alert|prompt)\s*\(/);
     expect(panelSrc).not.toContain("console.");
     expect(panelSrc).not.toMatch(/\/home\/[a-z0-9_-]+\//i);
+  });
+});
+
+describe("E-26 (5): Scanner-Signatur unbekannt, 24h-Neustart-Bereinigung & Entwurfsübernahme (E26-D/E)", () => {
+  it("rendert scanner_signatur_unbekannt in beiden Oberflächen und trennt Entwurfsübernahme von Vorschau-Abschluss", () => {
+    const dokHtml = renderToStaticMarkup(h(BetreiberDokStatus, {
+      sitz: BETREIBER_SITZ,
+      vorgabeDaten: baueBetreiberDaten({ globalerStatus: "gesperrt", sperrgruende: ["scanner_signatur_unbekannt"] }),
+    }));
+    expect(dokHtml).toContain("Der geladene Stand der Virensignaturen ist unbekannt.");
+
+    const panelFrei = renderToStaticMarkup(h(AltplanUploadPanel, {
+      rolle: "leitung",
+      initialStatus: AKTIVER_STATUS,
+      initialErgebnis: {
+        id: "E26DraftObj00000001",
+        typ: "csv",
+        groesse: 256,
+        zustand: "freigegeben",
+        lokaleAuswertung: { plausibel: true, schwaerzung: { ersatzAnzahl: 0, vorschauZeilen: [] }, plausibilitaet: { fehlerCodes: [], warnungCodes: [] } },
+      },
+    }));
+    expect(panelFrei).toContain("data-altplan-entwurf-import");
+    expect(panelFrei).toContain("Entwurfsvorschau laden");
+    expect(panelFrei).toContain("Als Entwurf speichern");
+    expect(panelFrei).toContain("Vorschau abschließen &amp; Upload löschen");
+    expect(panelFrei).toContain("ohne Veröffentlichung");
+  });
+
+  it("bewahrt entwurfGespeichert: true & bereinigungOffen: true bei 500 nach Speicherung und sendet normalisierte Entscheidungen", async () => {
+    const aufrufe = [];
+    vi.stubGlobal("fetch", async (url, init) => {
+      aufrufe.push({ url, method: init.method, body: JSON.parse(init.body) });
+      if (url.endsWith("/entwurf-vorschau")) {
+        return new Response(JSON.stringify({ bestaetigung: "a".repeat(64), planRevision: "3", uebernahmeMoeglich: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        fehler: "Entwurf gespeichert, Bereinigung fehlgeschlagen.",
+        code: "UPLOAD_INTERN",
+        entwurfGespeichert: true,
+        bereinigungOffen: true,
+        stand: "4",
+        monate: [{ ym: "2027-02", basisVersion: 1, marke: null, zellen: 2 }],
+        zellen: 2,
+      }), { status: 500 });
+    });
+
+    const vs = await altplanUploadEntwurfVorschau("E26DraftObj00000001", AKTIVER_STATUS, {
+      monat: "2027-02",
+      ueberschneidungModus: "schuetzen",
+    });
+    expect(vs.planRevision).toBe("3");
+    await expect(altplanUploadEntwurfUebernehmen("E26DraftObj00000001", AKTIVER_STATUS, {
+      bestaetigung: "a".repeat(64),
+      planRevision: "3",
+      monat: "2027-02",
+      monate: [{ ym: "2027-02", basisVersion: 1, marke: null }],
+      ueberschneidungModus: "schuetzen",
+      hinweiseBestaetigt: true,
+    })).rejects.toMatchObject({
+      status: 500,
+      entwurfGespeichert: true,
+      bereinigungOffen: true,
+      stand: "4",
+      zellen: 2,
+    });
+    expect(aufrufe[0].body).toEqual({ monat: "2027-02", ueberschneidungModus: "ergaenzen" });
+    expect(aufrufe[1].body.entwurfSpeichern).toBe(true);
+    expect(aufrufe[1].body.ueberschneidungModus).toBe("ergaenzen");
+  });
+
+  it("verdrahtet Wiederanlauf-Bereinigung & Shutdown in server.mjs und löscht OCR-Zwischenstände bei Verwerfen", async () => {
+    const serverSrc = lies("server.mjs");
+    expect(serverSrc).toContain("quarantaeneHandler?.aufraeumenStarten?.()");
+    expect(serverSrc).toContain("jobVerfolgen(quarantaeneHandler?.aufraeumenStoppen?.())");
+
+    const speicher = erzeugeSpeicherAttrappe();
+    const dienst = erzeugeUploadDienst({
+      schalter: () => true,
+      speicher,
+      scanner: erzeugeTestMalwareScannerAdapter({ modus: "sauber" }),
+      audit: () => {},
+    });
+    const up = await dienst.hochladen(SITZ_LEITUNG, { mime: "application/pdf", bytes: SAUBER_PDF });
+    await dienst.zusatzSpeichern(SITZ_LEITUNG, up.id, { ocrErgebnis: { format: "text", inhalt: "Name;2027-02-01\nP1;F", quelle: "ocr_sidecar" } });
+    await dienst.pruefen(SITZ_LEITUNG, up.id);
+    await dienst.freigeben(SITZ_LEITUNG, up.id);
+    const stand = await dienst.arbeitsstandLesen(SITZ_LEITUNG, up.id);
+    expect(stand.ocrErgebnis).toMatchObject({ format: "text", quelle: "ocr_sidecar" });
+    await dienst.uebernommen(SITZ_LEITUNG, up.id);
+    const key = speicher.schluessel("f7b:").find((k) => k.endsWith(`:${up.id}`));
+    expect(speicher.roh(key)).toMatchObject({ zustand: "verworfen", bytes: null, ocrErgebnis: null });
   });
 });
