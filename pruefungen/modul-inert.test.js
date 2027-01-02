@@ -64,6 +64,7 @@ import { maschinenqualBefunde } from "../server/lib/modul-maschinenqual.mjs";
 import { rotationBefunde } from "../server/lib/modul-rotation.mjs";
 import { oberflaechenFuer, EINHAENGEORTE } from "../src/module/index.js";
 import { DEMO_KENNUNGEN } from "../server/lib/erstbefuellung.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -965,8 +966,9 @@ describe("P10 — Lesewege eines frischen Betriebs liefern keine Modulfelder (GE
     }
   });
   it("GET /api/vollausgabe (Leitung): ohne Modul-Datenfelder und ohne Moduleinstellungen", async () => {
-    const { t } = await neuerRaum({ daten: false });
-    const v = await anfrage("/api/vollausgabe", { token: t.LT });
+    const { name, t } = await neuerRaum({ daten: false });
+    const va = await vollausgabeFreigabeEinrichten(laden(), { raum: name, mandantId: "m1" });
+    const v = await anfrage(`/api/vollausgabe?${va.qs}`, { token: t.LT });
     expect(v.status).toBe(200);
     expect(v.bestand.mandanten.length).toBeGreaterThan(0);
     for (const m of v.bestand.mandanten) { keineModuldaten(m, `vollausgabe ${m.id}`); nichtsWirkt(m, `vollausgabe ${m.id}`); }

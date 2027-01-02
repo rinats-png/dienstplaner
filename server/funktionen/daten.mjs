@@ -1163,7 +1163,7 @@ async function sicherungenAusduennen(store, raum) {
     }
     const plan = sicherungsplanAusUmgebung().gewahlterPlan;
     const behalten = Number.isInteger(plan && plan.neuesteBehalten) && plan.neuesteBehalten >= 1 ? plan.neuesteBehalten : 20;
-    for (const key of auszuduennen(eintraege, behalten)) await store.delete(key).catch(() => {});
+    for (const key of auszuduennen(eintraege, behalten, { staffel: process.env.CENTRIC_RESTIC_STAFFEL })) await store.delete(key).catch(() => {});
   } catch { /* Aufräumen darf nie eine Anfrage scheitern lassen */ }
 }
 

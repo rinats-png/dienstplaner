@@ -12,6 +12,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 const JETZT = Date.parse("2027-03-01T09:00:00Z");
@@ -31,7 +32,7 @@ afterAll(async () => { vi.useRealTimers(); await Z.abbauen(); });
 beforeEach(async () => { await Z.taktLeeren(); });
 
 const anlegen = (token, rumpf = {}) => Z.bearer(Z.daten, "/api/sicherungsschluessel", token, { methode: "POST", rumpf });
-const vollausgabe = (roh) => Z.bearer(Z.daten, "/api/vollausgabe", roh);
+const vollausgabe = (roh, qs = "") => Z.bearer(Z.daten, qs ? `/api/vollausgabe?${qs}` : "/api/vollausgabe", roh);
 const satz = (roh) => Z.ablageArbeit().get(`sk:${hash(roh)}`, { type: "json" });
 const vollausgabeZeilen = async () => {
   const { blobs } = await Z.ablageSpur().list({ prefix: `${new Date().toISOString().slice(0, 10)}/vollausgabe/` });
@@ -111,8 +112,12 @@ describe("Anlegen und Vollausgabe", () => {
     const a = await anlegen(l.token, { umfang: "personal", zweck: "lohnabrechnung", tage: 365, zweifaktor: l.code() });
     expect(a.status, JSON.stringify(a.daten)).toBe(200);
     expect(a.daten).toMatchObject({ umfang: "personal", zweck: "lohnabrechnung", tage: 90 });
-    const v = await vollausgabe(a.daten.schluessel);
-    expect(v.status).toBe(200);
+    const vOhne = await vollausgabe(a.daten.schluessel);
+    expect(vOhne.status).toBe(403);
+    expect(vOhne.daten.code).toBe("BETREIBER_FREIGABE_FEHLT");
+    const vaLohn = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: l.raum, mandantId: "m1" });
+    const v = await vollausgabe(a.daten.schluessel, vaLohn.qs);
+    expect(v.status, JSON.stringify(v.daten)).toBe(200);
     expect(v.daten).toMatchObject({ inhalt: "sicherung", personaldaten: true, zweck: "lohnabrechnung" });
     expect((await vollausgabeZeilen()).map((z) => z.zusatz)).toContain("Schlüssel · personal · lohnabrechnung · m1");
     expect(v.daten.bestand.mandanten[0].personen.find((p) => p.id === "p_2").iban).toBe("DE00SYNTHETISCH");
@@ -145,8 +150,12 @@ describe("Anlegen und Vollausgabe", () => {
     const roh = a.daten.schluessel;
     const { umfang, zweck, ...alt } = await satz(roh);
     await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, alt);
-    const v = await vollausgabe(roh);
-    expect(v.status).toBe(200);
+    const vOhne = await vollausgabe(roh);
+    expect(vOhne.status).toBe(403);
+    expect(vOhne.daten.code).toBe("BETREIBER_FREIGABE_FEHLT");
+    const vaAlt = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: l.raum, mandantId: "m1" });
+    const v = await vollausgabe(roh, vaAlt.qs);
+    expect(v.status, JSON.stringify(v.daten)).toBe(200);
     expect(v.daten.inhalt).toBe("sicherung");
     const liste = await Z.bearer(Z.daten, "/api/sicherungsschluessel", l.token);
     expect(liste.daten.schluessel[0].umfang).toBe("bisher");

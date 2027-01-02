@@ -14,6 +14,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const stoer = vi.hoisted(() => ({ konflikt: false, versuche: 0 }));
 vi.mock("../server/lib/bestand.mjs", async (original) => {
@@ -218,7 +219,10 @@ const WEGE = {
   "krankmeldung": sende("krankmeldung", { aktion: "melden", von: "2026-11-05", bis: "2026-11-06" }),
   "loeschlauf-vorschau": sende("loeschlauf", { vorschau: true }),
   "auskunft": lese("auskunft"),
-  "vollausgabe": lese("vollausgabe"),
+  "vollausgabe": async (r) => {
+    const va = await vollausgabeFreigabeEinrichten(laden(), { raum: r.raum, mandantId: "m1" });
+    return (z) => api(`vollausgabe?${va.qs}`, z.token, null, "GET");
+  },
   "sicherungen": lese("sicherungen"),
   /* Branchenmodule und Lohn */
   "wachbuch": sende("wachbuch", { datum: "2026-11-05", uhrzeit: "08:15", objektId: "o1", art: "kontrollgang", text: "Rundgang ohne Befund (synthetisch)" }),

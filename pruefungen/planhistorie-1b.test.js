@@ -11,6 +11,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mappe } from "./import-parser-hilfen.mjs";
 import { PlanhistorieListe } from "../src/ansichten/import-schicht.jsx";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const frei = vi.hoisted(() => ({ an: true }));
 vi.mock("../server/lib/planhistorie.mjs", async (original) => ({ ...(await original()), get PLANHISTORIE_FREIGEGEBEN() { return frei.an; } }));
@@ -160,12 +161,13 @@ describe("1B: historische Dienstpläne", () => {
   });
 
   it("Auskunft (nur eigene Tage) und Vollausgabe enthalten die Tage", async () => {
-    const { t } = await neuerRaum();
+    const { raum, t } = await neuerRaum();
     await speichern(t.LT);
     const a = await bestandWeg(t.MA, "auskunft");
     expect(a.historischeDienstplaene).toHaveLength(1);
     expect(a.historischeDienstplaene[0].tage.map((x) => x.datum)).toEqual(["2025-03-01", "2025-03-02", "2025-03-03"]);
-    expect((await bestandWeg(t.LT, "vollausgabe")).planhistorie).toHaveLength(1);
+    const va = await vollausgabeFreigabeEinrichten(laden(), { raum, mandantId: "m1" });
+    expect((await bestandWeg(t.LT, `vollausgabe?${va.qs}`)).planhistorie).toHaveLength(1);
   });
 
   it("Löschen (Person, Eintrag) wirkt auch bei ausgeschalteter Freigabe", async () => {
@@ -248,7 +250,8 @@ describe("1B: historische Dienstpläne", () => {
     const ph = await api(t.LT);
     expect(ph).toMatchObject({ status: 503, code: "VORUEBERGEHEND" });
     expect(ph.eintraege).toBeUndefined();
-    const va = await bestandWeg(t.LT, "vollausgabe");
+    const vaFr = await vollausgabeFreigabeEinrichten(laden(), { raum, mandantId: "m1" });
+    const va = await bestandWeg(t.LT, `vollausgabe?${vaFr.qs}`);
     expect(va).toMatchObject({ status: 503, code: "BESTAND_UNLESBAR" });
     expect(va.bestand).toBeUndefined();
     const nach = (await spurStore.list({ prefix: `${tag}/vollausgabe/` })).blobs.length;

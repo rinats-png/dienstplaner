@@ -21,13 +21,14 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const RAUM = "s24-09-ds";
 const LIMIT = 60000;
 const PFEFFER = "pfeffer-s24-09-datenschutz-0123456789abcdef";
 
-let wurzel, zustand, daten, store, B, A, SrcA, D, LB, RR, LR, EZ, kontoSchreiben, ablageSchluessel, sitzungAnlegen;
+let wurzel, zustand, daten, store, B, A, SrcA, D, LB, RR, LR, EZ, kontoSchreiben, ablageSchluessel, sitzungAnlegen, vaQs;
 const TOKENS = {};
 let nr = 0;
 
@@ -219,6 +220,7 @@ beforeAll(async () => {
   });
   expect(skRes.status, skRes.text).toBe(200);
   TOKENS.SK_BETRIEB = skRes.d.schluessel;
+  ({ qs: vaQs } = await vollausgabeFreigabeEinrichten(store, { raum: RAUM, mandantId: "m1" }));
 }, LIMIT);
 
 afterAll(async () => {
@@ -457,7 +459,7 @@ describe("4. Mandantentrennung & 0 Diagnose-/PII-Leaks im Export", () => {
 
   it("GET /api/vollausgabe: Leitung und Sicherungsschlüssel (betrieb) sind mandantenrein und ohne Geheimnisse/Betreiberinterna", async () => {
     for (const [label, tok] of [["Leitung", TOKENS.L1], ["Sicherungsschlüssel", TOKENS.SK_BETRIEB]]) {
-      const res = await anfrage("/api/vollausgabe", { token: tok });
+      const res = await anfrage(tok === TOKENS.L1 ? `/api/vollausgabe?${vaQs}` : "/api/vollausgabe", { token: tok });
       expect(res.status, `${label}: ${res.text}`).toBe(200);
       expect(res.kopf.get("cache-control")).toBe("no-store");
       expect(res.d.mandantId).toBe("m1");
@@ -493,7 +495,7 @@ describe("5. CENTRIC_LOESCHBUCH=true aktiv (inkl. Sicherungsschlüssel-Tor)", ()
 
   it("gesundes Löschbuch: Auskunft und Vollausgabe (Leitung & Sicherungsschlüssel) -> 200", async () => {
     expect((await anfrage("/api/auskunft", { token: TOKENS.A1 })).status).toBe(200);
-    expect((await anfrage("/api/vollausgabe", { token: TOKENS.L1 })).status).toBe(200);
+    expect((await anfrage(`/api/vollausgabe?${vaQs}`, { token: TOKENS.L1 })).status).toBe(200);
     expect((await anfrage("/api/vollausgabe", { token: TOKENS.SK_BETRIEB })).status).toBe(200);
   }, LIMIT);
 
@@ -506,7 +508,7 @@ describe("5. CENTRIC_LOESCHBUCH=true aktiv (inkl. Sicherungsschlüssel-Tor)", ()
 
       for (const [label, url, tok] of [
         ["Auskunft A1", "/api/auskunft", TOKENS.A1],
-        ["Vollausgabe L1", "/api/vollausgabe", TOKENS.L1],
+        ["Vollausgabe L1", `/api/vollausgabe?${vaQs}`, TOKENS.L1],
         ["Vollausgabe SK_BETRIEB", "/api/vollausgabe", TOKENS.SK_BETRIEB],
       ]) {
         const res = await anfrage(url, { token: tok });
@@ -532,7 +534,7 @@ describe("5. CENTRIC_LOESCHBUCH=true aktiv (inkl. Sicherungsschlüssel-Tor)", ()
       LB.loeschbuchVergessen();
 
       for (const tok of [TOKENS.L1, TOKENS.SK_BETRIEB]) {
-        const res = await anfrage("/api/vollausgabe", { token: tok });
+        const res = await anfrage(tok === TOKENS.L1 ? `/api/vollausgabe?${vaQs}` : "/api/vollausgabe", { token: tok });
         expect(res.status, res.text).toBe(503);
         expect(res.d.code).toBe("LOESCHBUCH");
         expect(res.text).not.toContain("Betrieb m1");
@@ -574,15 +576,22 @@ describe("6. POST /api/loeschlauf (Rollen, Zwei-Schritt, Mandantentrennung)", ()
     expect(stand.bestand.mandanten[0].personen.find((p) => p.id === "alt1").anonym).toBeUndefined();
 
     // Falsche Bestätigung -> 409
+    const pilotFreigabe = {
+      berechtigtePersonId: "del-m1",
+      primaerKanal: "email",
+      bestaetigungsKanal: "telefon",
+      zweiterKontaktwegBestaetigt: true,
+      bestaetigungsRef: "call-del-m1",
+    };
     const falsch = await anfrage("/api/loeschlauf", {
-      methode: "POST", token: TOKENS.L1, rumpf: { bestaetigt: "0".repeat(32) },
+      methode: "POST", token: TOKENS.L1, rumpf: { bestaetigt: "0".repeat(32), pilotFreigabe },
     });
     expect(falsch.status).toBe(409);
     expect(falsch.d.code).toBe("LOESCHLAUF_VORSCHAU_VERALTET");
 
     // Gültige Bestätigung -> führt nur für m1 aus, m2 bleibt unberührt
     const exec = await anfrage("/api/loeschlauf", {
-      methode: "POST", token: TOKENS.L1, rumpf: { bestaetigt: v.d.kennung },
+      methode: "POST", token: TOKENS.L1, rumpf: { bestaetigt: v.d.kennung, pilotFreigabe },
     });
     expect(exec.status, exec.text).toBe(200);
     expect(exec.d.ausgefuehrt).toBe(true);

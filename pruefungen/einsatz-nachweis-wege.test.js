@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { nachweisSchluessel, nachweiseRaeumen } from "../server/lib/einsatz-nachweis.mjs";
 import { einsatzOptInEinstellungen } from "./hilfen/einsatzauswertung-optin.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-10T09:00:00Z";
@@ -246,7 +247,8 @@ describe("Auskunft und Datenexport", { timeout: 120000 }, () => {
   it("Vollausgabe: die Nachweise des eigenen Betriebs sind dabei", async () => {
     const x = await neuerRaum();
     await erfassen(x, "a1", "a1");
-    const v = await api("/api/vollausgabe", { token: x.token.l1 });
+    const va = await vollausgabeFreigabeEinrichten(laden(), { raum: x.raum, mandantId: "m1" });
+    const v = await api(`/api/vollausgabe?${va.qs}`, { token: x.token.l1 });
     expect(v.status, v.roh.slice(0, 300)).toBe(200);
     expect(v.einsatzNachweise).toHaveLength(1);
   });

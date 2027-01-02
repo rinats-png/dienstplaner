@@ -551,7 +551,7 @@ describe("4. Data Act — Portabilität (Vollausgabe & Datenmitnahme) und Lösch
     });
     expect(code).toMatch(/^[A-Z0-9-]+$/);
     const { vollausgabeBetrieb } = await import("../server/lib/sicherungen.mjs");
-    const vollPers = vollausgabeBetrieb((await B.bestandLesenStreng(laden(), raum)).bestand, { nurSicherung: true, mandantId: "m1" });
+    const vollPers = vollausgabeBetrieb((await B.bestandLesenStreng(laden(), raum)).bestand, { nurSicherung: true, mandantId: "m1" }, { freigabePflicht: false });
     expect(vollPers.modus).toBe("sicherung");
     const pA1 = vollPers.betrieb.personen.find((p) => p.id === "a1");
     expect(pA1.iban).toBe("DE89370400440532013000");

@@ -274,13 +274,13 @@ describe("Vollausgabe: der eigene Betrieb", () => {
     expect(vollausgabeBetrieb(raum(), LEITUNG_B, { freigabePflicht: false }).betrieb.id).toBe("m-b");
   });
   it("Sicherungsschlüssel mit Betriebskennung: genau dieser Betrieb", () => {
-    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "m-c" }).betrieb.id).toBe("m-c");
-    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "weg" }).status).toBe(404);
+    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "m-c" }, { freigabePflicht: false }).betrieb.id).toBe("m-c");
+    expect(vollausgabeBetrieb(raum(), { nurSicherung: true, mandantId: "weg" }, { freigabePflicht: false }).status).toBe(404);
   });
   it("älterer Schlüssel ohne Kennung: nur in einem Raum mit genau einem Betrieb", () => {
-    expect(vollausgabeBetrieb(raum(), { nurSicherung: true }).status).toBe(403);
+    expect(vollausgabeBetrieb(raum(), { nurSicherung: true }, { freigabePflicht: false }).status).toBe(403);
     const einer = { ...raum(), mandanten: [raum().mandanten[0]] };
-    expect(vollausgabeBetrieb(einer, { nurSicherung: true }).betrieb.id).toBe("m-a");
+    expect(vollausgabeBetrieb(einer, { nurSicherung: true }, { freigabePflicht: false }).betrieb.id).toBe("m-a");
   });
 });
 

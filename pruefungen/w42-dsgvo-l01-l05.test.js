@@ -15,7 +15,7 @@
      für berechtigte Leitung auf den eigenen Betrieb (Datenschutz zeigt
      PilotLoeschfreigabe; PUT /api/bestand verwirft Client-pilotRichtlinie);
      SicherungAusserHaus rendert die Exportfreigabe-Felder und GET /api/vollausgabe
-     ergänzt serverseitig bestaetigtAm.
+     verlangt eine serverseitig vom Betreiber hinterlegte Exportfreigabe (W35-31).
    - L-04 (70, 72): wirksameRegeln koppelt Produktivwirkung an
      LOESCHWIRKUNG_FREIGEGEBEN; datenschutzLauf & betriebWiederherstellen
      reichen regelnFuer(aktiveRegeln) und regelfristMonate durch (ohne
@@ -50,6 +50,7 @@ import {
   statusWechseln,
 } from "../server/lib/vertragsstatus.mjs";
 import { vertragSchreiben } from "../server/lib/vertragsstatus-ablage.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 import { LOESCHREGELN, gesperrteArten, regelnFuer, mandantMitRegelfristen, aufbewahrungNachRaeumen } from "../server/lib/loeschregeln.mjs";
 import { vorschau as aufbewahrungVorschau } from "../server/lib/aufbewahrung.mjs";
 import { loeschlaufVorbereiten } from "../server/lib/loeschlauf.mjs";
@@ -584,10 +585,10 @@ describe("W42 L-03 (70, 72): Pilot-Richtlinie in GET /api/bestand, Datenschutz &
     expect(htmlSk).toContain("Nachweiskennung des zweiten Kontaktwegs");
     expect(htmlSk).toContain("Solange diese Angaben unvollständig sind, bleibt „Vollausgabe herunterladen“ deaktiviert.");
 
-    // 5) GET /api/vollausgabe ohne Freigabe → 403, mit den Feldern aus SicherungAusserHaus (ohne Client-bestaetigtAm) → 200
+    // 5) GET /api/vollausgabe ohne serverseitige Betreiberfreigabe → 403 (auch mit Client-Parametern, keine Selbstfreigabe).
     const vaOhne = await rufen("/api/vollausgabe", { token: tokLeitung });
     expect(vaOhne.status).toBe(403);
-    expect(vaOhne.d.code).toBe("BETREIBER_ABWICKLUNG_ERFORDERLICH");
+    expect(vaOhne.d.code).toBe("BETREIBER_FREIGABE_FEHLT");
 
     const qs = new URLSearchParams({
       betreiberAbwicklung: "true",
@@ -598,11 +599,32 @@ describe("W42 L-03 (70, 72): Pilot-Richtlinie in GET /api/bestand, Datenschutz &
       bestaetigungsRef: "sig-export-01",
       zweiterKontaktwegBestaetigt: "true",
     }).toString();
+    const vaSelbst = await rufen(`/api/vollausgabe?${qs}`, { token: tokLeitung });
+    expect(vaSelbst.status).toBe(403);
+    expect(vaSelbst.d.code).toBe("BETREIBER_FREIGABE_FEHLT");
+
+    // Erst mit serverseitig vom Betreiber gespeicherter Freigabe und echtem bestaetigtAm → 200.
+    const { bestaetigtAm: echtBestaetigtAm } = await vollausgabeFreigabeEinrichten(laden(), {
+      raum,
+      mandantId: "m-pilot-1",
+      berechtigtePersonId: "export-person-1",
+      betreiberRef: "export-ticket-2027-01",
+      bestaetigungsRef: "sig-export-01",
+      primaerKanal: "centric_in_app",
+      bestaetigungsKanal: "signal",
+      mitBestaetigtAm: false,
+      nurFreigabe: true,
+    });
     const vaMit = await rufen(`/api/vollausgabe?${qs}`, { token: tokLeitung });
     expect(vaMit.status).toBe(200);
     expect(vaMit.d.centric).toBe("vollausgabe");
     expect(vaMit.d.mandantId).toBe("m-pilot-1");
     expect(vaMit.d.bestand.mandanten.map((x) => x.id)).toEqual(["m-pilot-1"]);
+    // Abweichendes Client-bestaetigtAm wird fail-closed abgewiesen (keine stille Synthese).
+    const vaAbw = await rufen(`/api/vollausgabe?${qs}&bestaetigtAm=${encodeURIComponent("2020-01-01T00:00:00.000Z")}`, { token: tokLeitung });
+    expect(vaAbw.status).toBe(403);
+    expect(vaAbw.d.code).toBe("BETREIBER_FREIGABE_ABWEICHUNG");
+    expect((await rufen(`/api/vollausgabe?${qs}&bestaetigtAm=${encodeURIComponent(echtBestaetigtAm)}`, { token: tokLeitung })).status).toBe(200);
   });
 });
 

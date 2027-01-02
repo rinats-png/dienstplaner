@@ -592,7 +592,7 @@ describe("2–4. Endpunkt-Audits: Art. 15 Self-Export (71), Vollausgabe & Objekt
 
     /* Sicherungsschlüssel-Isolation auf Ebene vollausgabeBetrieb */
     const stand = await Z.B.bestandLesenStreng(Z.laden(), RAUM);
-    const vaB = vollausgabeBetrieb(stand.bestand, { nurSicherung: true, mandantId: "m-b" });
+    const vaB = vollausgabeBetrieb(stand.bestand, { nurSicherung: true, mandantId: "m-b" }, { freigabePflicht: false });
     expect(vaB.betrieb.id).toBe("m-b");
     expect(JSON.stringify(vaB.betrieb)).not.toContain("MitarbeiterEins");
   }, LIMIT);

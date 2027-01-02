@@ -41,6 +41,7 @@ import { berichtigungenBereinigen } from "./modul-berichtigung.mjs";
 import { vollausgabeFreigabePruefen } from "./betriebs-richtlinien.mjs";
 export { vollausgabeFreigabePruefen } from "./betriebs-richtlinien.mjs";
 import { RESTORE_NEBENABLAGEN, SICHERUNGS_STAFFEL_VARIANTE_1 } from "./sicherungs-staffel.mjs";
+import { skIstTechnischeSicherung } from "./sicherungsschluessel.mjs";
 export { RESTORE_NEBENABLAGEN };
 
 /* S-9 Block 6.4 — Alle 10 Pflichtkategorien des Wiederherstellungsschutzes. */
@@ -997,15 +998,17 @@ export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
  * Ein Sicherungsschlüssel trägt seit Oktober 2026 die Kennung seines
  * Betriebs. Ältere Schlüssel ohne Kennung gelten nur in einem Raum mit
  * genau einem Betrieb — sonst wäre unklar, welchen sie meinen.
- * Trennt automatisierte technische Backups (`sitzung.nurSicherung === true`)
- * sauber von vollständigen Kundenexporten (`kunden_vollausgabe`).
+ * Trennt automatisierte technische Backups (`skIstTechnischeSicherung(sitzung)`)
+ * sauber von vollständigen Kundenexporten (`kunden_vollausgabe`, inkl.
+ * `lohnabrechnung`, `einzelfall`, `anbieterwechsel` und Altbestand ohne Zweck).
  * Bei `o.pilotRichtlinie` (auch `null` oder unvollständigem Profil) oder
  * `o.freigabePflicht === true` (Beschlüsse #29/#31/#32): fail-closed Prüfung
  * auf Betreiber-Abwicklung, ausdrücklich exportberechtigte Person, zweiten
  * Kontaktweg und zulässige Übergabeart.
  */
 export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
-  const istTechnischesBackup = Boolean(sitzung && sitzung.nurSicherung === true);
+  const istSchluessel = Boolean(sitzung && sitzung.nurSicherung === true);
+  const istTechnischesBackup = skIstTechnischeSicherung(sitzung);
   const exportArt = istTechnischesBackup ? "technische_sicherung" : "kunden_vollausgabe";
   let freigabe = null;
   const hatRichtlinienAuftrag = Boolean(o && Object.hasOwn(o, "pilotRichtlinie") && o.pilotRichtlinie !== undefined);
@@ -1036,7 +1039,7 @@ export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
   let zielBetrieb = null;
   let zielModus = "leitung";
   let zielAn = undefined;
-  if (istTechnischesBackup) {
+  if (istSchluessel) {
     /* Nr. 46: Umfang des Schlüssels (sicherungsschluessel.mjs, SK_UMFAENGE). „betrieb" liefert den Katalog der Leitung,
        ohne die Felder des Entwurfsmodells; ohne Angabe (älterer Schlüssel) bleibt es beim Katalog „sicherung". */
     zielModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";

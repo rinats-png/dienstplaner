@@ -328,7 +328,7 @@ describe("F. Aushang", () => {
 
 describe("E. Server: Auskunft und Vollausgabe je Rolle, Grenze Betrieb", () => {
   const WIRT = "127.0.0.1:3000";
-  let wurzel, daten, nr = 0;
+  let wurzel, daten, laden, nr = 0;
   const T = {};
   const anfrage = async (pfad, { methode = "GET", rumpf, token } = {}) => {
     nr += 1;
@@ -355,7 +355,7 @@ describe("E. Server: Auskunft und Vollausgabe je Rolle, Grenze Betrieb", () => {
     process.env.CENTRIC_PFEFFER = "pfeffer-w5-export-0123456789abcdef";
     for (const v of ["CENTRIC_ZWEIFAKTOR_PFLICHT", "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT", "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT"]) delete process.env[v];
     const { getStore } = await import("../server/lib/ablage.mjs");
-    const laden = () => getStore({ name: "centric", consistency: "strong" });
+    laden = () => getStore({ name: "centric", consistency: "strong" });
     const schutz = await import("../server/lib/schutz.mjs");
     for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
     daten = (await import("../server/funktionen/daten.mjs")).default;
@@ -408,7 +408,10 @@ describe("E. Server: Auskunft und Vollausgabe je Rolle, Grenze Betrieb", () => {
   }, LIMIT);
 
   it("Vollausgabe: nur die Leitung, nur der eigene Betrieb", async () => {
-    const r = await anfrage("/api/vollausgabe", { token: T.L1 });
+    const { vollausgabeFreigabeEinrichten } = await import("./hilfen/vollausgabe-freigabe.mjs");
+    expect((await anfrage("/api/vollausgabe", { token: T.L1 })).status).toBe(403);
+    const va = await vollausgabeFreigabeEinrichten(laden(), { raum: "w5x", mandantId: "m1" });
+    const r = await anfrage(`/api/vollausgabe?${va.qs}`, { token: T.L1 });
     expect(r.status, r.text).toBe(200);
     expect(r.d.bestand.mandanten.map((x) => x.id)).toEqual(["m1"]);
     expect(r.text).not.toContain("Ganzfremd");
