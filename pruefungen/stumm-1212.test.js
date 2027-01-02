@@ -44,11 +44,56 @@ describe("Kalender-Abo: keine Erfolgsmeldung nach einem Fehlschlag", () => {
     expect(t.stand().personen[0].kalenderVerweis).toBe(null);
   });
 
+  it("Entfernen bei HTTP 200 ohne ok: true oder bei kaputtem JSON: Verweis und Geheimnis bleiben, Ergebnis false", async () => {
+    for (const resp of [
+      antwort(true, { ok: false }),
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError("bad json")) }),
+    ]) {
+      vi.stubGlobal("fetch", () => resp);
+      const t = kontext();
+      expect(await aktionenPlanung(t.k).kalenderLoeschen()).toBe(false);
+      expect(t.meldungen[0]).toMatch(/noch nicht abgeschaltet/);
+      expect(t.stand().personen[0].kalenderVerweis).toBe(person.kalenderVerweis);
+      expect(t.stand().personen[0].kalenderGeheim).toBe(person.kalenderGeheim);
+    }
+  });
+
+  it("Entfernen bei HTTP 503 mit Servertext: zeigt Text, hält Verweis und Geheimnis, Ergebnis false", async () => {
+    vi.stubGlobal("fetch", () => antwort(false, {
+      ok: false,
+      fehler: "Der Widerruf konnte nicht gespeichert werden.",
+      text: "Der Kalender-Verweis könnte weiter gültig sein. Bitte versuche es gleich noch einmal.",
+    }));
+    const t = kontext();
+    expect(await aktionenPlanung(t.k).kalenderLoeschen()).toBe(false);
+    expect(t.meldungen[0]).toMatch(/noch nicht abgeschaltet/);
+    expect(t.meldungen[0]).toContain("Der Kalender-Verweis könnte weiter gültig sein.");
+    expect(t.stand().personen[0].kalenderVerweis).toBe(person.kalenderVerweis);
+    expect(t.stand().personen[0].kalenderGeheim).toBe(person.kalenderGeheim);
+  });
+
   it("Einrichten abgewiesen: Begründung des Servers, Ergebnis false", async () => {
     vi.stubGlobal("fetch", () => antwort(false, { fehler: "Kein Kalender für diese Anmeldung." }));
     const t = kontext();
     expect(await aktionenPlanung(t.k).kalenderEinrichten()).toBe(false);
     expect(t.meldungen).toEqual(["Kein Kalender für diese Anmeldung."]);
+  });
+
+  it("Einrichten bei HTTP 200 ohne ok: true, ohne verweis/geheim oder bei 503 mit text: Ergebnis false, alter Verweis bleibt", async () => {
+    const faelle = [
+      [antwort(true, { ok: false, verweis: "https://x/n.ics", geheim: "n" }), "Der Kalender konnte nicht eingerichtet werden."],
+      [antwort(true, { ok: true, verweis: "https://x/n.ics" }), "Der Kalender konnte nicht eingerichtet werden."],
+      [antwort(false, { ok: false, fehler: "Der Widerruf konnte nicht gespeichert werden.", text: "Bitte gleich noch einmal versuchen." }),
+        "Bitte gleich noch einmal versuchen."],
+    ];
+    for (const [resp, erwartung] of faelle) {
+      vi.stubGlobal("fetch", () => resp);
+      const t = kontext();
+      expect(await aktionenPlanung(t.k).kalenderEinrichten()).toBe(false);
+      expect(t.meldungen).toEqual([erwartung]);
+      expect(t.stand().personen[0].kalenderVerweis).toBe(person.kalenderVerweis);
+      expect(t.stand().personen[0].kalenderGeheim).toBe(person.kalenderGeheim);
+    }
   });
 
   it("das Abo-Blatt meldet bei false keinen Erfolg", async () => {

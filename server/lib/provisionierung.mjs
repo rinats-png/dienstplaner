@@ -73,7 +73,7 @@ import { randomBytes } from "node:crypto";
 import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { bestandSchreiben, bestandLesen, bestandLesenStreng, bestandKernLesenStreng, raumBelegt, voruebergehend } from "./bestand.mjs";
+import { bestandSchreiben, bestandLesen, bestandLesenStreng, bestandKernLesenStreng, raumBelegt } from "./bestand.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
 import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
@@ -89,7 +89,7 @@ import {
 } from "./dublettenpruefung.mjs";
 import {
   accountLesenPerId, accountAendern, testbetriebOffen, testbetriebVerbrauchen,
-  profilPruefen, mitgliedschaftAnlegen, mitgliedschaftLesen,
+  profilPruefen, mitgliedschaftAnlegen, mitgliedschaftLesenStreng,
   raummitgliedSchluessel, accountSchluessel,
 } from "./accounts.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
@@ -890,9 +890,15 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
     /* Beide Seiten müssen stehen, bevor der Anspruch verfällt. Gelesen wird
        nach, statt auf das Ergebnis zu vertrauen: Der Index ist ein zweiter
        Schreibvorgang. */
-    const nachgelesen = await mitgliedschaftLesen(store, konto.id, raum);
-    const index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" })
-      .catch(() => null);
+    let nachgelesen;
+    let index;
+    try {
+      nachgelesen = await mitgliedschaftLesenStreng(store, konto.id, raum);
+      index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" });
+    } catch {
+      /* Kein Rollback auf Basis eines Lesefehlers: Vermerk und Raum bleiben für Wiederaufnahme stehen. */
+      return { ok: false, grund: "mitgliedschaft-nicht-pruefbar" };
+    }
     if (!nachgelesen || !index) {
       const weg = await zurueckrollen(store, sitzungen, konto.id, raum, { kiBereinigen });
       return { ok: false, grund: "mitgliedschaft-unvollstaendig",
@@ -978,22 +984,28 @@ export async function testbetriebFuerAccountAnlegen(store, sitzungen,
  */
 async function wiederaufnehmen(store, sitzungen, konto, { ersteinrichtung = false, jetzt = Date.now, kiBereinigen = undefined, pilotBudgetInit = null, pilotStart = null } = {}) {
   const raum = konto.testbetriebRaum;
-  /* Nur ein Raum, den es wirklich nicht gibt, wird abgeräumt. Ein
-     vorübergehender Lesefehler hätte sonst den Vermerk gelöscht und einen
-     zweiten Testbetrieb angelegt (bestand.mjs, voruebergehend). */
-  const gelesen = await bestandLesen(store, raum).catch((e) => { if (voruebergehend(e)) throw e; return null; });
+  /* Nur ein Raum, den es wirklich nicht gibt (null), wird abgeräumt. Jeder
+     Ablage-, Lese- oder Beschädigungsfehler wird weitergereicht, damit der
+     Vermerk nicht gelöscht und kein zweiter Testbetrieb angelegt wird. */
+  const gelesen = await bestandLesen(store, raum);
   if (!gelesen) {
     /* Der Raum ist nicht (mehr) da: Der Vermerk ist eine Absicht, die nie
        Wirklichkeit wurde. Abräumen und neu beginnen. */
     await accountAendern(store, konto.id, { testbetriebRaum: null });
     return null;
   }
-  const m = await mitgliedschaftLesen(store, konto.id, raum);
-  const index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" })
-    .catch(() => null);
+  let m;
+  let index;
+  try {
+    m = await mitgliedschaftLesenStreng(store, konto.id, raum);
+    index = await store.get(raummitgliedSchluessel(raum, konto.id), { type: "json" });
+  } catch {
+    /* Lesefehler ist kein fehlender Eintrag: weder zurückrollen noch Raum löschen. */
+    return { ok: false, grund: "mitgliedschaft-nicht-pruefbar" };
+  }
   const mandant = m ? gelesen.bestand.mandanten[m.betrieb] : null;
   const mandantPasst = !!(m && mandant && mandant.id === m.mandantId);
-  const person = mandantPasst && m.person
+  const person = m && mandant && mandantPasst && m.person
     ? mandant.personen?.some((p) => p && String(p.id) === String(m.person))
     : false;
 

@@ -16,6 +16,7 @@ import {
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { testbetriebFuerAccountAnlegen, selbststartVermerken, pilotStartNachPruefung } from "../lib/provisionierung.mjs";
+import { voruebergehend } from "../lib/bestand.mjs";
 import { unternehmensdatenBereinigen } from "../lib/dublettenpruefung.mjs";
 import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { pilotBudgetEinmaligInitialisieren } from "../lib/intelligence/monitoring/pilot-budget.mjs";
@@ -281,6 +282,9 @@ export default async (req) => {
     /* BE-1 (kontowiderrufbuch.mjs): Konto-Widerrufbuch nicht prüfbar — kein Konto-Zugang, vorübergehend (503), nichts
        über die Eingabe. */
     if (e && /** @type {any} */ (e).kontobuch === true)
+      return antwort({ ok: false, fehler: "nicht-moeglich",
+        hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
+    if (voruebergehend(e))
       return antwort({ ok: false, fehler: "nicht-moeglich",
         hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
     /* Kein Grund nach außen: Was hier ankommt, ist ein Fehler der Ablage,
@@ -814,7 +818,7 @@ async function testbetriebAnlegen(req, k) {
     if (g === "tagesgrenze")
       return antwort({ ok: false, fehler: "tagesgrenze",
         hinweis: "Heute können keine weiteren Testbetriebe angelegt werden. Bitte versuch es morgen noch einmal." }, 429);
-    if (g === "tagesgrenze-nicht-pruefbar" || g === "anspruch-nicht-pruefbar")
+    if (g === "tagesgrenze-nicht-pruefbar" || g === "anspruch-nicht-pruefbar" || g === "mitgliedschaft-nicht-pruefbar")
       return antwort({ ok: false, fehler: "nicht-moeglich",
         hinweis: "Das hat nicht geklappt. Bitte versuch es später noch einmal." }, 503);
     return antwort({ ok: false, fehler: "nicht-moeglich",

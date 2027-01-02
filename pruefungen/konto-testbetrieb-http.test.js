@@ -11,11 +11,11 @@
    - danach öffnet /api/account/betrieb den Betrieb mit Rolle Leitung.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-let wurzel, getStore, handler, KEKS, A, P;
+let wurzel, getStore, dateiname, handler, KEKS, A, P;
 const GUT = "Nordwind und Sonne 1846";
 const WIRT = "127.0.0.1:3000";
 const EIGEN = `http://${WIRT}`;
@@ -28,7 +28,7 @@ beforeAll(async () => {
   process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
   delete process.env.REDIS_REST_URL;
   delete process.env.REDIS_REST_TOKEN;
-  ({ getStore } = await import("../server/lib/ablage.mjs"));
+  ({ getStore, dateiname } = await import("../server/lib/ablage.mjs"));
   const modul = await import("../server/funktionen/anmeldung.mjs");
   handler = modul.default;
   KEKS = modul.COOKIE;
@@ -138,6 +138,40 @@ describe("POST /api/account/testbetrieb", () => {
     for (let i = 0; i < 4; i++) st.push((await anfrage(P_TB, { xff })).status);   // ohne Sitzung — die Bremse zählt trotzdem
     expect(st.slice(0, 3)).toEqual([401, 401, 401]);
     expect(st[3]).toBe(429);
+  });
+
+  it("liefert 503 (nicht 500), wenn Mitgliedschaft oder Bestandskern bei Wiederaufnahme unlesbar sind", async () => {
+    const k = await selbstregistriert("tb-503@example.org");
+    const r = await anfrage(P_TB, { keks: k.keks });
+    expect(r.status, r.text).toBe(201);
+    await A.accountAendern(laden(), k.id,
+      { testbetriebVerbrauchtAm: null, testbetriebOffenSeit: new Date().toISOString() });
+
+    const mitgliedDatei = path.join(wurzel, "centric", dateiname(A.mitgliedSchluessel(k.id, r.daten.raum)));
+    const mitgliedVorher = await readFile(mitgliedDatei, "utf8");
+    try {
+      await writeFile(mitgliedDatei, "{kaputt");
+      const fehlerMit = await anfrage(P_TB, { keks: k.keks });
+      expect(fehlerMit.status, fehlerMit.text).toBe(503);
+      expect((await A.accountLesenPerId(laden(), k.id)).testbetriebRaum).toBe(r.daten.raum);
+    } finally {
+      await writeFile(mitgliedDatei, mitgliedVorher);
+    }
+
+    const kernDatei = path.join(wurzel, "centric", dateiname(`kern:${r.daten.raum}`));
+    const kernVorher = await readFile(kernDatei, "utf8");
+    try {
+      await writeFile(kernDatei, "{kaputt");
+      const fehlerKern = await anfrage(P_TB, { keks: k.keks });
+      expect(fehlerKern.status, fehlerKern.text).toBe(503);
+      expect((await A.accountLesenPerId(laden(), k.id)).testbetriebRaum).toBe(r.daten.raum);
+    } finally {
+      await writeFile(kernDatei, kernVorher);
+    }
+
+    const wieder = await anfrage(P_TB, { keks: k.keks });
+    expect(wieder.status, wieder.text).toBe(201);
+    expect(wieder.daten.raum).toBe(r.daten.raum);
   });
 });
 

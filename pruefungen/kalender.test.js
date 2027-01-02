@@ -13,7 +13,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { aufbauen, hash, WIRT } from "./hilfen/szenario.mjs";
 import { terminFehler, baueICS } from "../server/funktionen/kalender.mjs";
@@ -264,5 +264,83 @@ describe("Schaltjahr, Zeitumstellung, UTF-8-Faltung und Widerruf (PB-41)", () =>
     const zeilen = ics.split("\r\n");
     expect(Math.max(...zeilen.map((z) => Buffer.byteLength(z, "utf8")))).toBeLessThanOrEqual(75);
     expect(zeilen.some((z) => z.startsWith("FAKE:"))).toBe(false);
+  });
+});
+
+describe("Widerruf schlägt fail-closed fehl (503)", () => {
+  const dateiFuer = (schluessel) => path.join(Z.wurzel, "centric", `${encodeURIComponent(schluessel)}.json`);
+
+  it("POST /kalender/loeschen liefert 503 bei unlesbarem feed: und lässt Wiederholung zu", async () => {
+    const geheim = await einrichten();
+    const datei = dateiFuer(`feed:${hash(geheim)}`);
+    const vorher = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, "{kaputt");
+      const r = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+        { methode: "POST", rumpf: { geheim } });
+      expect(r.status).toBe(503);
+      expect(r.daten).toEqual({
+        ok: false,
+        fehler: "Der Widerruf konnte nicht gespeichert werden.",
+        text: "Der Kalender-Verweis könnte weiter gültig sein. Bitte versuche es gleich noch einmal.",
+      });
+    } finally {
+      await writeFile(datei, vorher);
+    }
+    const retry = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+      { methode: "POST", rumpf: { geheim } });
+    expect(retry.status).toBe(200);
+    expect(retry.daten).toEqual({ ok: true });
+    expect(await Z.laden().get(`feed:${hash(geheim)}`, { type: "json" })).toBeNull();
+  });
+
+  it("POST /kalender/loeschen liefert 503 bei unlesbarem Index (feedperson:)", async () => {
+    const geheim = await einrichten();
+    const { blobs } = await Z.laden().list({ prefix: "feedperson:" });
+    let indexKey = null;
+    for (const b of blobs) {
+      const idx = await Z.laden().get(b.key, { type: "json" });
+      if (idx && idx.hash === hash(geheim)) { indexKey = b.key; break; }
+    }
+    expect(indexKey).toBeTruthy();
+    const datei = dateiFuer(indexKey);
+    const vorher = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, "{kaputt");
+      const r = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+        { methode: "POST", rumpf: { geheim } });
+      expect(r.status).toBe(503);
+      expect(r.daten.ok).toBe(false);
+    } finally {
+      await writeFile(datei, vorher);
+    }
+    const retry = await Z.bearer(Z.kalender, "/kalender/loeschen", ich.token,
+      { methode: "POST", rumpf: { geheim } });
+    expect(retry.status).toBe(200);
+    expect(await Z.laden().get(`feed:${hash(geheim)}`, { type: "json" })).toBeNull();
+  });
+
+  it("POST /kalender/einrichten liefert 503 statt ok: true, wenn der alte Feed nicht widerrufen werden kann", async () => {
+    const alt = await einrichten();
+    const datei = dateiFuer(`feed:${hash(alt)}`);
+    const vorher = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, "{kaputt");
+      const r = await Z.bearer(Z.kalender, "/kalender/einrichten", ich.token,
+        { methode: "POST", rumpf: { alt } });
+      expect(r.status).toBe(503);
+      expect(r.daten.ok).toBe(false);
+      expect(r.daten.geheim).toBeUndefined();
+      expect(r.daten.verweis).toBeUndefined();
+    } finally {
+      await writeFile(datei, vorher);
+    }
+    const retry = await Z.bearer(Z.kalender, "/kalender/einrichten", ich.token,
+      { methode: "POST", rumpf: { alt } });
+    expect(retry.status).toBe(200);
+    expect(retry.daten.ok).toBe(true);
+    expect(retry.daten.geheim).toBeTruthy();
+    expect(retry.daten.verweis).toBeTruthy();
+    expect(await Z.laden().get(`feed:${hash(alt)}`, { type: "json" })).toBeNull();
   });
 });

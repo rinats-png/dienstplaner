@@ -3603,8 +3603,9 @@ export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false, vo
 export async function kalenderEinrichten(personId, alt) {
   const a = await fetch("/kalender/einrichten", { method: "POST", headers: kopf(),
     body: JSON.stringify({ personId, alt: alt || null }) });
-  const d = await a.json();
-  if (!a.ok) throw new Error(d.fehler || "Der Kalender konnte nicht eingerichtet werden.");
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok || !d || d.ok !== true || !d.verweis || !d.geheim)
+    throw new Error((d && (d.text || d.fehler)) || "Der Kalender konnte nicht eingerichtet werden.");
   return d;
 }
 
@@ -3650,7 +3651,10 @@ export async function kalenderUmstellung() {
 export async function kalenderLoeschen(geheim) {
   const a = await fetch("/kalender/loeschen", { method: "POST", headers: kopf(),
     body: JSON.stringify({ geheim }) });
-  if (!a.ok) throw new Error("Der Kalender konnte nicht abgeschaltet werden.");
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok || !d || d.ok !== true)
+    throw new Error((d && (d.text || d.fehler)) || "Der Kalender konnte nicht abgeschaltet werden.");
+  return d;
 }
 
 /** Auswertung für den Betriebsrat (WP-27): { status: "fertig", auswertung } oder { status: "berechnet", retryNachMs }. */
