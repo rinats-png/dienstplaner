@@ -981,6 +981,38 @@ async function sicheresLoeschenUnterWurzel(basisTmp, zielPfad) {
 }
 
 /**
+ * Entfernt verwaiste `ocr-*`-Arbeitsverzeichnisse unterhalb `basisTmp`
+ * (Startbereinigung vor dem Öffnen des HTTP-Sockets; Symlinks werden übersprungen).
+ * @param {string} basisTmp
+ * @param {{ maxAlterMs?: number, jetztMs?: number }} [opt]
+ */
+export async function bereinigeVerwaisteTmpVerzeichnisse(basisTmp, { maxAlterMs = 3_600_000, jetztMs = Date.now() } = {}) {
+  const wurzel = realpathSync(typeof basisTmp === "string" && basisTmp ? basisTmp : "/tmp");
+  const schwelle = Number.isFinite(maxAlterMs) && maxAlterMs >= 0 ? maxAlterMs : 3_600_000;
+  let entfernt = 0;
+  let eintraege = [];
+  try {
+    eintraege = await readdir(wurzel);
+  } catch {
+    return 0;
+  }
+  for (const name of eintraege) {
+    if (!name.startsWith("ocr-")) continue;
+    const ziel = path.join(wurzel, name);
+    try {
+      const st = await lstat(ziel);
+      if (st.isSymbolicLink() || !st.isDirectory()) continue;
+      if (schwelle > 0 && jetztMs - st.mtimeMs < schwelle) continue;
+      await sicheresLoeschenUnterWurzel(wurzel, ziel);
+      entfernt += 1;
+    } catch {
+      /* Eintrag verschwunden oder nicht zugänglich */
+    }
+  }
+  return entfernt;
+}
+
+/**
  * Erzeugt den isolierten OCR-Verarbeiter mit garantiertem `/tmp`-Cleanup (`finally`).
  */
 export function erzeugeOcrVerarbeiter(o = {}) {
@@ -1586,7 +1618,8 @@ export function erzeugeOcrHttpHandler(o = {}) {
 export function erzeugeOcrServer(o = {}) {
   const cfg = istObjekt(o) ? o : {};
   const konfig = konfigZusammenfuehren(eigen(cfg, "env") || process.env, eigen(cfg, "konfig"));
-  const handler = erzeugeOcrHttpHandler({ ...cfg, konfig });
+  const basisTmp = realpathSync(typeof eigen(cfg, "tmpWurzel") === "string" ? eigen(cfg, "tmpWurzel") : "/tmp");
+  const handler = erzeugeOcrHttpHandler({ ...cfg, konfig, tmpWurzel: basisTmp });
   const sockets = new Set();
 
   const server = http.createServer((req, res) => {
@@ -1606,7 +1639,8 @@ export function erzeugeOcrServer(o = {}) {
     sock.on("close", () => sockets.delete(sock));
   });
 
-  function starten({ host = konfig.host, port = konfig.port } = {}) {
+  async function starten({ host = konfig.host, port = konfig.port } = {}) {
+    await bereinigeVerwaisteTmpVerzeichnisse(basisTmp, { maxAlterMs: 0 }).catch(() => 0);
     return new Promise((resolve, reject) => {
       const onError = (err) => {
         server.removeListener("error", onError);

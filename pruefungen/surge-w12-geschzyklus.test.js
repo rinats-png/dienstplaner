@@ -43,6 +43,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const geladeneDateien = [];
 vi.mock("../src/lib/download.js", () => ({
@@ -65,7 +66,7 @@ const ADMIN_SCHLUESSEL = `w12-verw-${randomUUID()}`;
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const ereignisId = (n) => `${String(n).padStart(8, "0")}-1212-4000-8000-${String(n).padStart(12, "0")}`;
 
-let wurzel;
+let wurzel, laden;
 let einrichtenHandler, einladungHandler, datenHandler;
 let berlinZeitpunkt, mitTagesdatum, bestandFuerRolle;
 let istStunden, sollStunden, stundenkonto;
@@ -177,6 +178,8 @@ beforeAll(async () => {
     schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100_000 };
   }
 
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  laden = () => getStore({ name: "centric", consistency: "strong" });
   einrichtenHandler = (await import("../server/funktionen/einrichten.mjs")).default;
   einladungHandler = (await import("../server/funktionen/einladung.mjs")).default;
   datenHandler = (await import("../server/funktionen/daten.mjs")).default;
@@ -1116,7 +1119,8 @@ describe("W12 Geschäftszyklus E2E: Einrichtung → Personal & Modell → Monats
       expect(verboten.status, wer).toBe(403);
     }
 
-    const voll = await api("vollausgabe", { methode: "GET", token: TOKEN.leitung });
+    const { qs: vaQs } = await vollausgabeFreigabeEinrichten(laden(), { raum: RAUM_NORD, mandantId: RAUM_NORD });
+    const voll = await api(`vollausgabe?${vaQs}`, { methode: "GET", token: TOKEN.leitung });
     expect(voll.status, voll.roh).toBe(200);
     expect(voll.centric).toBe("vollausgabe");
     expect(voll.fassung).toBe(2);

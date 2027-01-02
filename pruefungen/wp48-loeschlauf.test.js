@@ -729,8 +729,8 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
     for (const m of [{ id: "m1", personen: [] }, { id: "m1", personen: [{ id: "x" }] }])
       expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
     for (const m of [null, { id: "m1" }]) expect(L.speicherwegAnonym(m, { rolle: "leitung" }, HEUTE)).toBe(null);
-    /* Gelesen werden nur Kennung, Personen, Fristen und (F23) Abschlussmonate; das eingefrorene Ist nur je Schlüssel
-       „Person|Monat“ nachgeschlagen, nie durchlaufen — kein Durchlauf über ein Feld, das mit den Plandaten wächst. */
+    /* Gelesen werden nur Kennung, Personen, Fristen, Löschsperren (S-9) und (F23) Abschlussmonate; das eingefrorene Ist
+       nur je Schlüssel „Person|Monat“ nachgeschlagen, nie durchlaufen — kein Durchlauf über ein Feld, das mit den Plandaten wächst. */
     const gelesen = new Set();
     const durchlaufen = [];
     const ist = new Proxy({}, { ownKeys: (z) => { durchlaufen.push("istEingefroren"); return Reflect.ownKeys(z); } });
@@ -738,7 +738,7 @@ describe("W248 Frühere Personalnummern beim Löschlauf", () => {
       monatsabschluss: { "2026-04": { abgeschlossen: true } } },
     { get: (z, k) => { gelesen.add(k); return z[k]; }, has: (z, k) => { gelesen.add(k); return k in z; } });
     expect(L.speicherwegAnonym(spaeher, { rolle: "leitung" }, HEUTE)).not.toBe(null);
-    expect([...gelesen].sort()).toEqual(["aufbewahrung", "id", "istEingefroren", "monatsabschluss", "personen"]);
+    expect([...gelesen].sort()).toEqual(["aufbewahrung", "id", "istEingefroren", "loeschsperren", "monatsabschluss", "personen"]);
     expect(durchlaufen).toEqual([]);
   });
 

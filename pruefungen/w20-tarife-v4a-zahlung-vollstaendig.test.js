@@ -115,6 +115,7 @@ import {
   sonderfall,
 } from "../server/lib/selbstbuchung.mjs";
 import datenHandler from "../server/funktionen/daten.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const SYNTH_IBAN_DE = "DE89370400440532013000";
@@ -800,6 +801,7 @@ describe("W20 Ende-zu-Ende: UB-04.1 Option C (Stammdaten/Steuer/PDF/HTML) + UB-0
     expect(p14.status).toBe(403);
     expect((await p14.json()).code).toBe("ZAHLUNGSVERZUG_NUR_LESEN");
 
-    expect((await datenHandler(req("/api/vollausgabe", { token: lTok }))).status).toBe(200);
+    const va = await vollausgabeFreigabeEinrichten(store, { raum: "w20-raum", mandantId: "m-w20" });
+    expect((await datenHandler(req(`/api/vollausgabe?${va.qs}`, { token: lTok }))).status).toBe(200);
   });
 });

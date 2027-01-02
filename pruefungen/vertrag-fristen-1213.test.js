@@ -30,6 +30,7 @@ describe("Nr. 70 Fristen nach Vertragsende", () => {
     expect(treffer.sort()).toEqual([
       path.join("funktionen", "daten.mjs"),
       path.join("lib", "abrechnung", "vertrags-lebenszyklus.mjs"),
+      path.join("lib", "exportantrag.mjs"),
       path.join("lib", "vertrags-benachrichtigung.mjs"),
       path.join("lib", "vertragsereignis-lauf.mjs"),
       path.join("lib", "vertragsereignis-s9-leser.mjs"),

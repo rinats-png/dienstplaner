@@ -558,9 +558,13 @@ describe("Beschlüsse #28–#32: Vertragsempfänger, Berechtigte, zweiter Kontak
       }],
     };
 
-    // Ohne pilotRichtlinie: bisheriges Verhalten unverändert
+    // Ohne pilotRichtlinie: loeschlaufVorbereiten unverändert; vollausgabeBetrieb ist fail-closed (Opt-out nur explizit)
     expect(loeschlaufVorbereiten(sicht, "pilot-synth-01", TAG, { vorschau: true })).toHaveProperty("nichts", true);
-    expect(vollausgabeBetrieb(sicht, { rolle: "leitung", mandantId: "pilot-synth-01" }).modus).toBe("leitung");
+    expect(vollausgabeBetrieb(sicht, { rolle: "leitung", mandantId: "pilot-synth-01" })).toMatchObject({
+      status: 403,
+      code: "BETREIBER_ABWICKLUNG_ERFORDERLICH",
+    });
+    expect(vollausgabeBetrieb(sicht, { rolle: "leitung", mandantId: "pilot-synth-01" }, { freigabePflicht: false }).modus).toBe("leitung");
 
     // Mit pilotRichtlinie & ungültiger Bestätigung: fail-closed
     const lBlock = loeschlaufVorbereiten(
@@ -649,12 +653,22 @@ describe("Beschlüsse #28–#32: Vertragsempfänger, Berechtigte, zweiter Kontak
       { freigabePflicht: true },
     )).toMatchObject({ status: 403, code: "BETREIBER_ABWICKLUNG_ERFORDERLICH" });
 
-    // § 13: automatisierte technische Sicherung klar von Kunden-Vollausgabe getrennt
+    // § 13 / W35-31: nur genuine technische Datensicherung (zweck="datensicherung") ist von Kunden-Vollausgabe getrennt
     expect(vollausgabeBetrieb(
       sicht,
-      { nurSicherung: true, mandantId: "pilot-synth-01", umfang: "betrieb" },
+      { nurSicherung: true, mandantId: "pilot-synth-01", umfang: "betrieb", zweck: "datensicherung" },
       { freigabePflicht: true },
     )).toMatchObject({ modus: "leitung", exportArt: "technische_sicherung" });
+    expect(vollausgabeBetrieb(
+      sicht,
+      { nurSicherung: true, mandantId: "pilot-synth-01", umfang: "personal", zweck: "lohnabrechnung" },
+      { freigabePflicht: true },
+    )).toMatchObject({ status: 403, code: "BETREIBER_ABWICKLUNG_ERFORDERLICH" });
+    expect(vollausgabeBetrieb(
+      sicht,
+      { nurSicherung: true, mandantId: "pilot-synth-01" },
+      { freigabePflicht: true },
+    )).toMatchObject({ status: 403, code: "BETREIBER_ABWICKLUNG_ERFORDERLICH" });
   });
 
   it("Review-Härtung: Cross-Tenant-Sperre (MANDANT_ABWEICHUNG), 30-min-Bypass, Case-Insensitive-IDs, String-kundenAdressen, C1/Bidi und verschachtelte Passwörter", () => {

@@ -88,6 +88,8 @@ import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mj
 import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, pilotRichtlinieSetzen, exportVerlaengerungSetzen, genehmigteExportVerlaengerungTage, kuendigungsVorgangId, exportVerlaengerungZugriff, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { exportUebergabePruefen, loeschfreigabePruefen } from "../lib/betriebs-richtlinien.mjs";
 import { pilotRichtlinieLesen } from "../lib/pilot-richtlinie-ablage.mjs";
+import { vollausgabeFreigabeLesen, vollausgabeFreigabeSchreiben, vollausgabeFreigabeValidieren, vollausgabeFreigabeAbgleichen, VOLLAUSGABE_FREIGABE_STANDARD_MS } from "../lib/vollausgabe-freigabe.mjs";
+import { sicherungsplanAusUmgebung } from "../lib/datenschutzlauf.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen, vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 import { slaLesen, kontaktPaar } from "../lib/sla-ablage.mjs";
 import { s9AnkerPfad, s9GenehmigungSpeichern, s9SperreSetzen, s9NachweisAusLoeschbuchErfassen, s9LesenVerankert } from "../lib/s9-ablage.mjs";
@@ -198,7 +200,6 @@ function vollausgabeAntragAusAnfrage(req, profil = null) {
   if (sp.has("bestaetigungsKanal")) antrag.bestaetigungsKanal = sp.get("bestaetigungsKanal");
   if (sp.has("zweiterKontaktwegBestaetigt")) antrag.zweiterKontaktwegBestaetigt = boolParam("zweiterKontaktwegBestaetigt");
   if (sp.has("bestaetigtAm")) antrag.bestaetigtAm = sp.get("bestaetigtAm");
-  else if (profil) antrag.bestaetigtAm = new Date().toISOString();
   if (sp.has("bestaetigungsRef")) antrag.bestaetigungsRef = sp.get("bestaetigungsRef");
   const hatUebergabeParam = sp.has("uebergabeModus") || sp.has("verschluesselung")
     || sp.has("archivUebermittlungsKanal") || sp.has("passwortUebermittlungsKanal")
@@ -243,7 +244,7 @@ import { schluesselEpoche } from "../lib/schluesselepoche.mjs";
 import { istWiderrufen, widerrufen as widerrufbuchEintragen, gesperrtesKonto, kettenHuelle } from "../lib/widerrufbuch.mjs";
 import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT, grundAusPruefung, raumIndex,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText,
-  SK_ZWECKE, SK_FAKTOR_WIEDER_MS, skAnlageLesen, skUmfangAnzeige } from "../lib/sicherungsschluessel.mjs";
+  SK_ZWECKE, SK_FAKTOR_WIEDER_MS, skAnlageLesen, skUmfangAnzeige, skIstTechnischeSicherung } from "../lib/sicherungsschluessel.mjs";
 import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
@@ -746,6 +747,14 @@ async function pilotNummernGlobalPruefen({ store, raum, mandanten, bereich, ks, 
 async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichtag = heuteBerlin(), pfad = null, art = "schreiben", k = "", wer = null, protokollFn = protokoll }) {
   return tarifZugriffListePruefenBasis({ store, s, betrieb, pruefungen, stichtag, pfad, art, k, wer, protokollFn });
 }
+async function zielMandantIdFuerSperre(store, s) {
+  if (!s || s.rolle === "betreiber" || s.demo === true) return null;
+  if (s.mandantId !== undefined && s.mandantId !== null && String(s.mandantId) !== "") return String(s.mandantId);
+  const kern = await bestandKernLesenStreng(store, s.bestand);
+  const m = kern && kern.bestand ? eigenerMandant(kern.bestand, s) : null;
+  return m && m.id !== undefined && m.id !== null && String(m.id) !== "" ? String(m.id) : null;
+}
+
 async function vertragsZugriffSperre(store, s, mandantId, ks, wer, aktionName, antwortFn, opt = {}) {
   if (!s || s.rolle === "betreiber" || s.demo === true || !mandantId) return { erlaubt: true, vertragLesung: null };
   const zweck = opt.zweck || "schreiben";
@@ -1152,7 +1161,9 @@ async function sicherungenAusduennen(store, raum) {
       const meta = await store.getMetadata(b.key).catch(() => null);
       eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: meta?.metadata || {} });
     }
-    for (const key of auszuduennen(eintraege)) await store.delete(key).catch(() => {});
+    const plan = sicherungsplanAusUmgebung().gewahlterPlan;
+    const behalten = Number.isInteger(plan && plan.neuesteBehalten) && plan.neuesteBehalten >= 1 ? plan.neuesteBehalten : 20;
+    for (const key of auszuduennen(eintraege, behalten, { staffel: process.env.CENTRIC_RESTIC_STAFFEL })) await store.delete(key).catch(() => {});
   } catch { /* Aufräumen darf nie eine Anfrage scheitern lassen */ }
 }
 
@@ -1186,6 +1197,14 @@ async function rolleDerPerson(store, s) {
 }
 
 async function ungueltigesMerkmal(req, lese) {
+  if (lese.vertragsSperre) {
+    return antwort({
+      fehler: lese.vertragsSperre.fehler,
+      code: lese.vertragsSperre.code,
+      ...(lese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+      ...(lese.vertragsSperre.exportEnde ? { exportEnde: lese.vertragsSperre.exportEnde } : {}),
+    }, lese.vertragsSperre.status);
+  }
   if (lese.abgewiesen) {
     await protokoll("zugaenge", kennung(req, null), "abgewiesen",
       `sitzung: ${String(lese.grund).slice(0, 24)}`);
@@ -1827,6 +1846,8 @@ async function behandeln(req, context, ctx) {
       const gelesenG = await bestandLesen(store, sB.bestand);
       const ortG = gelesenG && gelesenG.bestand ? eigenerBetrieb(gelesenG.bestand, sB) : null;
       if (!ortG) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const zugG = await vertragsZugriffSperre(store, sB, ortG.betrieb.id, kennung(req, sB), null, "zugaenge-gemeinsam", antwort, { zweck: "lesen" });
+      if (!zugG.erlaubt) return zugG.antwort;
       const kontenG = await alleKonten(store);
       /* W198 (F32, Inventur-Hilfe): nur mit CENTRIC_BR_GELTUNG_SERVER die Betriebsratscodes ohne Person mit ihrer Einräumung. */
       const gebundenG = gebundeneKonten(kontenG, gelesenG.bestand);
@@ -1864,6 +1885,8 @@ async function behandeln(req, context, ctx) {
       const gelesenZ = await bestandLesen(store, sZ.bestand);
       const ortZ = gelesenZ && gelesenZ.bestand ? eigenerBetrieb(gelesenZ.bestand, sZ) : null;
       if (!ortZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const zugZ = await vertragsZugriffSperre(store, sZ, ortZ.betrieb.id, kZ, null, "zugang-br-zustaendigkeit", antwort, { zweck: "schreiben" });
+      if (!zugZ.erlaubt) return zugZ.antwort;
       const neuZ = wertZ === null ? null : brEinheitWert(wertZ, ortZ.betrieb);
       if (wertZ !== null && neuZ === null) return antwort({ fehler: "Bitte eine Einheit des Betriebs oder „Alle Einheiten“ wählen.", code: BR_EINHEIT_UNGUELTIG }, 400);
       const zielZ = brZielFinden(brKontenGebunden(await alleKonten(store), gelesenZ.bestand), sZ.bestand, ortZ, kurzZ, Date.now());
@@ -1911,6 +1934,8 @@ async function behandeln(req, context, ctx) {
       const gelesenE = await bestandLesen(store, sE.bestand);
       const ortE = gelesenE && gelesenE.bestand ? eigenerBetrieb(gelesenE.bestand, sE) : null;
       if (!ortE) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const zugE = await vertragsZugriffSperre(store, sE, ortE.betrieb.id, kE, null, "zugang-br-einheit", antwort, { zweck: "schreiben" });
+      if (!zugE.erlaubt) return zugE.antwort;
       const neuE = brEinheitWert(wertE, ortE.betrieb);
       if (neuE === null) return antwort({ fehler: "Bitte eine Einheit des Betriebs oder „Alle Einheiten“ wählen.", code: BR_EINHEIT_UNGUELTIG }, 400);
       const einstE = ortE.betrieb && typeof ortE.betrieb.einstellungen === "object" ? ortE.betrieb.einstellungen : null;
@@ -2013,6 +2038,10 @@ async function behandeln(req, context, ctx) {
         const gelesenS = await bestandLesen(store, sB.bestand);
         eigenerBestand = gelesenS && gelesenS.bestand ? gelesenS.bestand : null;
         eigenerOrt = eigenerBestand ? eigenerBetrieb(eigenerBestand, sB) : null;
+        if (eigenerOrt) {
+          const zugSp = await vertragsZugriffSperre(store, sB, eigenerOrt.betrieb.id, kS, null, "zugang-sperren", antwort, { zweck: "schreiben" });
+          if (!zugSp.erlaubt) return zugSp.antwort;
+        }
       }
       const imEigenenBetrieb = (k) => {
         if (!k || k.bestand !== sB.bestand) return false;
@@ -3037,6 +3066,26 @@ async function behandeln(req, context, ctx) {
             gebunden: new Date().toISOString() } : f));
         } catch { /* darf keine Anmeldung scheitern lassen; beim nächsten Mal erneut */ }
       }
+      if (eintrag.rolle !== "betreiber" && eintrag.demo !== true && bindungC.mandantId) {
+        const zugAnm = await vertragszugriffLaden(store, {
+          raum: eintrag.bestand,
+          mandantId: String(bindungC.mandantId),
+          rolle: rolleWirksamC || eintrag.rolle,
+          zweck: "lesen",
+          quelle: "sitzung",
+          heute: heuteBerlin(),
+          schalterAn: true,
+        });
+        if (!zugAnm.erlaubt) {
+          await protokoll("anmelden", k, "abgewiesen", `Vertragszugriff anmelden: ${zugAnm.code || zugAnm.status}`);
+          return antwort({
+            fehler: zugAnm.grund,
+            code: zugAnm.code,
+            ...(zugAnm.leseUndExportNur ? { leseUndExportNur: true } : {}),
+            ...(zugAnm.exportEnde ? { exportEnde: zugAnm.exportEnde } : {}),
+          }, zugAnm.status);
+        }
+      }
       const { token, gueltigBis } = await sitzungAnlegen({
         bestand: eintrag.bestand, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
@@ -3193,6 +3242,16 @@ async function behandeln(req, context, ctx) {
     const lese = await arbeitssitzungLesen(req, { store, sicherungsschluessel: true,
       bestandLader: (sx) => { s0 = sx; return sitzungsBestand(); } });
     if (!lese.sitzung) {
+      if (lese.vertragsSperre) {
+        await protokoll("lesen", kennung(req, null), "abgewiesen",
+          `sitzung: ${String(lese.vertragsSperre.code || lese.grund).slice(0, 32)}`);
+        return antwort({
+          fehler: lese.vertragsSperre.fehler,
+          code: lese.vertragsSperre.code,
+          ...(lese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+          ...(lese.vertragsSperre.exportEnde ? { exportEnde: lese.vertragsSperre.exportEnde } : {}),
+        }, lese.vertragsSperre.status);
+      }
       if (lese.abgewiesen) {
         await protokoll("schreiben", kennung(req, null), "abgewiesen",
           `sitzung: ${String(lese.grund).slice(0, 24)}`);
@@ -3653,9 +3712,16 @@ async function behandeln(req, context, ctx) {
 
       const bs = await bremse(teilweg ? "teile" : loeschweg ? "loeschlauf" : "schreiben", ks);
       if (!bs.frei) return zuVielAntwort(bs.wartet);
+      /* § 11 (BE19): Auch POST /api/loeschlauf und Sitzungen ohne s.mandantId über den Zielbetrieb gegen Vertragsende prüfen. */
+      const zielIdSchreiben = await zielMandantIdFuerSperre(store, s);
+      if (zielIdSchreiben) {
+        const zugSchreiben = await vertragsZugriffSperre(store, s, zielIdSchreiben, ks, wer,
+          loeschweg ? "loeschlauf" : (teilweg ? "bestand/teile" : "bestand"), antwort, { zweck: "schreiben" });
+        if (!zugSchreiben.erlaubt) return zugSchreiben.antwort;
+      }
       /* UB-04.2 (Nr. 63 / B-16): Ab Tag 14 nach Fälligkeit offener Real-Rechnungen gilt nur noch Lese- und Exportzugriff. */
-      if (!loeschweg && s.mandantId) {
-        const vzSperre = await zahlungsverzugSchreibsperre(store, s, s.mandantId, ks, wer, teilweg ? "bestand/teile" : "bestand", antwort);
+      if (!loeschweg && zielIdSchreiben) {
+        const vzSperre = await zahlungsverzugSchreibsperre(store, s, zielIdSchreiben, ks, wer, teilweg ? "bestand/teile" : "bestand", antwort);
         if (vzSperre) return vzSperre;
       }
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
@@ -5008,17 +5074,17 @@ async function behandeln(req, context, ctx) {
         return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort, rechnungenNeu };
       };
       const raumLauf = () => unterRaumsperre(s.bestand, async () => {
-        /* § 12: Vertragszugriff unter der Schreibsperre erneut am Zielbetrieb prüfen (außerhalb von `kette`, damit Variante-C-Kette unverändert bleibt). */
-        if (!loeschweg && s.rolle !== "betreiber" && s.demo !== true) {
+        /* § 12: Vertragszugriff unter der Schreibsperre erneut am Zielbetrieb prüfen (auch für loeschweg, fail-closed bei Kern-Lesefehler). */
+        if (s.rolle !== "betreiber" && s.demo !== true) {
           let zielIdPut = s.mandantId ? String(s.mandantId) : null;
-          if (!zielIdPut && vertragsdatenAn()) {
-            const kernPut = await bestandKernLesenStreng(store, s.bestand).catch(() => null);
+          if (!zielIdPut) {
+            const kernPut = await bestandKernLesenStreng(store, s.bestand);
             const mPut = kernPut && kernPut.bestand ? eigenerMandant(kernPut.bestand, s) : null;
             if (mPut && mPut.id !== undefined && mPut.id !== null) zielIdPut = String(mPut.id);
           }
           if (zielIdPut) {
             const zugPut = await vertragsZugriffSperre(store, s, zielIdPut, ks, wer,
-              teilweg ? "bestand/teile" : "bestand", antwort, { zweck: "schreiben" });
+              loeschweg ? "loeschlauf" : (teilweg ? "bestand/teile" : "bestand"), antwort, { zweck: "schreiben", schalterAn: true });
             if (!zugPut.erlaubt) return zugPut.antwort;
           }
         }
@@ -6845,12 +6911,13 @@ async function behandeln(req, context, ctx) {
           : []),
       ];
       const istExportAktionM = aktionM === "lohnexport" || aktionM === "lohnexport-freigeben";
-      if (s.mandantId) {
+      const zielIdM = await zielMandantIdFuerSperre(store, s);
+      if (zielIdM) {
         if (istExportAktionM) {
-          const zugM = await vertragsZugriffSperre(store, s, s.mandantId, kM, wer, `monatsabschluss:${aktionM}`, antwort, { zweck: "export" });
+          const zugM = await vertragsZugriffSperre(store, s, zielIdM, kM, wer, `monatsabschluss:${aktionM}`, antwort, { zweck: "export" });
           if (!zugM.erlaubt) return zugM.antwort;
         } else {
-          const vzSperreM = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kM, wer, `monatsabschluss:${aktionM}`, antwort);
+          const vzSperreM = await zahlungsverzugSchreibsperre(store, s, zielIdM, kM, wer, `monatsabschluss:${aktionM}`, antwort);
           if (vzSperreM) return vzSperreM;
         }
       }
@@ -7177,6 +7244,8 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const zugMb = await vertragsZugriffSperre(store, s, mM.id, kM, wer, "modul-berichtigung", antwort, { zweck: "schreiben" });
+        if (!zugMb.erlaubt) return zugMb.antwort;
         /* Betriebsbindung: nur der Betrieb der Sitzung, ausdrücklich benannt. */
         if (typeof zielM !== "string" || zielM !== String(mM.id)) {
           await protokoll("moduldaten", kM, "abgewiesen", "Berichtigung Art. 16 · fremder Betrieb", wer);
@@ -7396,6 +7465,10 @@ async function behandeln(req, context, ctx) {
       const gU = await bestandLesenStreng(store, s.bestand).catch(() => null);
       const mU = gU && gU.bestand ? eigenerMandant(gU.bestand, s) : null;
       if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const zugU = await vertragsZugriffSperre(store, s, mU.id, kU, wer, "vertragsunterlagen", antwort, {
+        zweck: !schreibtU ? "lesen" : (rumpf?.aktion === "exportantrag" ? "export" : "schreiben"),
+      });
+      if (!zugU.erlaubt) return zugU.antwort;
       const betriebU = String(mU.id);
       const ankerOptU = { mitAnker: true };
       const unversehrtU = () => antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
@@ -7768,14 +7841,64 @@ async function behandeln(req, context, ctx) {
         gruendung: ["gruendungInVorbereitung", "am", "vermerk"],
         richtlinie: ["pilotRichtlinie", "am", "vermerk"],
         exportverlaengerung: ["tage", "grund", "vorgangId", "am", "vermerk"],
+        vollausgabeFreigabe: ["betreiberRef", "bestaetigungsRef", "berechtigtePersonId", "primaerKanal", "bestaetigungsKanal", "bestaetigtAm", "gueltigBis"],
       });
       if (!Object.hasOwn(ERLAUBT_JE_AKTION_V, aktionV)
         || Object.keys(restV).some((k) => !ERLAUBT_JE_AKTION_V[aktionV].includes(k))
         || !kennungV(raumV) || !kennungV(mandantV))
-        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen, gruendung, richtlinie oder exportverlaengerung), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
+        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen, gruendung, richtlinie, exportverlaengerung oder vollausgabeFreigabe), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
       if (qaRaumVer && raumV !== qaRaumVer) {
         await protokoll("schreiben", kV, "abgewiesen", "QA-Raum-Bindung: Vertragsänderung verweigert", wer);
         return antwort({ fehler: "Dieser Betreiberzugang ist auf seinen eigenen Datenraum begrenzt.", code: "QA_RAUM_VERWEIGERT" }, 403);
+      }
+      if (aktionV === "vollausgabeFreigabe") {
+        const jetztIsoVf = new Date().toISOString();
+        const standardBisVf = new Date(Date.parse(jetztIsoVf) + VOLLAUSGABE_FREIGABE_STANDARD_MS).toISOString();
+        const trockenVf = vollausgabeFreigabeValidieren({
+          format: 1,
+          raum: raumV,
+          mandantId: mandantV,
+          betreiberRef: restV.betreiberRef,
+          bestaetigungsRef: restV.bestaetigungsRef,
+          berechtigtePersonId: restV.berechtigtePersonId,
+          primaerKanal: restV.primaerKanal,
+          bestaetigungsKanal: restV.bestaetigungsKanal,
+          bestaetigtAm: restV.bestaetigtAm,
+          gueltigBis: restV.gueltigBis === undefined ? standardBisVf : restV.gueltigBis,
+          freigegebenAm: jetztIsoVf,
+          freigegebenDurch: "betreiber-vorab",
+        });
+        if (!trockenVf.ok) {
+          await protokoll("schreiben", kV, "abgewiesen", `Vollausgabe-Freigabe: ${trockenVf.code}`, wer);
+          return antwort({ fehler: trockenVf.grund, code: trockenVf.code }, trockenVf.status);
+        }
+        const faktorVf = await betreiberFaktorFrisch({ store, k: kV, sitzung: s0, code: codeV });
+        if (faktorVf.antwort) return faktorVf.antwort;
+        if (faktorVf.aktiv !== true) {
+          await protokoll("schreiben", kV, "abgewiesen", "Vollausgabe-Freigabe: kein zweiter Faktor eingerichtet", wer);
+          return antwort({ fehler: "Die Exportfreigabe braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" }, 403);
+        }
+        return await unterRaumsperre("betreiber:vertrag", async () => {
+          const gespeichertVf = await vollausgabeFreigabeSchreiben(store, {
+            raum: raumV,
+            mandantId: mandantV,
+            betreiberRef: restV.betreiberRef,
+            bestaetigungsRef: restV.bestaetigungsRef,
+            berechtigtePersonId: restV.berechtigtePersonId,
+            primaerKanal: restV.primaerKanal,
+            bestaetigungsKanal: restV.bestaetigungsKanal,
+            bestaetigtAm: restV.bestaetigtAm,
+            gueltigBis: restV.gueltigBis === undefined ? standardBisVf : restV.gueltigBis,
+            freigegebenAm: jetztIsoVf,
+            freigegebenDurch: `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}`,
+          });
+          if (!gespeichertVf.ok) {
+            await protokoll("schreiben", kV, "abgewiesen", `Vollausgabe-Freigabe: ${gespeichertVf.code}`, wer);
+            return antwort({ fehler: gespeichertVf.grund, code: gespeichertVf.code }, gespeichertVf.status);
+          }
+          await protokoll("schreiben", kV, "erfolg", `Vollausgabe-Freigabe · Betrieb ${mandantV} · Ref ${gespeichertVf.freigabe.betreiberRef}`, wer);
+          return antwort({ ok: true, freigabe: gespeichertVf.freigabe });
+        });
       }
       /* Erst die Angaben (trocken gerechnet), dann der Code — eine Absage hier kostet keinen Code (wie W62, W210). */
       const vorabV = await vertragLesen(store, raumV, mandantV, ankerOptV);
@@ -8749,6 +8872,8 @@ async function behandeln(req, context, ctx) {
         if (!mitD) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mD = eigenerMandant(mitD.bestand, s);
         if (!mD) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const zugD = await vertragsZugriffSperre(store, s, mD.id, kD, wer, "korrektur-datenrettungsauftrag", antwort, { zweck: "schreiben" });
+        if (!zugD.erlaubt) return zugD.antwort;
         const sperreD = abschlussSperre(mD, rumpfD.datum);
         if (sperreD) return antwort({ fehler: sperreD.grund, code: MONAT_ABGESCHLOSSEN, monat: sperreD.monat }, 409);
         const rD = datenrettungAuftragSetzen(mD, rumpfD, { personId: s.person, name: s.name || null, rolle: s.rolle }, new Date(),
@@ -9005,6 +9130,8 @@ async function behandeln(req, context, ctx) {
         const mitV = await bestandLesenStreng(store, s.bestand);
         const mV = mitV ? eigenerMandant(mitV.bestand, s) : null;
         if (!mV) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const zugVf = await vertragsZugriffSperre(store, s, mV.id, kV, wer, "lohnfreigabe-vieraugen", antwort, { zweck: "lesen" });
+        if (!zugVf.erlaubt) return zugVf.antwort;
         return antwort(await ansichtV(mV, new Date(), heuteBerlin()));
       }
       const rumpfV = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
@@ -9014,6 +9141,8 @@ async function behandeln(req, context, ctx) {
         if (!mitV) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mV = eigenerMandant(mitV.bestand, s);
         if (!mV) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const zugVf = await vertragsZugriffSperre(store, s, mV.id, kV, wer, "lohnfreigabe-vieraugen", antwort, { zweck: "schreiben" });
+        if (!zugVf.erlaubt) return zugVf.antwort;
         const heuteV = heuteBerlin();
         if (!aktivePersonF1(mV, s.person, heuteV)) {
           await protokoll("lohnfreigabe", kV, "abgewiesen", "Vier-Augen-Prinzip: Person gilt im Betrieb nicht", wer);
@@ -9280,6 +9409,8 @@ async function behandeln(req, context, ctx) {
         if (!mitA) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mA = eigenerMandant(mitA.bestand, s);
         if (!mA) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const zugBa = await vertragsZugriffSperre(store, s, mA.id, kA, wer, "bereichsprotokoll-archivieren", antwort, { zweck: "schreiben" });
+        if (!zugBa.erlaubt) return zugBa.antwort;
         if (!bereichsprotokollArchivierbar(mA)) {
           await protokoll("schreiben", kA, "abgewiesen", "Bereichsprotokoll archivieren: Modul wirkt nicht", wer);
           return antwort({ fehler: "Archivieren geht nur, solange der Bereichsplan im Betrieb wirkt (gebucht, verfügbar, eingeschaltet)." }, 403);
@@ -9336,8 +9467,9 @@ async function behandeln(req, context, ctx) {
       }
       const bP = await bremse("schreiben", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
-      if (s.mandantId) {
-        const zugP = await vertragsZugriffSperre(store, s, s.mandantId, kP, wer, pfad, antwort, { zweck: "schreiben" });
+      const zielIdP = await zielMandantIdFuerSperre(store, s);
+      if (zielIdP) {
+        const zugP = await vertragsZugriffSperre(store, s, zielIdP, kP, wer, pfad, antwort, { zweck: "schreiben" });
         if (!zugP.erlaubt) return zugP.antwort;
       }
       const tarifVP = await tarifVorabPruefen({
@@ -9358,8 +9490,9 @@ async function behandeln(req, context, ctx) {
       const kE = kennung(req, s);
       const bE = await bremse("schreiben", kE);
       if (!bE.frei) return zuVielAntwort(bE.wartet);
-      if (s.mandantId) {
-        const zugE = await vertragsZugriffSperre(store, s, s.mandantId, kE, wer, "plan-entwurf", antwort, { zweck: "schreiben" });
+      const zielIdE = await zielMandantIdFuerSperre(store, s);
+      if (zielIdE) {
+        const zugE = await vertragsZugriffSperre(store, s, zielIdE, kE, wer, "plan-entwurf", antwort, { zweck: "schreiben" });
         if (!zugE.erlaubt) return zugE.antwort;
       }
       const eE = await entwurfSchreibenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
@@ -9376,8 +9509,9 @@ async function behandeln(req, context, ctx) {
       const kS = kennung(req, s);
       const bS = await bremse("schreiben", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      if (s.mandantId) {
-        const zugSof = await vertragsZugriffSperre(store, s, s.mandantId, kS, wer, "plan-sofort", antwort, { zweck: "schreiben" });
+      const zielIdSof = await zielMandantIdFuerSperre(store, s);
+      if (zielIdSof) {
+        const zugSof = await vertragsZugriffSperre(store, s, zielIdSof, kS, wer, "plan-sofort", antwort, { zweck: "schreiben" });
         if (!zugSof.erlaubt) return zugSof.antwort;
       }
       const eS = await sofortAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
@@ -9403,8 +9537,9 @@ async function behandeln(req, context, ctx) {
       const kM = kennung(req, s);
       const bM = await bremse("schreiben", kM);
       if (!bM.frei) return zuVielAntwort(bM.wartet);
-      if (s.mandantId) {
-        const zugPM = await vertragsZugriffSperre(store, s, s.mandantId, kM, wer, "plan-mitteilung-bestaetigen", antwort, { zweck: "schreiben" });
+      const zielIdPM = await zielMandantIdFuerSperre(store, s);
+      if (zielIdPM) {
+        const zugPM = await vertragsZugriffSperre(store, s, zielIdPM, kM, wer, "plan-mitteilung-bestaetigen", antwort, { zweck: "schreiben" });
         if (!zugPM.erlaubt) return zugPM.antwort;
       }
       const eM = await aufgabeEntscheidenAktion({ store, sitzung: s, rumpf, jetzt: new Date(), darfFreigeben: darfPlanFreigeben });
@@ -9436,8 +9571,9 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kZ, "abgewiesen", `Einsatz zugesagt · Rolle ${s.rolle} · keine-berechtigung`, wer);
         return antwort({ ok: false, code: "keine-berechtigung" }, 403);
       }
-      if (s.mandantId) {
-        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kZ, wer, "einsatz-zusagen", antwort);
+      const zielIdZ = await zielMandantIdFuerSperre(store, s);
+      if (zielIdZ) {
+        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, zielIdZ, kZ, wer, "einsatz-zusagen", antwort);
         if (vzSperreZ) return vzSperreZ;
       }
       if (rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) && Object.keys(rumpf).length === 1 && typeof rumpf.anfrage === "string") {
@@ -9505,8 +9641,9 @@ async function behandeln(req, context, ctx) {
       const kA = kennung(req, s);
       const bA = await bremse("schreiben", kA);
       if (!bA.frei) return zuVielAntwort(bA.wartet);
-      if (s.mandantId) {
-        const vzSperreA = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kA, wer, "einsatz-absagen", antwort);
+      const zielIdAbs = await zielMandantIdFuerSperre(store, s);
+      if (zielIdAbs) {
+        const vzSperreA = await zahlungsverzugSchreibsperre(store, s, zielIdAbs, kA, wer, "einsatz-absagen", antwort);
         if (vzSperreA) return vzSperreA;
       }
       const eA = await absagenAktion({
@@ -9571,8 +9708,9 @@ async function behandeln(req, context, ctx) {
       const kAK = kennung(req, s);
       const bAK = await bremse("schreiben", kAK);
       if (!bAK.frei) return zuVielAntwort(bAK.wartet);
-      if (s.mandantId) {
-        const vzSperreAK = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kAK, wer, "ausfallkette-steuern", antwort);
+      const zielIdAK = await zielMandantIdFuerSperre(store, s);
+      if (zielIdAK) {
+        const vzSperreAK = await zahlungsverzugSchreibsperre(store, s, zielIdAK, kAK, wer, "ausfallkette-steuern", antwort);
         if (vzSperreAK) return vzSperreAK;
       }
       const ketteId = rumpf && typeof rumpf.ketteId === "string" ? rumpf.ketteId : "";
@@ -9609,6 +9747,11 @@ async function behandeln(req, context, ctx) {
       const kN = kennung(req, s);
       const bN = await bremse("schreiben", kN);
       if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const zielIdN = await zielMandantIdFuerSperre(store, s);
+      if (zielIdN) {
+        const zugN = await vertragsZugriffSperre(store, s, zielIdN, kN, wer, "mitbestimmungsnachweis", antwort, { zweck: "schreiben" });
+        if (!zugN.erlaubt) return zugN.antwort;
+      }
       const eN = await nachweisAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kN, eN.ausgang, eN.spur, wer);
       return antwort(eN.daten, eN.status);
@@ -9618,6 +9761,11 @@ async function behandeln(req, context, ctx) {
       const kA2 = kennung(req, s);
       const bA2 = await bremse("schreiben", kA2);
       if (!bA2.frei) return zuVielAntwort(bA2.wartet);
+      const zielIdA2 = await zielMandantIdFuerSperre(store, s);
+      if (zielIdA2) {
+        const zugA2 = await vertragsZugriffSperre(store, s, zielIdA2, kA2, wer, "entwurfsmodell-aktivierung", antwort, { zweck: "schreiben" });
+        if (!zugA2.erlaubt) return zugA2.antwort;
+      }
       const eA2 = await aktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kA2, eA2.ausgang, eA2.spur, wer);
       return antwort(eA2.daten, eA2.status);
@@ -9628,6 +9776,11 @@ async function behandeln(req, context, ctx) {
       const kEA = kennung(req, s);
       const bEA = await bremse("schreiben", kEA);
       if (!bEA.frei) return zuVielAntwort(bEA.wartet);
+      const zielIdEA = await zielMandantIdFuerSperre(store, s);
+      if (zielIdEA) {
+        const zugEA = await vertragsZugriffSperre(store, s, zielIdEA, kEA, wer, "einsatzauswertung-aktivierung", antwort, { zweck: "schreiben" });
+        if (!zugEA.erlaubt) return zugEA.antwort;
+      }
       const eEA = await einsatzAuswertungAktivierungAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kEA, eEA.ausgang, eEA.spur, wer);
       return antwort(eEA.daten, eEA.status);
@@ -9642,6 +9795,13 @@ async function behandeln(req, context, ctx) {
       const kMg = kennung(req, s);
       const bMg = await bremse("schreiben", kMg);
       if (!bMg.frei) return zuVielAntwort(bMg.wartet);
+      const zielIdMg = await zielMandantIdFuerSperre(store, s);
+      if (zielIdMg) {
+        const zugMg = await vertragsZugriffSperre(store, s, zielIdMg, kMg, wer, "entwurfsmodell-migration", antwort, {
+          zweck: rumpf && rumpf.bestaetigt === true ? "schreiben" : "lesen",
+        });
+        if (!zugMg.erlaubt) return zugMg.antwort;
+      }
       const eMg = await migrationAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kMg, eMg.ausgang, eMg.spur, wer);
       return antwort(eMg.daten, eMg.status);
@@ -9651,6 +9811,11 @@ async function behandeln(req, context, ctx) {
       const kMr = kennung(req, s);
       const bMr = await bremse("schreiben", kMr);
       if (!bMr.frei) return zuVielAntwort(bMr.wartet);
+      const zielIdMr = await zielMandantIdFuerSperre(store, s);
+      if (zielIdMr) {
+        const zugMr = await vertragsZugriffSperre(store, s, zielIdMr, kMr, wer, "entwurfsmodell-migration-rueckweg", antwort, { zweck: "schreiben" });
+        if (!zugMr.erlaubt) return zugMr.antwort;
+      }
       const eMr = await migrationRueckwegAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kMr, eMr.ausgang, eMr.spur, wer);
       return antwort(eMr.daten, eMr.status);
@@ -9665,6 +9830,13 @@ async function behandeln(req, context, ctx) {
       const kV = kennung(req, s);
       const bV = await bremse("schreiben", kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
+      const zielIdPv = await zielMandantIdFuerSperre(store, s);
+      if (zielIdPv) {
+        const zugPv = await vertragsZugriffSperre(store, s, zielIdPv, kV, wer, "plan-veroeffentlichen", antwort, {
+          zweck: rumpf && rumpf.bestaetigt === true ? "schreiben" : "lesen",
+        });
+        if (!zugPv.erlaubt) return zugPv.antwort;
+      }
       const eV = await veroeffentlichenAktion({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kV, eV.ausgang, eV.spur, wer);
       /* P18-5: die Mitteilungen der Veröffentlichung nach dem Schreiben zustellen, aus dem gespeicherten Stand (wie beim
@@ -9697,8 +9869,9 @@ async function behandeln(req, context, ctx) {
       }
       const bV = await bremse(artV, kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
-      if (s.mandantId) {
-        const zugV = await vertragsZugriffSperre(store, s, s.mandantId, kV, wer, pfad, antwort, { zweck: artV });
+      const zielIdVb = await zielMandantIdFuerSperre(store, s);
+      if (zielIdVb) {
+        const zugV = await vertragsZugriffSperre(store, s, zielIdVb, kV, wer, pfad, antwort, { zweck: artV });
         if (!zugV.erlaubt) return zugV.antwort;
       }
       const istRueckV = pfad === "planer-verbessern-rueckgaengig"
@@ -9734,8 +9907,9 @@ async function behandeln(req, context, ctx) {
       }
       const bA = await bremse(art, kA);
       if (!bA.frei) return zuVielAntwort(bA.wartet);
-      if (s.mandantId) {
-        const zugAuf = await vertragsZugriffSperre(store, s, s.mandantId, kA, wer, "planer-auftrag", antwort, { zweck: art });
+      const zielIdAuf = await zielMandantIdFuerSperre(store, s);
+      if (zielIdAuf) {
+        const zugAuf = await vertragsZugriffSperre(store, s, zielIdAuf, kA, wer, "planer-auftrag", antwort, { zweck: art });
         if (!zugAuf.erlaubt) return zugAuf.antwort;
       }
       if (abbrechen && Object.keys(rumpf || {}).length) return antwort({ ok: false, code: "anfrage-ungueltig", fehler: "anfrage-ungueltig" }, 400);
@@ -9753,8 +9927,9 @@ async function behandeln(req, context, ctx) {
       }
       const bAS = await bremse("lesen", kAS);
       if (!bAS.frei) return zuVielAntwort(bAS.wartet);
-      if (s.mandantId) {
-        const zugAS = await vertragsZugriffSperre(store, s, s.mandantId, kAS, wer, "planer-auto-status", antwort, { zweck: "lesen" });
+      const zielIdAS = await zielMandantIdFuerSperre(store, s);
+      if (zielIdAS) {
+        const zugAS = await vertragsZugriffSperre(store, s, zielIdAS, kAS, wer, "planer-auto-status", antwort, { zweck: "lesen" });
         if (!zugAS.erlaubt) return zugAS.antwort;
       }
       const urlAS = new URL(req.url, "http://localhost");
@@ -9770,8 +9945,9 @@ async function behandeln(req, context, ctx) {
       }
       const bAA = await bremse("schreiben", kAA);
       if (!bAA.frei) return zuVielAntwort(bAA.wartet);
-      if (s.mandantId) {
-        const vzSperreAA = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kAA, wer, "planer-auto-ausloesen", antwort);
+      const zielIdAA = await zielMandantIdFuerSperre(store, s);
+      if (zielIdAA) {
+        const vzSperreAA = await zahlungsverzugSchreibsperre(store, s, zielIdAA, kAA, wer, "planer-auto-ausloesen", antwort);
         if (vzSperreAA) return vzSperreAA;
       }
       const tarifAA = await tarifVorabPruefen({
@@ -9791,8 +9967,9 @@ async function behandeln(req, context, ctx) {
       }
       const bAU = await bremse("schreiben", kAU);
       if (!bAU.frei) return zuVielAntwort(bAU.wartet);
-      if (s.mandantId) {
-        const vzSperreAU = await zahlungsverzugSchreibsperre(store, s, s.mandantId, kAU, wer, "planer-auto-uebernehmen", antwort);
+      const zielIdAU = await zielMandantIdFuerSperre(store, s);
+      if (zielIdAU) {
+        const vzSperreAU = await zahlungsverzugSchreibsperre(store, s, zielIdAU, kAU, wer, "planer-auto-uebernehmen", antwort);
         if (vzSperreAU) return vzSperreAU;
       }
       const tarifAU = await tarifVorabPruefen({
@@ -9819,8 +9996,9 @@ async function behandeln(req, context, ctx) {
       }
       const bL = await bremse("lesen", kL);
       if (!bL.frei) return zuVielAntwort(bL.wartet);
-      if (s.mandantId) {
-        const zugRL = await vertragsZugriffSperre(store, s, s.mandantId, kL, wer, "planer-rueckgaengig-liste", antwort, { zweck: "lesen" });
+      const zielIdRL = await zielMandantIdFuerSperre(store, s);
+      if (zielIdRL) {
+        const zugRL = await vertragsZugriffSperre(store, s, zielIdRL, kL, wer, "planer-rueckgaengig-liste", antwort, { zweck: "lesen" });
         if (!zugRL.erlaubt) return zugRL.antwort;
       }
       const eL = await rueckgaengigListeAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
@@ -9834,8 +10012,9 @@ async function behandeln(req, context, ctx) {
       const kP = kennung(req, s);
       const bP = await bremse("lesen", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
-      if (s.mandantId) {
-        const zugVP = await vertragsZugriffSperre(store, s, s.mandantId, kP, wer, "vorgaben-probelauf", antwort, { zweck: "lesen" });
+      const zielIdVP = await zielMandantIdFuerSperre(store, s);
+      if (zielIdVP) {
+        const zugVP = await vertragsZugriffSperre(store, s, zielIdVP, kP, wer, "vorgaben-probelauf", antwort, { zweck: "lesen" });
         if (!zugVP.erlaubt) return zugVP.antwort;
       }
       const tarifVP = await tarifVorabPruefen({
@@ -9853,8 +10032,9 @@ async function behandeln(req, context, ctx) {
       const kH = kennung(req, s);
       const bH = await bremse("lesen", kH);
       if (!bH.frei) return zuVielAntwort(bH.wartet);
-      if (s.mandantId) {
-        const zugLH = await vertragsZugriffSperre(store, s, s.mandantId, kH, wer, "leitstand-hinweise", antwort, { zweck: "lesen" });
+      const zielIdLH = await zielMandantIdFuerSperre(store, s);
+      if (zielIdLH) {
+        const zugLH = await vertragsZugriffSperre(store, s, zielIdLH, kH, wer, "leitstand-hinweise", antwort, { zweck: "lesen" });
         if (!zugLH.erlaubt) return zugLH.antwort;
       }
       const tarifLH = await tarifVorabPruefen({
@@ -9960,8 +10140,9 @@ async function behandeln(req, context, ctx) {
         await protokoll("lesen", kHN, "abgewiesen", `Leitstand-Nachtlauf · Rolle ${s.rolle}`, wer);
         return antwort({ ok: false, code: "keine-berechtigung", fehler: "keine-berechtigung" }, 403);
       }
-      if (s.mandantId) {
-        const zugLHN = await vertragsZugriffSperre(store, s, s.mandantId, kHN, wer, "leitstand-hinweise", antwort, { zweck: "lesen" });
+      const zielIdLHN = await zielMandantIdFuerSperre(store, s);
+      if (zielIdLHN) {
+        const zugLHN = await vertragsZugriffSperre(store, s, zielIdLHN, kHN, wer, "leitstand-hinweise", antwort, { zweck: "lesen" });
         if (!zugLHN.erlaubt) return zugLHN.antwort;
       }
       const tarifLHN = await tarifVorabPruefen({
@@ -10104,14 +10285,17 @@ async function behandeln(req, context, ctx) {
       const zielIdV = zielMandantV
         ? String(zielMandantV.id)
         : (s.nurSicherung && s.mandantId ? String(s.mandantId) : null);
+      /* W35-31: Nur genuine technische Datensicherungsschlüssel (`zweck === "datensicherung"`)
+         sind von der Kunden-Vollausgabe-Freigabe ausgenommen. Kundenexport-Schlüssel (`anbieterwechsel`,
+         `einzelfall`, `lohnabrechnung` oder Altbestand ohne Zweck) unterliegen der vollen Freigabepflicht. */
+      const istTechnischesBackupV = skIstTechnischeSicherung(s);
       /* § 12: Zentrales Vertragsende-/Exportfenster-Gate für Sitzung und Sicherungsschlüssel.
-         Für interaktive Kunden-Vollausgaben (!s.nurSicherung) wird der Vertrag verankert geladen,
-         damit § 13 auch bei fehlender pilotRichtlinie an einem lesbaren Vertrag niemals übersprungen wird. */
+         Für jede Vollausgabe wird der Vertrag verankert geladen, damit § 13 und § 11 niemals übersprungen werden. */
       const zugV = zielIdV
         ? await vertragsZugriffSperre(store, s, zielIdV, kennung(req, s), wer, "vollausgabe", antwort, {
           zweck: "export",
           quelle: s.nurSicherung ? "sicherungsschluessel" : "sitzung",
-          schalterAn: s.nurSicherung ? vertragsdatenAn() : true,
+          schalterAn: true,
         })
         : { erlaubt: true, vertragLesung: null };
       if (!zugV.erlaubt) return zugV.antwort;
@@ -10120,11 +10304,12 @@ async function behandeln(req, context, ctx) {
         await protokoll("vollausgabe", kennung(req, s), "abgewiesen", "Klartext-Geheimparameter abgewiesen");
         return antwort({ fehler: "Passwörter oder Geheimnisse dürfen nicht als Abfrageparameter übergeben werden.", code: "KLARTEXT_PASSWORT_VERBOTEN" }, 422);
       }
-      /* § 13: Automatisierte technische Sicherungen (`s.nurSicherung === true`) klar von interaktiven
-         vollständigen Kundenexporten trennen. Nur Kundenexporte verlangen Betreiber-Abwicklung,
-         ausdrücklich exportberechtigte Person und Bestätigung über einen zweiten Kontaktweg. */
+      /* § 13 / W35-31: Automatisierte technische Sicherungen (`skIstTechnischeSicherung(s)`) klar von
+         vollständigen Kundenexporten trennen. Alle Kundenexporte verlangen Betreiber-Abwicklung,
+         serverseitig vom Betreiber hinterlegte Exportfreigabe, ausdrücklich exportberechtigte Person
+         und Bestätigung über einen zweiten Kontaktweg. */
       let prV = null;
-      if (!s.nurSicherung && zielMandantV) {
+      if (!istTechnischesBackupV && zielMandantV) {
         if (zugV.vertragLesung && zugV.vertragLesung.ok === true && zugV.vertragLesung.vertrag) {
           prV = zugV.vertragLesung.vertrag.pilotRichtlinie
             ? { profil: zugV.vertragLesung.vertrag.pilotRichtlinie }
@@ -10137,7 +10322,25 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Die Vertragsrichtlinie konnte nicht geprüft werden.", code: "VERTRAG_UNGUELTIG" }, 503);
         }
       }
-      const { antrag: antragV, hatUebergabeParam: hatUebergabeV } = vollausgabeAntragAusAnfrage(req, prV ? prV.profil : null);
+      const { antrag: antragRohV, hatUebergabeParam: hatUebergabeV } = vollausgabeAntragAusAnfrage(req, prV ? prV.profil : null);
+      let antragV = antragRohV;
+      if (!istTechnischesBackupV) {
+        if (!zielIdV) {
+          await protokoll("vollausgabe", kennung(req, s), "abgewiesen", "Zielbetrieb fehlt für Exportfreigabe");
+          return antwort({ fehler: "Der Zielbetrieb für die Exportfreigabe ist nicht eindeutig.", code: "BETREIBER_FREIGABE_FEHLT" }, 403);
+        }
+        const vf = await vollausgabeFreigabeLesen(store, s.bestand, zielIdV);
+        if (!vf.ok) {
+          await protokoll("vollausgabe", kennung(req, s), "fehler", `Exportfreigabe nicht lesbar (${vf.grund})`);
+          return antwort({ fehler: "Die hinterlegte Exportfreigabe konnte nicht geprüft werden.", code: "VERTRAG_UNGUELTIG" }, 503);
+        }
+        const abgleichV = vollausgabeFreigabeAbgleichen(vf.freigabe, antragRohV, new Date().toISOString());
+        if (!abgleichV.ok) {
+          await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Exportfreigabe: ${abgleichV.code}`);
+          return antwort({ fehler: abgleichV.fehler, code: abgleichV.code }, 403);
+        }
+        antragV = abgleichV.antrag;
+      }
       if (!(prV && prV.profil) && hatUebergabeV) {
         const uePrV = exportUebergabePruefen(antragV.uebergabe);
         if (!uePrV.ok) {
@@ -10156,11 +10359,7 @@ async function behandeln(req, context, ctx) {
           }, 409, { "x-centric-export-verschluesselung": "unverschluesselt-json" });
         }
       }
-      const freigabePflichtV = !s.nurSicherung && (
-        vertragsdatenAn()
-        || Boolean(zugV.vertragLesung && zugV.vertragLesung.ok === true && zugV.vertragLesung.vertrag)
-        || Boolean(prV && prV.profil)
-      );
+      const freigabePflichtV = !istTechnischesBackupV;
       const va = vollausgabeBetrieb(
         mit.bestand,
         s,
@@ -10197,7 +10396,7 @@ async function behandeln(req, context, ctx) {
         centric: "vollausgabe",
         fassung: 2,
         umfang: "betrieb",
-        exportArt: va.exportArt,
+        exportArt: istTechnischesBackupV ? "technische_sicherung" : "kunden_vollausgabe",
         /* leitung oder sicherung — die beiden Exportkataloge (sicherungen.mjs) */
         inhalt: va.modus,
         /* Nr. 46: eindeutig für Skripte — enthält die Datei Bank-, Steuer-, Sozialversicherungs- und Lohnangaben? */
@@ -10419,6 +10618,11 @@ async function behandeln(req, context, ctx) {
       const liste = [];
       let aktivZahl = 0;
       const bestandFuerListe = await bestandJetzt();
+      const ortListeSk = bestandFuerListe ? eigenerBetrieb(bestandFuerListe.bestand, s) : null;
+      if (ortListeSk) {
+        const zugSkListe = await vertragsZugriffSperre(store, s, ortListeSk.betrieb.id, kennung(req, s), wer, "sicherungsschluessel", antwort, { zweck: "lesen" });
+        if (!zugSkListe.erlaubt) return zugSkListe.antwort;
+      }
       for (const b of blobs) {
         const k = await sitzungen().get(b.key, { type: "json" }).catch(() => null);
         if (!gehoert(k)) continue;
@@ -10479,6 +10683,11 @@ async function behandeln(req, context, ctx) {
     if (pfad === "sicherungsschluessel" && req.method === "DELETE") {
       if (s.rolle !== "leitung" || s.nurSicherung || s.demo)
         return antwort({ fehler: "Nur die Organisationsleitung." }, 403);
+      const zielIdSkDel = await zielMandantIdFuerSperre(store, s);
+      if (zielIdSkDel) {
+        const zugSkDel = await vertragsZugriffSperre(store, s, zielIdSkDel, kennung(req, s), wer, "sicherungsschluessel", antwort, { zweck: "schreiben" });
+        if (!zugSkDel.erlaubt) return zugSkDel.antwort;
+      }
       const { kennung: kz } = rumpf;
       /* Genau die achtstellige Kennung aus der Liste — keine Präfixsuche. */
       if (!kz || !/^[0-9a-f]{8}$/.test(String(kz)))

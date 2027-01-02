@@ -48,7 +48,7 @@ const HR = ["iban", "steuerId", "sozialversicherung", "lohn", "gehalt", "notfall
 
 for (const [name, sitz, modus] of [["Leitung", LEITUNG, "leitung"], ["Sicherungsschlüssel", SCHLUESSEL, "sicherung"]]) {
   describe(name, () => {
-    const va = vollausgabeBetrieb(raum(), sitz);
+    const va = vollausgabeBetrieb(raum(), sitz, { freigabePflicht: false });
     const b = va.betrieb;
     it(`Umfang ${modus}, nur der eigene Betrieb`, () => {
       expect(va.modus).toBe(modus);
@@ -83,11 +83,11 @@ for (const [name, sitz, modus] of [["Leitung", LEITUNG, "leitung"], ["Sicherungs
 
 describe("Unterschied: Personaldaten des Kunden", () => {
   it("Leitung: keine Bank-, Steuer-, Sozialversicherungs-, Lohnangaben, kein Notfallkontakt, keine frühere Adresse — für niemanden", () => {
-    const b = vollausgabeBetrieb(raum(), LEITUNG).betrieb;
+    const b = vollausgabeBetrieb(raum(), LEITUNG, { freigabePflicht: false }).betrieb;
     for (const p of b.personen) for (const f of [...HR, "emailGeaendert"]) expect(p[f], `${p.id}/${f}`).toBeUndefined();
   });
   it("Sicherungsschlüssel: diese Personaldaten sind enthalten", () => {
-    const a = vollausgabeBetrieb(raum(), SCHLUESSEL).betrieb.personen.find((p) => p.id === "a1");
+    const a = vollausgabeBetrieb(raum(), SCHLUESSEL, { freigabePflicht: false }).betrieb.personen.find((p) => p.id === "a1");
     expect(a).toMatchObject({ iban: "IBAN-a1", steuerId: "ST-a1", sozialversicherung: "SV-a1", lohn: 3100, gehalt: 3200,
       notfallkontakt: "Mutter von a1", emailVorher: "alt-a1@x.de" });
   });
@@ -99,8 +99,8 @@ describe("Unterschied: Personaldaten des Kunden", () => {
   it("die Ausgabe verändert den gespeicherten Bestand nicht", () => {
     const g = raum();
     const vorher = JSON.stringify(g);
-    vollausgabeBetrieb(g, LEITUNG);
-    vollausgabeBetrieb(g, SCHLUESSEL);
+    vollausgabeBetrieb(g, LEITUNG, { freigabePflicht: false });
+    vollausgabeBetrieb(g, SCHLUESSEL, { freigabePflicht: false });
     expect(JSON.stringify(g)).toBe(vorher);
     expect(g.mandanten[0].personen[1].kalenderGeheim).toBe("kal-geheim-a1");
   });
@@ -142,7 +142,7 @@ describe("Vollständigkeit: alle Felder aus VOLL_BETRIEB", () => {
 
   it("Moduldaten gehen über vollausgabeBetrieb hinaus", () => {
     const g = { mandanten: [mandant()] };
-    const b = vollausgabeBetrieb(g, SCHLUESSEL).betrieb;
+    const b = vollausgabeBetrieb(g, SCHLUESSEL, { freigabePflicht: false }).betrieb;
     for (const f of MODULFELDER) expect(b[f], f).toEqual(marke(f));
   });
 });

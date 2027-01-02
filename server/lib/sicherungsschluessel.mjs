@@ -214,11 +214,18 @@ export async function schluesselDesKontosZaehlen(accountId, { ablage = null, jet
    ========================================================================== */
 export const SK_UMFAENGE = Object.freeze(["betrieb", "personal"]);
 export const SK_ZWECKE = Object.freeze({
-  datensicherung: Object.freeze({ umfang: "betrieb", hoechstTage: SK_HOECHST_TAGE, wiederkehrend: true, text: "Datensicherung" }),
-  lohnabrechnung: Object.freeze({ umfang: "personal", hoechstTage: 90, wiederkehrend: true, text: "Regelmäßige Lohnabrechnung" }),
-  anbieterwechsel: Object.freeze({ umfang: "personal", hoechstTage: 14, wiederkehrend: false, text: "Wechsel des Lohn- oder Personalsystems" }),
-  einzelfall: Object.freeze({ umfang: "personal", hoechstTage: 7, wiederkehrend: false, text: "Einmaliger Export (Anlass angeben)" }),
+  datensicherung: Object.freeze({ umfang: "betrieb", hoechstTage: SK_HOECHST_TAGE, wiederkehrend: true, technischeSicherung: true, freigabePflicht: false, text: "Datensicherung" }),
+  lohnabrechnung: Object.freeze({ umfang: "personal", hoechstTage: 90, wiederkehrend: true, technischeSicherung: false, freigabePflicht: true, text: "Regelmäßige Lohnabrechnung" }),
+  anbieterwechsel: Object.freeze({ umfang: "personal", hoechstTage: 14, wiederkehrend: false, technischeSicherung: false, freigabePflicht: true, text: "Wechsel des Lohn- oder Personalsystems" }),
+  einzelfall: Object.freeze({ umfang: "personal", hoechstTage: 7, wiederkehrend: false, technischeSicherung: false, freigabePflicht: true, text: "Einmaliger Export (Anlass angeben)" }),
 });
+
+/** W35-31: Nur genuine technische Sicherungsschlüssel (`zweck === "datensicherung"`) gelten als `technische_sicherung`.
+ *  Kundenexport-Schlüssel (`anbieterwechsel`, `einzelfall`, `lohnabrechnung`, Altbestand ohne Zweck) durchlaufen die W35-31-Freigabe.
+ *  @param {any} sk
+ *  @returns {boolean} */
+export const skIstTechnischeSicherung = (sk) =>
+  Boolean(sk && sk.nurSicherung === true && sk.zweck === "datensicherung");
 export const SK_ANMERKUNG_MAX = 120;
 /** Wie lange eine bestandene Bestätigung mit dem zweiten Faktor für dieselbe Sitzung und denselben Zweck wiederverwendet wird. */
 export const SK_FAKTOR_WIEDER_MS = 5 * 60 * 1000;

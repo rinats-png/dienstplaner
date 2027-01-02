@@ -25,6 +25,7 @@ import { bestandLesen } from "../../bestand.mjs";
 import { betriebstag } from "../../betriebszeit.mjs";
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { kiNotschalterGreift } from "../../schalter.mjs";
+import { vertragLaufendFuerHintergrund } from "../../vertragsstatus-ablage.mjs";
 import { gatewayAn, modusAusUmgebung } from "../gateway/schalter.mjs";
 import { sperrlisteBilden } from "../leckpruefung.mjs";
 import { ladeNachtlaufBatchBasis, laufenderKiDispatcher } from "../hilfe/gateway.mjs";
@@ -121,6 +122,7 @@ export function erzeugeServerNachtlaufOptionen(env = process.env) {
     }
     const blobs = liste && Array.isArray(liste.blobs) ? liste.blobs : [];
     const raeume = [...new Set(blobs.map((b) => String(b && b.key ? b.key : "").slice("kern:".length)).filter(Boolean))];
+    const heuteTag = betriebstag(new Date());
     const aus = [];
     for (const raum of raeume) {
       if (aus.length >= NACHTLAUF_GRENZEN.betriebeMax) break;
@@ -137,6 +139,7 @@ export function erzeugeServerNachtlaufOptionen(env = process.env) {
         const mandant = bestand.mandanten[idx];
         if (mandantGesperrt(mandant)) continue;
         if (kiNotschalterGreift(raum, mandant.id)) continue;
+        if (!(await vertragLaufendFuerHintergrund(hauptStore, raum, mandant.id, heuteTag))) continue;
         const sitzung = Object.freeze({
           rolle: "leitung",
           person: NACHTLAUF_KENNUNG,
@@ -161,6 +164,7 @@ export function erzeugeServerNachtlaufOptionen(env = process.env) {
     if (kiNotschalterGreift(ref.raum, ref.mandantId)) return null;
     try {
       const hauptStore = getStore({ name: "centric", consistency: "strong" });
+      if (!(await vertragLaufendFuerHintergrund(hauptStore, ref.raum, ref.mandantId, betriebstag(new Date())))) return null;
       const gelesen = await bestandLesen(hauptStore, ref.raum);
       const mandant = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
         ? gelesen.bestand.mandanten[ref.betrieb]
@@ -179,6 +183,7 @@ export function erzeugeServerNachtlaufOptionen(env = process.env) {
     if (kiNotschalterGreift(ref.raum, ref.mandantId)) return null;
     try {
       const hauptStore = getStore({ name: "centric", consistency: "strong" });
+      if (!(await vertragLaufendFuerHintergrund(hauptStore, ref.raum, ref.mandantId, betriebstag(new Date())))) return null;
       const gelesen = await bestandLesen(hauptStore, ref.raum);
       const mandant = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
         ? gelesen.bestand.mandanten[ref.betrieb]

@@ -14,6 +14,8 @@
      node pruefungen/serverlauf.mjs sicherung      # frischer Server mit Wegwerfablage
    ========================================================================== */
 
+import { vollausgabeFreigabeUeberApi } from "./hilfen/vollausgabe-freigabe.mjs";
+
 const BASIS = process.env.CENTRIC_BASIS || "http://localhost:5173";
 const HERKUNFT = process.env.CENTRIC_HERKUNFT || "10.2.9.9";
 const CODE = process.argv[2] || process.env.CENTRIC_CODE;
@@ -39,11 +41,13 @@ async function zugang(rolle, person) {
   return d.zugangscode;
 }
 let code = CODE;
+let betreiberToken = null;
 if (!code) {
   const tb = await (await fetch(`${BASIS}/api/anmelden`, { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": HERKUNFT },
     body: JSON.stringify({ zugangscode: await zugang("betreiber", null) }) })).json();
   if (!tb.token) { console.error("Betreiber-Anmeldung fehlgeschlagen:", tb); process.exit(1); }
+  betreiberToken = tb.token;
   const an0 = await fetch(`${BASIS}/api/bestand-anlegen`, { method: "POST",
     headers: { authorization: `Bearer ${tb.token}`, "content-type": "application/json", "x-forwarded-for": HERKUNFT },
     body: JSON.stringify({ bestand: RAUM, inhalt: { version: 5, stand: 1, mandanten: [{ id: "m1", name: "Sicherungsprüfung", branche: "pflege",
@@ -60,7 +64,22 @@ if (!an.token) { console.error("Anmeldung fehlgeschlagen:", an); process.exit(1)
 const kopf = { authorization: `Bearer ${an.token}`, "content-type": "application/json",
   'x-forwarded-for': HERKUNFT };
 
-const v = await fetch(`${BASIS}/api/vollausgabe`, { headers: kopf });
+let vollausgabePfad = "/api/vollausgabe";
+if (betreiberToken) {
+  const vOhne = await fetch(`${BASIS}/api/vollausgabe`, { headers: kopf });
+  const vOhneD = await vOhne.json().catch(() => ({}));
+  pruef("Vollausgabe ohne Betreiberfreigabe abgewiesen (403 BETREIBER_FREIGABE_FEHLT)",
+    vOhne.status === 403 && vOhneD.code === "BETREIBER_FREIGABE_FEHLT", `Status ${vOhne.status} ${vOhneD.code || ""}`);
+  const va = await vollausgabeFreigabeUeberApi({
+    basis: BASIS,
+    token: betreiberToken,
+    raum: RAUM,
+    mandantId: "m1",
+    headers: { "x-forwarded-for": HERKUNFT },
+  });
+  vollausgabePfad = `/api/vollausgabe?${va.qs}`;
+}
+const v = await fetch(`${BASIS}${vollausgabePfad}`, { headers: kopf });
 const vd = await v.json();
 pruef("Vollausgabe für die Leitung", v.status === 200, `Status ${v.status}`);
 pruef("enthält den ganzen Bestand", !!(vd.bestand && vd.bestand.mandanten), `${(vd.bestand?.mandanten||[]).length} Betrieb(e)`);

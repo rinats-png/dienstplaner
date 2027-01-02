@@ -32,6 +32,7 @@ import { SELBSTBUCHUNG_FREIGEGEBEN, selbstbuchungFreigegeben } from "../server/l
 import { LOESCHWIRKUNG_FREIGEGEBEN } from "../server/lib/regelregister.mjs";
 import { AUSFALLKETTE_AN } from "../server/lib/ausfallkette.mjs";
 import { ENTWURFSMODELL_AN } from "../server/lib/entwurfsmodell.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -629,7 +630,8 @@ describe("HL-W09 Teil 2: 12-Schritte-Kundenweg", () => {
   }, LIMIT);
 
   it("Schritt 12 (Kündigung/Export/Löschung): Export, Vertragsstatus, Raumlöschung lässt Nachbarraum intakt", async () => {
-    const expLt = await call(Z.daten, "/api/vollausgabe", { token: tLt });
+    const { qs: vaQsJ } = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: RAUM_J, mandantId: "m-j1" });
+    const expLt = await call(Z.daten, `/api/vollausgabe?${vaQsJ}`, { token: tLt });
     expect(expLt.status, expLt.text).toBe(200);
     expect(expLt.daten.bestand.mandanten.map((m) => m.id)).toEqual(["m-j1"]);
 
@@ -666,7 +668,21 @@ describe("HL-W09 Teil 2: 12-Schritte-Kundenweg", () => {
     const loesch = await call(Z.daten, "/api/raum-loeschen", {
       methode: "POST",
       token: tOp,
-      rumpf: { bestand: RAUM_J, vorschau: vorschau.daten.stand, bestaetigung: vorschau.daten.bestaetigung },
+      rumpf: {
+        bestand: RAUM_J,
+        vorschau: vorschau.daten.stand,
+        bestaetigung: vorschau.daten.bestaetigung,
+        pilotFreigabeJeMandant: {
+          "m-j1": {
+            mandantId: "m-j1",
+            berechtigtePersonId: "del-m-j1",
+            primaerKanal: "email",
+            bestaetigungsKanal: "telefon",
+            bestaetigungsRef: "call-del-m-j1",
+            zweiterKontaktwegBestaetigt: true,
+          },
+        },
+      },
     });
     expect(loesch.status, loesch.text).toBe(200);
     expect(loesch.daten.ok).toBe(true);
@@ -718,7 +734,8 @@ describe("HL-W09 Teil 3: Rollen- und Mandantentrennung", () => {
 
   it("Cross-Tenant-Zugriff (gleicher Raum A2 und fremder Raum B1) wird abgewiesen ohne Geheimnis-Leak", async () => {
     // Bestand & Vollausgabe enthalten weder GEHEIM-M2 noch GEHEIM-B1
-    for (const pfad of ["/api/bestand", "/api/vollausgabe"]) {
+    const { qs: vaQsA } = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: R_A, mandantId: "m-a1" });
+    for (const pfad of ["/api/bestand", `/api/vollausgabe?${vaQsA}`]) {
       const r = await call(Z.daten, pfad, { token: T.leitung });
       expect(r.status, pfad).toBe(200);
       expect(r.text, `${pfad} vs M2`).not.toContain("GEHEIM-M2");

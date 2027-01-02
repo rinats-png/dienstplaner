@@ -268,23 +268,96 @@ export const FRIST_GRENZEN = Object.freeze({ min: 1, max: 600 });
    der Betriebseinstellung — fehlt sie, gilt die vorläufige Annahme der Ablage (24 Monate). Die Frist löscht nichts selbst. */
 const FRIST_FELDER = ["plandatenMonate", "stammdatenMonate", "gruendeMonate", "lohnunterlagenMonate", "planhistorieMonate"];
 
+const SPERR_STATUS_ERLAUBT = new Set(["aktiv", "aufgehoben", "abgelaufen"]);
+const SPERR_UMFANG_ERLAUBT = new Set(["betrieb", "datenklasse", "person", "vorgang"]);
+const SPERR_KLASSEN_ALIASSE = Object.freeze({
+  plan: Object.freeze(["plan", "plandaten", "plandatenMonate", "abweichungen", "erfassung", "einstempeln", "istEingefroren", "entwurfAbweichungen", "einsatzbereiche", "einsatzortAm", "aenderungen", "veroeffentlichung", "entwuerfe", "planNachtraege", "angeheftet"]),
+  stamm: Object.freeze(["stamm", "stammdaten", "stammdatenMonate", "personen"]),
+  grund: Object.freeze(["grund", "gruende", "gruendeMonate", "abwesenheiten", "krankmeldungen", "anfragen", "abgewiesen"]),
+  standort: Object.freeze(["standort", "gruende", "gruendeMonate", "einstempeln"]),
+  planerRueckgaengig: Object.freeze(["planerRueckgaengig"]),
+  moduldaten: Object.freeze(["moduldaten", "moduldatenMonate"]),
+  modulprotokoll: Object.freeze(["modulprotokoll", "modulprotokollMonate", "bereichsprotokoll"]),
+  uebergaben: Object.freeze(["uebergaben", "uebergabenMonate", "dienstbuch"]),
+  lohnunterlagen: Object.freeze(["lohnunterlagen", "lohnunterlagenMonate", "monatsabschluss"]),
+});
+const ALLE_SPERR_CODES_ERWEITERT = Object.freeze(Object.keys(SPERR_KLASSEN_ALIASSE));
+
 /**
- * Ist m.aufbewahrung wohlgeformt? Ohne Angabe, null oder 0 heißt „Vorgabe".
- * Sonst eine ganze Zahl in FRIST_GRENZEN — keine Brüche, nichts Negatives,
- * kein Infinity. zuletztGeraeumt: fehlt oder JJJJ-MM-TT.
+ * Ist m.aufbewahrung wohlgeformt? Ohne Angabe, null oder 0 heißt „Vorgabe"
+ * für die fünf Alt-/Kernfelder. Alle Block-3/4-Felder (inkl. der drei
+ * Tagesfelder gegen ihre Tagesgrenzen) sowie verschachtelte `loeschsperren`
+ * und `fristenHistorie` werden strukturell fail-closed geprüft.
+ * zuletztGeraeumt: fehlt oder JJJJ-MM-TT.
  * @returns {string|null} der Grund, oder null
  */
 export function aufbewahrungFehler(a) {
   if (a === undefined || a === null) return null;
   if (typeof a !== "object" || Array.isArray(a)) return "Aufbewahrung: kein Objekt.";
-  /* modulprotokollMonate (Frist des Modulprotokolls je Betrieb) gibt es nicht mehr (zweiter Opus-Review M1):
-     ein gespeicherter Altwert wirkt nicht und fällt beim nächsten Löschlauf weg. */
   for (const f of FRIST_FELDER) {
     const w = a[f];
     if (w === undefined || w === null || w === 0 || w === "") continue;
     const n = typeof w === "number" || (typeof w === "string" && /^\d+$/.test(w)) ? Number(w) : NaN;
     if (!Number.isInteger(n) || n < FRIST_GRENZEN.min || n > FRIST_GRENZEN.max)
       return `Aufbewahrung: ${f} muss eine ganze Zahl von ${FRIST_GRENZEN.min} bis ${FRIST_GRENZEN.max} Monaten sein.`;
+  }
+  for (const [k, def] of Object.entries(/** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN))) {
+    if (FRIST_FELDER.includes(k)) continue;
+    if (!Object.hasOwn(a, k)) continue;
+    const w = a[k];
+    if (def.typ === "boolean_fix") {
+      if (w !== undefined && w !== null && w !== true) {
+        return `Aufbewahrung: ${k} darf nicht deaktiviert werden.`;
+      }
+      continue;
+    }
+    if (w === undefined || w === null || w === "") continue;
+    const n = typeof w === "number" || (typeof w === "string" && /^\d+$/.test(w)) ? Number(w) : NaN;
+    const einheit = def.einheit === "tage" ? "Tagen" : "Monaten";
+    if (!Number.isInteger(n) || n < def.min || n > def.max) {
+      return `Aufbewahrung: ${k} muss eine ganze Zahl von ${def.min} bis ${def.max} ${einheit} sein.`;
+    }
+  }
+  if (Object.hasOwn(a, "loeschsperren") && a.loeschsperren !== undefined) {
+    if (!Array.isArray(a.loeschsperren)) return "Aufbewahrung: loeschsperren muss eine Liste sein.";
+    for (const sp of a.loeschsperren) {
+      if (!istObjekt(sp)) return "Aufbewahrung: Eintrag in loeschsperren ist kein Objekt.";
+      if (!SPERR_STATUS_ERLAUBT.has(sp.status)) return "Aufbewahrung: loeschsperren enthält einen ungültigen Status.";
+      if (!SPERR_UMFANG_ERLAUBT.has(sp.umfang)) return "Aufbewahrung: loeschsperren enthält einen ungültigen Umfang.";
+      if (!kalenderTagGueltig(sp.gueltigAb)) return "Aufbewahrung: loeschsperren enthält ein ungültiges gueltigAb-Datum.";
+      if (sp.gueltigBis !== undefined && sp.gueltigBis !== null
+          && (!kalenderTagGueltig(sp.gueltigBis) || sp.gueltigBis < sp.gueltigAb)) {
+        return "Aufbewahrung: loeschsperren enthält ein ungültiges gueltigBis-Datum.";
+      }
+      if (sp.status === "abgelaufen" && !sp.gueltigBis) {
+        return "Aufbewahrung: abgelaufene Löschsperre ohne gueltigBis.";
+      }
+      if (sp.status === "aufgehoben" && !kalenderTagGueltig(sp.aufgehobenAm)) {
+        return "Aufbewahrung: aufgehobene Löschsperre ohne gültiges aufgehobenAm-Datum.";
+      }
+      if (sp.datenklassen !== undefined && (!Array.isArray(sp.datenklassen) || sp.datenklassen.some((x) => typeof x !== "string"))) {
+        return "Aufbewahrung: loeschsperren.datenklassen muss eine Textliste sein.";
+      }
+      if (sp.bezugsIds !== undefined && (!Array.isArray(sp.bezugsIds) || sp.bezugsIds.some((x) => typeof x !== "string"))) {
+        return "Aufbewahrung: loeschsperren.bezugsIds muss eine Textliste sein.";
+      }
+    }
+  }
+  if (Object.hasOwn(a, "fristenHistorie") && a.fristenHistorie !== undefined) {
+    if (!Array.isArray(a.fristenHistorie)) return "Aufbewahrung: fristenHistorie muss eine Liste sein.";
+    for (const h of a.fristenHistorie) {
+      if (!istObjekt(h)) return "Aufbewahrung: Eintrag in fristenHistorie ist kein Objekt.";
+      if (h.version !== undefined && (!Number.isSafeInteger(h.version) || h.version < 1)) {
+        return "Aufbewahrung: fristenHistorie.version muss eine positive ganze Zahl sein.";
+      }
+      const zeitWert = h.zeitIso !== undefined ? h.zeitIso : h.zeitpunkt;
+      if (zeitWert !== undefined && (typeof zeitWert !== "string" || !Number.isFinite(Date.parse(zeitWert)))) {
+        return "Aufbewahrung: fristenHistorie enthält einen ungültigen Zeitstempel.";
+      }
+      if (h.aenderungen !== undefined && (!Array.isArray(h.aenderungen) || h.aenderungen.some((x) => !istObjekt(x)))) {
+        return "Aufbewahrung: fristenHistorie.aenderungen muss eine Objektliste sein.";
+      }
+    }
   }
   if (a.zuletztGeraeumt !== undefined && a.zuletztGeraeumt !== null
       && !kalenderTagGueltig(a.zuletztGeraeumt))
@@ -679,15 +752,24 @@ export function faelligePersonen(m, heuteIso) {
  *   warnung: (string|null)}}
  */
 export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE } = {}) {
-  const st = gesperrteStichtage(stichtage(m, heuteIso), gesperrt);
+  const halteCodes = aufbewahrungSperrenCodes(m, heuteIso);
+  const effektivGesperrt = halteCodes.size ? new Set([...gesperrt, ...halteCodes]) : gesperrt;
+  const st = gesperrteStichtage(stichtage(m, heuteIso), effektivGesperrt);
   const personen = personenBis(m, st.stamm);
-  const md = moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
+  const md = halteCodes.has("moduldaten")
+    ? { anzahl: 0, zurueckgehalten: 0, bewachvZurueckgehalten: 0, felder: {} }
+    : moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
   /* Löschlauf = kontrolliertes Löschverfahren: auch fristfällige Zuordnungen des Bereichsprotokolls (E-2-Klarstellung 2026-12-03). */
-  const mp = modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" });
+  const mp = halteCodes.has("modulprotokoll")
+    ? { faellig: 0, zurueckgehalten: 0, bereichsprotokoll: 0, rest: [] }
+    : modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" });
   const modulprotokoll = mp.faellig;
   /* Lohnunterlagen (W9-Lohn 1): Freeze exportierter Monate und abgelegte Lohnzeilen nur mit eigenem Stichtag — nie früher
      als die Plandaten. Ohne geprüfte Regel und Frist des Betriebs: null, es bleibt alles. */
-  const lohn = lohnSchutz(m, heuteIso, st.plan, regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG);
+  const lohnBasis = lohnSchutz(m, heuteIso, st.plan, regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG);
+  const lohn = halteCodes.has("lohnunterlagen")
+    ? { ...lohnBasis, stichtag: null, bleibt: () => true }
+    : lohnBasis;
   let lohnZurueck = 0;
 
   const plandaten = {};
@@ -746,7 +828,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   const abgewiesen = abschlussPersonenRaeumen(m.monatsabschluss, { grundStichtag: st.grund, lohnStichtag: lohn.stichtag }).entfernt;
   lohnZurueck += lohn.revisionenZurueck(m.monatsabschluss);
   /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2): fällig nach Datum (Monatsende + Nachfrist, planer-rueckgaengig.mjs). */
-  const planerRueckgaengig = gesperrt.has("planerRueckgaengig") ? 0 : rueckgaengigFaellig(m, heuteIso).faellig;
+  const planerRueckgaengig = effektivGesperrt.has("planerRueckgaengig") ? 0 : rueckgaengigFaellig(m, heuteIso).faellig;
   /* W198 (F31 b): Nachtragsprotokoll — Frist der Plandaten nach dem Tag der Zelle; Gründe ausgeschiedener (auch jetzt fälliger)
      Personen gehen. Nur, wenn der Betrieb das Feld trägt (sonst bytegleich: kein Zähler). */
   const nachtraege = Array.isArray(m[NACHTRAG_FELD])
@@ -755,7 +837,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   const planNachtraege = nachtraege ? nachtraege.entfernt + nachtraege.geleert : 0;
   /* W200 (A-8): Übergaben und Dienstbuch — gezählt nach dem (gesperrten) Stichtag der Plandaten; gelöscht nur mit geprüfter
      Regel, sonst zurückgehalten. Ohne fällige Einträge keine Angabe (Bericht bytegleich). */
-  const ueFaellig = Object.values(uebergabenFaellig(m, st.plan)).reduce((a, l) => a + l.length, 0);
+  const ueFaellig = halteCodes.has("uebergaben") ? 0 : Object.values(uebergabenFaellig(m, st.plan)).reduce((a, l) => a + l.length, 0);
   const ueGeprueft = regelGeprueft(regeln.uebergaben || UEBERGABEN_AUFBEWAHRUNG, { heute: String(heuteIso).slice(0, 10) });
   const uebergaben = ueGeprueft ? ueFaellig : 0;
 
@@ -872,10 +954,16 @@ export function raeumen(m, heuteIso, o = {}) {
  * @returns {{mandant: object, bericht: any}}
  */
 function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesperrt = KEINE_SPERRE, sperrVermerk = false, vermerkAus = undefined } = {}) {
+  /* S-9: Aktive Löschsperren (Top-Level `m.loeschsperren` und verschachtelt `m.aufbewahrung.loeschsperren`)
+     sperren betroffene Klassen bzw. den gesamten Betrieb fail-closed. */
+  const halteCodes = aufbewahrungSperrenCodes(m, heuteIso);
+  const effektivGesperrt = halteCodes.size ? new Set([...gesperrt, ...halteCodes]) : gesperrt;
   /* F23 (d), W179: Mit `sperrVermerk` (nur mit CENTRIC_LOESCHWEG_KONTROLLIERT, vom Aufrufer gesetzt) steht die Sperrmenge
      dieses Laufs als Codes in `aufbewahrung.zuletztGesperrt` — das Löschbuch übernimmt sie (loeschbuch.mjs, `ohne`), damit
      das Nachspielen nach einer Wiederherstellung nicht mehr löscht als dieser Lauf. Ohne: unverändert. */
-  const vermerk = sperrVermerk === true ? [...(vermerkAus || gesperrt)].filter((c) => SPERR_CODES.includes(c)).sort() : [];
+  const vermerk = sperrVermerk === true
+    ? [...new Set([...(vermerkAus || gesperrt), ...halteCodes])].filter((c) => SPERR_CODES.includes(c)).sort()
+    : [];
   /* S-9: Alle erweiterten, verschachtelten und individuellen Einträge in `m.aufbewahrung`
      (Block 3/4, Historie, Sperren, Altentscheidungen) bleiben beim Räumen vollständig erhalten;
      nur `zuletztGeraeumt` und ggf. `zuletztGesperrt` werden fortgeschrieben. */
@@ -887,17 +975,20 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     return aus;
   };
   /* regeln.lohnunterlagen: nur für Prüfungen; die Server-Wege übergeben keine (Rechtsprüfung offen). */
-  const plan = vorschau(m, heuteIso, { module, regeln, gesperrt });
+  const plan = vorschau(m, heuteIso, { module, regeln, gesperrt: effektivGesperrt });
   /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
-  const rueck = (/** @type {any} */ x) => (gesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
+  const rueck = (/** @type {any} */ x) => (effektivGesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
   /* Gespeicherte erweiterte/individuelle Fristen (einschl. modulprotokollMonate) bleiben erhalten;
      branchenmodule.mjs wertet modulprotokollMonate bis zur FN-32-Klärung weiterhin nicht aus. */
   /* Urlaubskonten (urlaubsfristen.mjs): Konto anonymisierter Personen entfällt, Freitexte mit der Frist der Gründe. */
-  const urlaub = (/** @type {any} */ x) => urlaubskontenBereinigen(x, { grundStichtag: plan.stichtage && plan.stichtage.grund, heute: heuteIso });
+  const urlaub = (/** @type {any} */ x) => urlaubskontenBereinigen(x, {
+    grundStichtag: effektivGesperrt.has("grund") ? null : (plan.stichtage && plan.stichtage.grund),
+    heute: heuteIso,
+  });
   /* Anheften (WP-I7 Teil 6, Review #602 B-1/C1): Die Karte „Person|Tag“ geht mit der Plandatenfrist wie die Einteilung selbst (nur nach
      Datum; Anonymisierung lässt den Schlüssel pseudonym, wie in abweichungen). Eine unlesbare Karte bleibt liegen (nie still löschen). */
   const angeheftetRaeumen = (/** @type {any} */ x, /** @type {string} */ stPlan) => {
-    if (!istObjekt(x.angeheftet)) return x;
+    if (effektivGesperrt.has("plan") || !istObjekt(x.angeheftet)) return x;
     let geaendert = false;
     const neuA = {};
     for (const [k, v] of Object.entries(x.angeheftet)) {
@@ -914,10 +1005,15 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     };
   }
   const st = plan.stichtage;
-  const lohn = lohnSchutz(m, heuteIso, st.plan, regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG);
+  const lohnBasis = lohnSchutz(m, heuteIso, st.plan, regeln.lohnunterlagen || LOHNUNTERLAGEN_AUFBEWAHRUNG);
+  const lohn = halteCodes.has("lohnunterlagen")
+    ? { ...lohnBasis, stichtag: null, bleibt: () => true }
+    : lohnBasis;
   const faellig = new Set(plan.personen.map((p) => p.id));
   /* Moduldaten (Personenfelder der Branchenmodule): fällige Schlüssel entfernen (nur geprüfte Regel, nur nach Datum). */
-  const md = moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
+  const md = halteCodes.has("moduldaten")
+    ? { anzahl: 0, zurueckgehalten: 0, bewachvZurueckgehalten: 0, felder: {} }
+    : moduldatenFaellig(m, heuteIso, module, regeln.moduldaten || MODULDATEN_AUFBEWAHRUNG);
   const moduldatenGeraeumt = Object.fromEntries(Object.entries(md.felder)
     .map(([f, raus]) => [f, Object.fromEntries(Object.entries(m[f]).filter(([k]) => !raus.has(k)))]));
 
@@ -1090,6 +1186,55 @@ function istBewachvEintrag(e) {
     || e.bewachv === true || e.bewachvFrist === true;
 }
 
+function kombinierteSperren(m, zusatz = undefined) {
+  const teile = [];
+  if (Array.isArray(zusatz)) teile.push(...zusatz);
+  if (istObjekt(m)) {
+    if (Array.isArray(m.loeschsperren)) teile.push(...m.loeschsperren);
+    if (istObjekt(m.aufbewahrung) && Array.isArray(m.aufbewahrung.loeschsperren)) {
+      teile.push(...m.aufbewahrung.loeschsperren);
+    }
+  }
+  if (!teile.length) return [];
+  const gesehen = new Set();
+  const raus = [];
+  for (const s of teile) {
+    if (!istObjekt(s)) continue;
+    const key = s.id !== undefined ? `${String(s.mandantId ?? "")}|${String(s.id)}|${String(s.status ?? "")}` : null;
+    if (key !== null && gesehen.has(key)) continue;
+    if (key !== null) gesehen.add(key);
+    raus.push(s);
+  }
+  return raus;
+}
+
+/**
+ * Liefert alle Klassen-Codes, die durch aktive Löschsperren (Top-Level
+ * `m.loeschsperren` oder verschachtelt `m.aufbewahrung.loeschsperren`) am
+ * Stichtag blockiert sind. Bei strukturell ungültiger Sperrenliste werden
+ * fail-closed sämtliche Klassen gesperrt.
+ * @param {any} m
+ * @param {string} heuteIso
+ * @returns {Set<string>}
+ */
+export function aufbewahrungSperrenCodes(m, heuteIso) {
+  if (!istObjekt(m)) return new Set();
+  const direktUngueltig = Object.hasOwn(m, "loeschsperren") && m.loeschsperren !== undefined && !Array.isArray(m.loeschsperren);
+  const nestUngueltig = istObjekt(m.aufbewahrung)
+    && Object.hasOwn(m.aufbewahrung, "loeschsperren")
+    && m.aufbewahrung.loeschsperren !== undefined
+    && !Array.isArray(m.aufbewahrung.loeschsperren);
+  if (direktUngueltig || nestUngueltig) return new Set(ALLE_SPERR_CODES_ERWEITERT);
+  const sperren = kombinierteSperren(m);
+  if (!sperren.length) return new Set();
+  const mandantId = m.id !== undefined ? String(m.id) : null;
+  const aus = new Set();
+  for (const [code, aliase] of Object.entries(SPERR_KLASSEN_ALIASSE)) {
+    if (sperrenFuer(sperren, aliase, heuteIso, { mandantId }).length > 0) aus.add(code);
+  }
+  return aus;
+}
+
 function sperrenFuer(sperren, aliase, heute, { mandantId = null, personId = null, vorgangId = null } = {}) {
   if (!Array.isArray(sperren) || !sperren.length) return [];
   const gesehen = new Set();
@@ -1208,9 +1353,7 @@ export function kommunikationFaellig(m, heuteIso, opts = {}) {
   const f = erweiterteFristen(eff.mandant);
   const grundStichtag = minusMonate(heute, f.gruendeMonate);
   const regeln = istObjekt(opts && opts.regeln) ? opts.regeln : {};
-  const sperren = Array.isArray(opts && opts.loeschsperren)
-    ? opts.loeschsperren
-    : (Array.isArray(m.loeschsperren) ? m.loeschsperren : []);
+  const sperren = kombinierteSperren(m, opts && opts.loeschsperren);
   const mandantId = m.id !== undefined ? String(m.id) : null;
   const listeVon = (feld) => (Array.isArray(m[feld]) ? m[feld] : []);
   const regelOk = (name, standardRegel = null) => {
@@ -1536,9 +1679,7 @@ export function branchenUndQualiFaellig(m, heuteIso, opts = {}) {
   const f = erweiterteFristen(eff.mandant);
   const module = Array.isArray(opts && opts.module) ? opts.module : BRANCHENMODULE;
   const regeln = istObjekt(opts && opts.regeln) ? opts.regeln : {};
-  const sperren = Array.isArray(opts && opts.loeschsperren)
-    ? opts.loeschsperren
-    : (Array.isArray(m.loeschsperren) ? m.loeschsperren : []);
+  const sperren = kombinierteSperren(m, opts && opts.loeschsperren);
   const mandantId = m.id !== undefined ? String(m.id) : null;
   const listeVon = (feld) => (Array.isArray(m[feld]) ? m[feld] : []);
   const hatSperre = (aliase, e = null) => sperrenFuer(sperren, aliase, heute, {

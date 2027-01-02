@@ -22,7 +22,7 @@ import { stat } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bestandLesenStreng } from "../server/lib/bestand.mjs";
 import { vorschau, stichtage, aufbewahrungFehler, bestaetigungenFaellig, kalenderTagGueltig } from "../server/lib/aufbewahrung.mjs";
-import { sicherungsPlan } from "../server/lib/datenschutzlauf.mjs";
+import { sicherungsPlan, sicherungsplanAusUmgebung } from "../server/lib/datenschutzlauf.mjs";
 import { kontingent } from "../server/lib/sicherungen.mjs";
 import { LOESCHREGELN, regelStatus, loeschtRegel, gesperrteArten } from "../server/lib/loeschregeln.mjs";
 import { altlinkBereinigenAb } from "../server/lib/kalender-altlinks.mjs";
@@ -36,9 +36,9 @@ const heuteBerlin = (/** @type {Date} */ d) => new Intl.DateTimeFormat("sv-SE", 
 
 /**
  * Zählt auf der Ablage unter `wurzel` (nur lesend).
- * @param {string} wurzel @param {{ heute: string, jetzt: Date, regeln?: Record<string, any> }} o
+ * @param {string} wurzel @param {{ heute: string, jetzt: Date, regeln?: Record<string, any>, env?: NodeJS.ProcessEnv | Record<string, string | undefined> }} o
  */
-export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
+export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN, env = process.env }) {
   const store = lesendeAblage(path.join(wurzel, "centric"));
   const gesperrt = gesperrteArten(regeln, heute);
   const darf = (/** @type {string} */ n) => loeschtRegel(regeln, n, heute);
@@ -94,7 +94,8 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
       const meta = await store.getMetadata(b.key).catch(() => null);
       eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: (meta && meta.metadata) || {} });
     }
-    const plan = sicherungsPlan(eintraege, jetzt);
+    const planAuswahl = sicherungsplanAusUmgebung(env.CENTRIC_RESTIC_STAFFEL);
+    const plan = sicherungsPlan(eintraege, jetzt, planAuswahl.gewahlterPlan);
     const vorlauf = new Set(eintraege.filter((e) => kontingent(e.meta) === "vorlauf").map((e) => e.key));
     const v = plan.weg.filter((k) => vorlauf.has(k)).length;
     const i = plan.weg.length - v;
@@ -178,7 +179,7 @@ export async function main(argv, { aus = (/** @type {string} */ s) => process.st
     const vorher = await abdruck(ein.eingabe);
     const jetzt = stichtag ? new Date(`${stichtag}T12:00:00Z`) : new Date();
     const heute = stichtag || heuteBerlin(jetzt);
-    const erg = await zaehlen(ein.wurzel, { heute, jetzt });
+    const erg = await zaehlen(ein.wurzel, { heute, jetzt, env });
     if ((await abdruck(ein.eingabe)) !== vorher)
       throw new ErkennungsFehler("Die Eingabe hat sich während des Laufs verändert — Ergebnis verworfen.", AUSGANG.FEHLER);
     aus(alsText(erg, heute));

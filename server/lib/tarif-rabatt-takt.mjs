@@ -40,6 +40,7 @@ import {
 } from "./preise.mjs";
 import { preisverwaltungSerialisiert } from "./preisverwaltung.mjs";
 import { tarifwechselAn } from "./schalter.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 import {
   wachstumsschutzBewerten,
   wachstumsschutzSchluessel,
@@ -328,6 +329,7 @@ export function wachstumsschutzTagesLauf(store, optionen = {}) {
             break;
           }
           if (!m || typeof m !== "object" || typeof m.id !== "string") continue;
+          if (!(await vertragLaufendFuerHintergrund(store, raum, m.id, stichtag))) continue;
           let key;
           try {
             key = wachstumsschutzSchluessel(raum, m.id);

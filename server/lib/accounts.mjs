@@ -1140,7 +1140,7 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
   const schluessel = mitgliedSchluessel(accountId, raum);
 
   return nacheinander(schluessel, async () => {
-    const vorhanden = await store.get(schluessel, { type: "json" }).catch(() => null);
+    const vorhanden = await store.get(schluessel, { type: "json" });
     /* Auch eine entzogene Mitgliedschaft steht im Weg: Sie ist der Beleg,
        dass es sie gab. Eine Wiederaufnahme ist ein eigener Vorgang — sie
        soll den Grabstein nicht stillschweigend überschreiben. */
@@ -1222,6 +1222,21 @@ export async function mitgliedschaftLesen(store, accountId, raum) {
 }
 
 /**
+ * Wie mitgliedschaftLesen, reicht aber Ablage- und JSON-Fehler weiter.
+ * Nur ein wirklich fehlender Datensatz (ENOENT) ergibt null.
+ * @returns {Promise<object|null>}
+ */
+export async function mitgliedschaftLesenStreng(store, accountId, raum) {
+  if (!accountId || typeof accountId !== "string") return null;
+  if (typeof raum !== "string" || !raum) return null;
+  const m = await store.get(mitgliedSchluessel(accountId, raum), { type: "json" });
+  if (!m) return null;
+  /* Der Datensatz muss zu der Frage passen, die gestellt wurde. */
+  if (m.accountId !== accountId || m.raum !== raum) return null;
+  return m;
+}
+
+/**
  * Alle Mitgliedschaften eines Accounts. Diese Liste beantwortet die Frage
  * „welche Arbeitsbereiche habe ich" — und sie darf niemals einem Betrieb
  * gezeigt werden: Dass jemand noch woanders arbeitet, ist seine Sache.
@@ -1265,7 +1280,9 @@ export async function mitgliedschaftenDesRaums(store, raum, wahl = {}) {
     const { blobs } = await store.list({ prefix: `${RAUMMITGLIED}${raum}:` });
     for (const b of blobs) {
       const accountId = b.key.slice(`${RAUMMITGLIED}${raum}:`.length);
-      const m = await mitgliedschaftLesen(store, accountId, raum);
+      const m = streng
+        ? await mitgliedschaftLesenStreng(store, accountId, raum)
+        : await mitgliedschaftLesen(store, accountId, raum);
       if (!m) continue;
       if (nurAktive && m.status !== "aktiv") continue;
       aus.push(m);

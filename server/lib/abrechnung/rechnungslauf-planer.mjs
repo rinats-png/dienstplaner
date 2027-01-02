@@ -34,6 +34,7 @@ import {
   autoRechnungslaufLiveFreigegeben,
   pruefeAutoRechnungslaufLive,
 } from "./abrechnung-freigaben.mjs";
+import { vertragLaufendFuerHintergrund } from "../vertragsstatus-ablage.mjs";
 
 /** Rückwärtskompatible Default-Konstante (`false`). Maßgeblich zur Laufzeit ist `betreiber-freigaben.mjs`. */
 export const AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN = false;
@@ -355,6 +356,7 @@ async function fehlerInWarteschlange(store, ausnahmeFn, { raum, mandantId, monat
  *   leaseTtlMs?: number,
  *   ausfuehrungsId?: string,
  *   uebernahme?: boolean,
+ *   vertragStore?: any,
  *   abbruch?: () => boolean,
  * }} [optionen]
  */
@@ -481,6 +483,10 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
         const stand = altLauf && istObjekt(altLauf.kunden) ? altLauf.kunden[key] : null;
         if (stand && ABGESCHLOSSEN_KUNDEN_STATUS.has(stand.status)) {
           eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: stand.status, rechnungsNr: stand.rechnungsNr || null, vorschau: true });
+          continue;
+        }
+        if (!(await vertragLaufendFuerHintergrund(optionen.vertragStore || store, k.raum, k.mandantId, faellig.stichtag))) {
+          eintraege.push({ raum: k.raum, mandantId: k.mandantId, status: RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN, grund: "vertrag_beendet", vorschau: true });
           continue;
         }
         if (typeof optionen.rechnungErstellenFn === "function") {
@@ -689,31 +695,35 @@ export async function rechnungslaufAusfuehren(store, optionen = {}) {
 
         let ergebnis;
         try {
-          const rohErg = await unterRaumsperre(k.raum, () => optionen.rechnungErstellenFn(k, {
-            monat,
-            modus,
-            vorschau: false,
-            stichtag: faellig.stichtag,
-            jetztIso,
-            ausfuehrungsId: checkpointVor.kundenAusfId,
-            wiederaufnahme: checkpointVor.wiederaufnahme,
-          }));
-          if (rohErg && rohErg.ok === true) {
-            ergebnis = {
-              ok: true,
-              status: rohErg.status === RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
-                ? RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
-                : RECHNUNGSLAUF_STATUS.ERSTELLT,
-              rechnungsNr: typeof rohErg.rechnungsNr === "string" ? sauberText(rohErg.rechnungsNr, 80) : null,
-            };
+          if (!(await vertragLaufendFuerHintergrund(optionen.vertragStore || store, k.raum, k.mandantId, faellig.stichtag))) {
+            ergebnis = { ok: true, status: RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN, rechnungsNr: null };
           } else {
-            const errCode = sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80);
-            ergebnis = {
-              ok: false,
-              code: errCode,
-              fehler: sauberText((rohErg && (rohErg.fehler || rohErg.meldung)) || "Rechnungserzeugung fehlgeschlagen.", 400),
-              wiederholbar: !(rohErg && rohErg.wiederholbar === false) && !istNichtWiederholbarerCode(errCode),
-            };
+            const rohErg = await unterRaumsperre(k.raum, () => optionen.rechnungErstellenFn(k, {
+              monat,
+              modus,
+              vorschau: false,
+              stichtag: faellig.stichtag,
+              jetztIso,
+              ausfuehrungsId: checkpointVor.kundenAusfId,
+              wiederaufnahme: checkpointVor.wiederaufnahme,
+            }));
+            if (rohErg && rohErg.ok === true) {
+              ergebnis = {
+                ok: true,
+                status: rohErg.status === RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
+                  ? RECHNUNGSLAUF_STATUS.UEBERSPRUNGEN
+                  : RECHNUNGSLAUF_STATUS.ERSTELLT,
+                rechnungsNr: typeof rohErg.rechnungsNr === "string" ? sauberText(rohErg.rechnungsNr, 80) : null,
+              };
+            } else {
+              const errCode = sauberText((rohErg && rohErg.code) || "RECHNUNGSLAUF_FEHLER", 80);
+              ergebnis = {
+                ok: false,
+                code: errCode,
+                fehler: sauberText((rohErg && (rohErg.fehler || rohErg.meldung)) || "Rechnungserzeugung fehlgeschlagen.", 400),
+                wiederholbar: !(rohErg && rohErg.wiederholbar === false) && !istNichtWiederholbarerCode(errCode),
+              };
+            }
           }
         } catch (e) {
           const errCode = sauberText((e && e.code) || "EXCEPTION", 80);
@@ -1270,6 +1280,7 @@ export function rechnungslaufTaktStatus() {
  *   leaseTtlMs?: number,
  *   ausfuehrungsId?: string,
  *   uebernahme?: boolean,
+ *   vertragStore?: any,
  *   abbruch?: () => boolean,
  *   logger?: { log?: Function, error?: Function },
  * }} [opt]

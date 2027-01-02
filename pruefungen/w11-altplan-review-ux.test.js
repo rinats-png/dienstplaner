@@ -29,7 +29,7 @@ const AKTIVER_STATUS = {
 const ID = "W11RevUxObj000000001";
 
 describe("W11-10: AltplanUploadPanel.jsx — keine falsche Sicherheit & explizite Prüfpflicht", () => {
-  it("markiert nach Abwesenheit in Zeile 1 alle Folgzeilen bei Dokumentfehlern als Prüfung nötig und sperrt Freigeben", () => {
+  it("markiert nach Abwesenheit in Zeile 1 alle Folgzeilen bei offenen Zuordnungen als Unklar (nicht Geprüft) und verlangt manuelle Bestätigung ohne Freigabe-Deadlock", () => {
     const html = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
@@ -64,20 +64,21 @@ describe("W11-10: AltplanUploadPanel.jsx — keine falsche Sicherheit & explizit
     }));
 
     expect(html).not.toMatch(/\bUrlaub\b/i);
-    expect(html).toContain("data-altplan-fehler-hinweis");
-    expect(html).toContain('role="alert"');
+    expect(html).toContain("data-altplan-zuordnung-offen-hinweis");
+    expect(html).not.toContain("data-altplan-fehler-hinweis");
     expect(html).toContain("Mehrdeutige Namenszuordnung(en)");
     expect(html).toContain("Unbekannte Person(en) in der Tabelle");
     expect(html).toContain("Unbekannte(r) Dienstcode(s)");
-    expect(html).toContain("Freigabe gesperrt");
-    expect(html).toContain("Prüfung nötig");
+    expect(html).not.toContain("Freigabe gesperrt");
+    expect(html).toContain("Unklar");
     expect(html).not.toContain(">Geprüft<");
     expect(html).not.toContain("Geschwärzte Zeile plausibel");
     expect(html).toMatch(/<span class="apv-kpi-zahl">0<\/span><span class="apv-kpi-label">Eindeutige Treffer<\/span>/);
-    expect(html).toMatch(/<span class="apv-kpi-zahl">2<\/span><span class="apv-kpi-label">Konflikte<\/span>/);
-    expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
+    expect(html).toMatch(/<span class="apv-kpi-zahl">2<\/span><span class="apv-kpi-label">Offene Unklarheiten<\/span>/);
+    expect(html).toContain("data-altplan-hinweise-bestaetigung");
+    expect(html).not.toMatch(/<input id="[^"]+" type="checkbox" disabled=""/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Freigeben für die bestätigte Übernahme"/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Zuordnungsvorschau ausdrücklich bestätigen"/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Zuordnung bestätigen \(lokal vormerken, noch nicht serverseitig gespeichert\)"/);
   });
 
   it("zeigt alle Warnungscodes inkl. OCR-/Lesbarkeits- und Besetzungshinweisen im Klartext und verlangt zweite Bestätigung", () => {
@@ -186,8 +187,9 @@ describe("W11-10: AltplanUploadPanel.jsx — keine falsche Sicherheit & explizit
     }));
     expect(htmlNurAbwesenheitFehler).not.toMatch(/\bUrlaub\b/i);
     expect(htmlNurAbwesenheitFehler).toContain('data-altplan-zeile-id="up-befund-1"');
-    expect(htmlNurAbwesenheitFehler).toMatch(/<span class="apv-kpi-zahl">1<\/span><span class="apv-kpi-label">Konflikte<\/span>/);
+    expect(htmlNurAbwesenheitFehler).toMatch(/<span class="apv-kpi-zahl">1<\/span><span class="apv-kpi-label">Offene Unklarheiten<\/span>/);
     expect(htmlNurAbwesenheitFehler).toMatch(/<span class="apv-kpi-zahl">1<\/span><span class="apv-kpi-label">Abwesenheit \(geschützt\)<\/span>/);
+    expect(htmlNurAbwesenheitFehler).toContain("data-altplan-hinweise-bestaetigung");
     expect(htmlNurAbwesenheitFehler).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Freigeben für die bestätigte Übernahme"/);
 
     const htmlLeerWarnung = renderToStaticMarkup(h(AltplanUploadPanel, {
@@ -277,7 +279,9 @@ describe("W11-10: AltplanUploadPanel.jsx — keine falsche Sicherheit & explizit
         lokaleAuswertung: { plausibel: false, plausibilitaet: { fehlerCodes: ["UNBEKANNTE_PERSON"], warnungCodes: [] } },
       },
     }));
-    expect(htmlFreigegebenFehler).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Vorschau abschließen &amp; Upload löschen \(Originaldatei sofort entfernen, kein Produktivplan geändert\)"/);
+    expect(htmlFreigegebenFehler).toContain("data-altplan-zuordnung-offen-hinweis");
+    expect(htmlFreigegebenFehler).not.toMatch(/<button[^>]*disabled=""[^>]*aria-label="Entwurfsvorschau laden \(vollständige serverseitige Prüfung\)"/);
+    expect(htmlFreigegebenFehler).toContain("Upload verwerfen");
   });
 
   it("wahrt ALTPLAN_UPLOAD_AN=false, Art.-9-Hinweise, Bestätigungs-Reset bei Sammelkorrektur und Crystal-1.5-Grenzen", () => {
@@ -423,8 +427,10 @@ describe("W11-10: AltplanUploadPanel.jsx — Render, Live-Region-Trennung & flac
       ["MEHRDEUTIGE_PERSON"],
       [],
     )).toMatchObject({
-      hatFehler: true,
-      fehlerTexte: ["Mehrdeutige Namenszuordnung(en)", "2 unbekannte Person(en)"],
+      hatFehler: false,
+      hatAufloesbareZuordnungen: true,
+      hatWarnungsPruefbedarf: true,
+      zuordnungsHinweisTexte: ["Mehrdeutige Namenszuordnung(en)", "2 unbekannte Person(en)"],
     });
 
     expect(berechneUploadPruefstatus(

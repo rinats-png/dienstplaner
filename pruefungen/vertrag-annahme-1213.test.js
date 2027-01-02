@@ -261,8 +261,9 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     vi.setSystemTime(new Date("2027-01-01T09:00:00Z"));
     const tNachStichtag = await leitung("va-r");
     const nachStichtag = await senden(tNachStichtag, zuruecknehmen);
-    expect(nachStichtag.status).toBe(409);
-    expect(nachStichtag.code).toBe("KEINE_OFFENE_KUENDIGUNG");
+    /* § 11/§ 12 (BE19): Nach Vertragsende (Exportfenster) sperrt das zentrale Gate jede Schreibaktion. */
+    expect(nachStichtag.status).toBe(403);
+    expect(nachStichtag.code).toBe("VERTRAGSENDE_NUR_LESEN");
 
     // Manipulierter Vertrag / falscher Status direkt in kuendigungZuruecknehmen: fail-closed
     expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-06", vertrag: { ...v, status: "abgeschlossen" }, vertretungsberechtigt: true }).status).toBe(503);

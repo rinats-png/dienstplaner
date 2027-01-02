@@ -33,6 +33,7 @@ import { darf, eigeneEinheit, einheitAm, schichtBereich } from "./rechte.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { zustellen, statusSchluessel as zustellStatusSchluessel, warteSchluessel as zustellWarteSchluessel } from "./versand.mjs";
 import { qaModusAktiv } from "./qa-raum.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 import {
   AUSFALLKETTE_AN,
   AUSFALLKETTE_ZUSTAENDE as Z,
@@ -880,6 +881,9 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
     const mit = await bestandLesenStreng(store, String(raum));
     const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
     if (!m || !istAusfallketteAktiv(m, masterAn)) return { kette, uebersprungen: true, schalterAus: true };
+    if (!(await vertragLaufendFuerHintergrund(store, raum, mandantId, betriebstag(jetzt)))) {
+      return { kette, uebersprungen: true, schalterAus: true };
+    }
     const konfig = ausfallketteKonfig(m);
 
     // C-07: Nach Tages- oder Monatsgrenze keine Weiterleitung mehr für vergangene Tage / abgeschlossene Monate.
@@ -1420,6 +1424,10 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     if (!eintrag.faelligAt) continue;
     const faelligMs = Date.parse(eintrag.faelligAt);
     if (!Number.isFinite(faelligMs) || faelligMs > jetztMs) continue;
+    if (!(await vertragLaufendFuerHintergrund(store, eintrag.raum, eintrag.mandantId, betriebstag(jetzt)))) {
+      uebersprungen++;
+      continue;
+    }
 
     // Atomarer Claim per setJSONWennNeu (wie versand.mjs): höchstens ein Worker führt diesen Versionsschritt aus.
     const cKey = claimSchluessel(eintrag.raum, eintrag.mandantId, eintrag.ketteId, eintrag.erwarteteVersion);

@@ -12,6 +12,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { aufbauen } from "./hilfen/szenario.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 const RAUM = "r-v21-kuendigt", NACHBAR = "r-v21-bleibt";
@@ -108,9 +109,12 @@ describe("Export je Rolle und je Betrieb", () => {
 
   it("zwei Betriebe eines Raums: Sitzung und Schlüssel liefern nur den eigenen, auch Nachweise und Planhistorie", async () => {
     const sk1 = await schluessel(T.leitung), sk2 = await schluessel(T.leitung2);
+    const va1 = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: RAUM, mandantId: "m1" });
+    const va2 = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: RAUM, mandantId: "m2" });
     for (const [wer, token, eigen, fremd] of [["Leitung 1", T.leitung, "m1", "m2"], ["Leitung 2", T.leitung2, "m2", "m1"],
       ["Schlüssel 1", sk1, "m1", "m2"], ["Schlüssel 2", sk2, "m2", "m1"]]) {
-      const v = await lesen("/api/vollausgabe", token);
+      const pfad = wer === "Leitung 1" ? `/api/vollausgabe?${va1.qs}` : wer === "Leitung 2" ? `/api/vollausgabe?${va2.qs}` : "/api/vollausgabe";
+      const v = await lesen(pfad, token);
       expect(v.status, `${wer}: ${JSON.stringify(v.daten)}`).toBe(200);
       expect(v.daten.bestand.mandanten.map((m) => m.id), wer).toEqual([eigen]);
       const text = JSON.stringify(v.daten);
@@ -128,12 +132,13 @@ describe("Fehlerfälle beim Export", () => {
     await schreiben(raum, [{ ...haus1(), abweichungen: { "am|2026-10-05": "F" } }]);
     const t = await zugang(raum, "leitung", "al");
     const sk = await schluessel(t);
+    const vaDefekt = await vollausgabeFreigabeEinrichten(Z.laden(), { raum, mandantId: "m1" });
     expect((await lesen("/api/vollausgabe", sk)).status).toBe(200);
     const name = dateiname(`scherbe:${raum}:m1:2026-10`);
     const datei = (await readdir(Z.wurzel, { recursive: true })).find((f) => path.basename(f).startsWith(name));
     expect(datei, "Scherbe gefunden").toBeTruthy();
     await writeFile(path.join(Z.wurzel, datei), "{kaputt");
-    for (const [wer, pfad, token] of [["Leitung", "/api/vollausgabe", t], ["Schlüssel", "/api/vollausgabe", sk],
+    for (const [wer, pfad, token] of [["Leitung", `/api/vollausgabe?${vaDefekt.qs}`, t], ["Schlüssel", "/api/vollausgabe", sk],
       ["Auskunft", "/api/auskunft?person=am", t]]) {
       const r = await lesen(pfad, token);
       expect(r.status, wer).toBe(503);
@@ -252,7 +257,8 @@ describe("Export: unlesbare Einsatznachweise ergeben keinen Teilexport", () => {
     await Z.laden().setJSON(H.nachweisSchluessel(raum, "m1"), { v: 1, mandantId: "m1", eintraege: [{ id: "NACHWEIS-DEFEKT", personId: "am" }] });
     const t = await zugang(raum, "leitung", "al");
     const sk = await schluessel(t);
-    for (const [wer, pfad, token] of [["Leitung", "/api/vollausgabe", t], ["Schlüssel", "/api/vollausgabe", sk], ["Auskunft", "/api/auskunft?person=am", t]]) {
+    const vaNw = await vollausgabeFreigabeEinrichten(Z.laden(), { raum, mandantId: "m1" });
+    for (const [wer, pfad, token] of [["Leitung", `/api/vollausgabe?${vaNw.qs}`, t], ["Schlüssel", "/api/vollausgabe", sk], ["Auskunft", "/api/auskunft?person=am", t]]) {
       const r = await lesen(pfad, token);
       expect(r.status, `${wer} (heil)`).toBe(200);
       /* Die Vollausgabe nennt die Nachweise, die Auskunft der Leitung zählt sie ohne Namen Dritter. */
@@ -260,7 +266,7 @@ describe("Export: unlesbare Einsatznachweise ergeben keinen Teilexport", () => {
     }
     /* Die Ablage ist da, hat aber nicht die erwartete Form. */
     await Z.laden().setJSON(H.nachweisSchluessel(raum, "m1"), { v: 1, mandantId: "m1", eintraege: "kaputt" });
-    for (const [wer, pfad, token] of [["Leitung", "/api/vollausgabe", t], ["Schlüssel", "/api/vollausgabe", sk], ["Auskunft", "/api/auskunft?person=am", t]]) {
+    for (const [wer, pfad, token] of [["Leitung", `/api/vollausgabe?${vaNw.qs}`, t], ["Schlüssel", "/api/vollausgabe", sk], ["Auskunft", "/api/auskunft?person=am", t]]) {
       const r = await lesen(pfad, token);
       expect(r.status, `${wer}: ${JSON.stringify(r.daten).slice(0, 200)}`).toBe(503);
       expect(JSON.stringify(r.daten), wer).not.toContain("Zzmarke-");
@@ -270,7 +276,7 @@ describe("Export: unlesbare Einsatznachweise ergeben keinen Teilexport", () => {
     expect(sich.daten.code).toBe("SICHERUNG_FEHLGESCHLAGEN");
     /* Gegenprobe: fehlt die Ablage ganz, ist das kein Fehler (kein Nachweis vorhanden). */
     await Z.laden().delete(H.nachweisSchluessel(raum, "m1"));
-    expect((await lesen("/api/vollausgabe", t)).status).toBe(200);
+    expect((await lesen(`/api/vollausgabe?${vaNw.qs}`, t)).status).toBe(200);
   }, LIMIT);
 });
 

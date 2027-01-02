@@ -10,7 +10,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { erfassungAn, loeschungenVermerken, raumTor } from "../lib/loeschbuch.mjs";
 import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
-import { importAn, planmusterAn, vertragsdatenAn } from "../lib/schalter.mjs";
+import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 import { besitzAus, vorgangHolen } from "../lib/import/vorgaenge.mjs";
 import { planhistorieTage } from "../lib/import/planmuster.mjs";
@@ -39,7 +39,16 @@ export default async function planhistorieBehandeln(req) {
   if (req.method !== "GET" && req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "GET, POST" } });
   if (req.method === "POST" && !herkunftErlaubt(req)) return fehler(403, "HERKUNFT", "Diese Anfrage kommt nicht von der Anwendung.");
   try {
-    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    const lese = await arbeitssitzungLesen(req, { store: store() });
+    if (lese.vertragsSperre) {
+      return antwort({
+        fehler: lese.vertragsSperre.fehler,
+        code: lese.vertragsSperre.code,
+        ...(lese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(lese.vertragsSperre.exportEnde ? { exportEnde: lese.vertragsSperre.exportEnde } : {}),
+      }, lese.vertragsSperre.status);
+    }
+    const s = lese.sitzung;
     if (!s) return fehler(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
     const verboten = () => fehler(403, "KEINE_BERECHTIGUNG", "Historische Dienstpläne sieht und verwaltet nur die Leitung.");
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true
@@ -68,7 +77,7 @@ export default async function planhistorieBehandeln(req) {
         zweck: "export",
         quelle: "sitzung",
         heute,
-        schalterAn: vertragsdatenAn(),
+        schalterAn: true,
       });
       if (!zug.erlaubt) {
         return antwort({
@@ -101,10 +110,10 @@ export default async function planhistorieBehandeln(req) {
         raum: s.bestand,
         mandantId: String(m.id),
         rolle,
-        zweck: "loeschung_recht",
+        zweck: "schreiben",
         quelle: "sitzung",
         heute: heuteBerlin(),
-        schalterAn: vertragsdatenAn(),
+        schalterAn: true,
       });
       if (!zugL.erlaubt) return fehler(zugL.status, zugL.code || "VERTRAG_UNLESBAR", zugL.grund);
       const idDa = rumpf.id !== undefined && rumpf.id !== null;
@@ -139,7 +148,7 @@ export default async function planhistorieBehandeln(req) {
       zweck: "schreiben",
       quelle: "sitzung",
       heute: heuteBerlin(),
-      schalterAn: vertragsdatenAn(),
+      schalterAn: true,
     });
     if (!zugS.erlaubt) {
       return antwort({

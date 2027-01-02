@@ -143,12 +143,15 @@ export function feedPersonGilt(bestand, eintrag, heute = heuteBerlin()) {
   return typeof rolle === "string" && rolleBekannt(rolle) && rolle !== "betreiber" && rolle !== "kunde";
 }
 
-/** Ein Löschen mit Fehlerprotokoll (ohne Geheimnis im Text). */
+/** Ein Löschen mit Fehlerprotokoll (ohne Geheimnis im Text).
+ * @returns {Promise<boolean>} */
 async function loeschProtokolliert(schluessel, ort, k = null) {
   try {
     await store().delete(schluessel);
+    return true;
   } catch (e) {
     await protokoll("fehler", k, ort, String(e && e.message || e).slice(0, 200)).catch(() => {});
+    return false;
   }
 }
 
@@ -173,22 +176,27 @@ async function feedEndgueltigWiderrufen(h, eintrag, k = null) {
   }
 }
 
+/** @returns {Promise<boolean>} */
 async function feedWiderrufen(h, k = null) {
-  await loeschProtokolliert(`feed:${h}`, "kalender/widerruf-feed", k);
-  await loeschProtokolliert(`feeddaten:${h}`, "kalender/widerruf-feeddaten", k);
+  const feedWeg = await loeschProtokolliert(`feed:${h}`, "kalender/widerruf-feed", k);
+  const datenWeg = await loeschProtokolliert(`feeddaten:${h}`, "kalender/widerruf-feeddaten", k);
+  return feedWeg && datenWeg;
 }
 
 /** Alle sicher eigenen Feeds außer `behalten` widerrufen — aktiver Index,
     mitgeschicktes Geheimnis, Altfeeds aus der Zeit vor dem Index.
     Hinweis: Unindizierte Altfeeds vor Commit 3 liegen unter `feed:<hash>`
     ohne Raumpraefix; daher bleibt der Abgleich über `feed:` mit strengem
-    `gehoertMir(eintrag, b)` bis zu einer Schlüsselmigration nötig. */
+    `gehoertMir(eintrag, b)` bis zu einer Schlüsselmigration nötig.
+ * @returns {Promise<{weg: number, fehler: number}>} */
 async function eigeneFeedsWiderrufen(b, behalten = null, zusaetzlich = null, k = null) {
   const ziele = new Set();
+  let fehler = 0;
   try {
     const index = await store().get(indexSchluessel(b), { type: "json" });
     if (index && index.hash) ziele.add(index.hash);
   } catch (e) {
+    fehler++;
     await protokoll("fehler", k, "kalender/eigen-index", String(e && e.message || e).slice(0, 200)).catch(() => {});
   }
   if (zusaetzlich) ziele.add(zusaetzlich);
@@ -196,6 +204,7 @@ async function eigeneFeedsWiderrufen(b, behalten = null, zusaetzlich = null, k =
   try {
     ({ blobs: altBlobs } = await store().list({ prefix: "feed:" }));
   } catch (e) {
+    fehler++;
     await protokoll("fehler", k, "kalender/eigen-liste", String(e && e.message || e).slice(0, 200)).catch(() => {});
   }
   for (const x of altBlobs || []) ziele.add(x.key.slice(5));
@@ -204,12 +213,16 @@ async function eigeneFeedsWiderrufen(b, behalten = null, zusaetzlich = null, k =
     if (!h || h === behalten) continue;
     let eintrag = null;
     try { eintrag = await store().get(`feed:${h}`, { type: "json" }); }
-    catch (e) { await protokoll("fehler", k, "kalender/eigen-lesen", String(e && e.message || e).slice(0, 200)).catch(() => {}); continue; }
+    catch (e) {
+      fehler++;
+      await protokoll("fehler", k, "kalender/eigen-lesen", String(e && e.message || e).slice(0, 200)).catch(() => {});
+      continue;
+    }
     if (!gehoertMir(eintrag, b)) continue;               // fremd oder mehrdeutig: unangetastet
-    await feedWiderrufen(h, k);
-    weg++;
+    if (await feedWiderrufen(h, k)) weg++;
+    else fehler++;
   }
-  return weg;
+  return { weg, fehler };
 }
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
 
@@ -677,7 +690,11 @@ async function behandeln(req, anteil) {
       await store().setJSON(`feed:${neu}`, { bestand: b.raum, mandantId: b.mandantId, personId: b.personId, seit, herkunft });
       await store().setJSON(indexSchluessel(b), { hash: neu, seit });
       /* „alt" nur, wenn es nachweislich der eigenen Person gehört (gehoertMir). */
-      await eigeneFeedsWiderrufen(b, neu, typeof alt === "string" && alt ? hash(alt) : null, kennung(req, s));
+      const widerruf = await eigeneFeedsWiderrufen(b, neu, typeof alt === "string" && alt ? hash(alt) : null, kennung(req, s));
+      if (widerruf.fehler > 0) {
+        return antwort({ ok: false, fehler: "Der Widerruf konnte nicht gespeichert werden.",
+          text: "Der bisherige Kalender-Verweis könnte weiter gültig sein. Bitte versuche es gleich noch einmal." }, 503);
+      }
       return antwort({ ok: true, geheim,
         verweis: `${url.origin}/kalender/feed/${geheim}.ics` });
     }
@@ -713,8 +730,13 @@ async function behandeln(req, anteil) {
          eigenes Geheimnis und eigene Altfeeds. Ein fremdes oder unbekanntes
          Geheimnis bleibt ohne Wirkung — die Antwort ist immer dieselbe. */
       const { geheim } = r.daten;
-      await eigeneFeedsWiderrufen(b, null, typeof geheim === "string" && geheim ? hash(geheim) : null, kennung(req, s));
-      await loeschProtokolliert(indexSchluessel(b), "kalender/loeschen-index", kennung(req, s));
+      const k = kennung(req, s);
+      const res = await eigeneFeedsWiderrufen(b, null, typeof geheim === "string" && geheim ? hash(geheim) : null, k);
+      const indexWeg = await loeschProtokolliert(indexSchluessel(b), "kalender/loeschen-index", k);
+      if (res.fehler > 0 || !indexWeg) {
+        return antwort({ ok: false, fehler: "Der Widerruf konnte nicht gespeichert werden.",
+          text: "Der Kalender-Verweis könnte weiter gültig sein. Bitte versuche es gleich noch einmal." }, 503);
+      }
       return antwort({ ok: true });
     }
 

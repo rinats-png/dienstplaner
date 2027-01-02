@@ -1155,13 +1155,13 @@ describe("5. Export- & Audit-Abwehr, Sicherungsschlüssel-Isolation & Support-Fr
     }
     expect((await httpAnfrage("/api/vollausgabe", { methode: "GET", token: betreiberGlobal.token })).status).toBe(403);
 
-    /* § 13: Bei aktivem CENTRIC_VERTRAGSDATEN wird eine interaktive Kunden-Vollausgabe ohne Freigaberichtlinie abgewiesen. */
+    /* § 13 / W35-31: Ohne serverseitig vom Betreiber hinterlegte Exportfreigabe wird eine interaktive Kunden-Vollausgabe abgewiesen. */
     const vaOhneFreigabe = await httpAnfrage(`/api/vollausgabe?bestand=${RAUM_BETA}&mandantId=${MANDANTEN.B1.id}`, {
       methode: "GET",
       token: rollenTokens.A1.leitung.token,
     });
     expect(vaOhneFreigabe.status).toBe(403);
-    expect(vaOhneFreigabe.code).toBe("PROFIL_UNGUELTIG");
+    expect(vaOhneFreigabe.code).toBe("BETREIBER_FREIGABE_FEHLT");
 
     /* Mit gültiger Pilot-Richtlinie und Freigabeparametern erhält Leitung A1 ausschließlich m-w11-a1 (nicht Nachbar m-w11-a2 im selben Raum!). */
     const { vertragAnlegen } = await import("../server/lib/vertragsstatus.mjs");
@@ -1196,6 +1196,17 @@ describe("5. Export- & Audit-Abwehr, Sicherungsschlüssel-Isolation & Support-Fr
     expect(vtA1.ok, JSON.stringify(vtA1)).toBe(true);
     await vertragSchreiben(laden(), vtA1.vertrag, { zustandVerz, pfeffer: process.env.CENTRIC_PFEFFER });
 
+    const { vollausgabeFreigabeEinrichten } = await import("./hilfen/vollausgabe-freigabe.mjs");
+    const { bestaetigtAm: bestaetigtA1 } = await vollausgabeFreigabeEinrichten(laden(), {
+      raum: RAUM_ALPHA,
+      mandantId: MANDANTEN.A1.id,
+      berechtigtePersonId: "exp-w11-a1",
+      betreiberRef: "op-ticket-w11-1",
+      bestaetigungsRef: "call-w11-1",
+      primaerKanal: "email",
+      bestaetigungsKanal: "telefon",
+      nurFreigabe: true,
+    });
     const vaParams = new URLSearchParams({
       bestand: RAUM_BETA,
       mandantId: MANDANTEN.B1.id,
@@ -1206,6 +1217,7 @@ describe("5. Export- & Audit-Abwehr, Sicherungsschlüssel-Isolation & Support-Fr
       bestaetigungsKanal: "telefon",
       zweiterKontaktwegBestaetigt: "true",
       bestaetigungsRef: "call-w11-1",
+      bestaetigtAm: bestaetigtA1,
     });
     const vaLt = await httpAnfrage(`/api/vollausgabe?${vaParams.toString()}`, {
       methode: "GET",

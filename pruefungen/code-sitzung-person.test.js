@@ -21,6 +21,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { aufbauen, tSchluessel } from "./hilfen/szenario.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 let Z;
@@ -296,8 +297,12 @@ describe("V-5: Anmeldung mit dem Code einer ausgeschiedenen Person", () => {
 
   it("Gegenprobe: dieselben Wege mit einer aktiven Person sind erreichbar (200)", async () => {
     const a = await anmelden("bl", "leitung");
+    const { qs: vaQs } = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: RAUM_V5, mandantId: "m1" });
     const aus = {};
-    for (const pfad of PFADE) aus[pfad] = (await Z.bearer(Z.daten, pfad, a.daten.token)).status;
+    for (const pfad of PFADE) {
+      const ziel = pfad === "/api/vollausgabe" ? `/api/vollausgabe?${vaQs}` : pfad;
+      aus[pfad] = (await Z.bearer(Z.daten, ziel, a.daten.token)).status;
+    }
     expect(Object.values(aus), JSON.stringify(aus)).toEqual([200, 200, 200]);
   }, LIMIT);
 });

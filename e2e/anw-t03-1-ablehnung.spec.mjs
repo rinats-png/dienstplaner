@@ -100,13 +100,20 @@ async function ausgangslage(D) {
 
 async function tagOeffnen(page, D) {
   const zellen = page.locator(`[role=gridcell][aria-label*="${fLang(D)}"]`);
-  if (await zellen.count()) await zellen.last().click();             // unterste Zeile: der Plan ist dabei gescrollt
-  else {
+  if ((page.viewportSize()?.width ?? 0) > 820) {
+    await expect(zellen.last()).toBeVisible();
+    await zellen.last().click();                                     // unterste Zeile: der Plan ist dabei gescrollt
+  } else {
     const tagBtn = page.getByRole("button", { name: new RegExp(`^${Number(D.slice(8))}\\. ${DOW_LANG[wtag(D)]}`) }).first();
-    if (!(await tagBtn.isVisible().catch(() => false))) {
-      await page.getByRole("button", { name: "Nächste Woche" }).first().click();
+    const naechsteWoche = page.getByRole("button", { name: "Nächste Woche" }).first();
+    await expect(zellen.first().or(tagBtn).or(naechsteWoche)).toBeVisible();
+    if (await zellen.count()) await zellen.last().click();           // unterste Zeile: der Plan ist dabei gescrollt
+    else {
+      if (!(await tagBtn.isVisible().catch(() => false))) {
+        await naechsteWoche.click();
+      }
+      await tagBtn.click();
     }
-    await tagBtn.click();
   }
   const blatt = page.getByRole("dialog", { name: fLang(D) });
   await expect(blatt).toBeVisible();

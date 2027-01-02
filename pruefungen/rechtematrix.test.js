@@ -75,8 +75,8 @@ const SITZ = {
 };
 const PFADE = {
   ...Object.fromEntries(Object.entries(SITZ).map(([k, s]) => [k, () => bestandFuerRolle(bestand(), s)])),
-  "VA-LT": () => vollausgabeBetrieb(bestand(), SITZ.LT).betrieb,
-  "VA-SK": () => vollausgabeBetrieb(bestand(), { nurSicherung: true, mandantId: "m1" }).betrieb,
+  "VA-LT": () => vollausgabeBetrieb(bestand(), SITZ.LT, { freigabePflicht: false }).betrieb,
+  "VA-SK": () => vollausgabeBetrieb(bestand(), { nurSicherung: true, mandantId: "m1" }, { freigabePflicht: false }).betrieb,
 };
 const SPALTEN = ["MA", "BR", "SV", "PL", "LT", "BT", "VA-LT", "VA-SK"];
 

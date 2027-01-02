@@ -721,9 +721,9 @@ describe("Sitzungen aus Zugangscodes bleiben unberührt", () => {
       expect(e).toEqual({ ok: true, art: "legacy" });
       /* Seit SI-P2 liest die Prüfung einer personengebundenen Code-Sitzung
          den Zugang (gesperrt?) und den Bestand (Person noch gültig?; hier über den
-         Lader) — sonst
+         Lader), seit BE19 (§ 11) zudem den Vertragsstatus (`vertrag:`) — sonst
          nichts. Account, Mitgliedschaft und Lauf bleiben tabu. */
-      expect(gesehen.every((g) => g.startsWith("konto:") || g === "konten")).toBe(true);
+      expect(gesehen.every((g) => g.startsWith("konto:") || g === "konten" || g.startsWith("vertrag:"))).toBe(true);
       for (const praefix of ["account:", "kontoId:", "mitglied:", "mitgliedlauf:",
         "kern:", "raummitglied:"]) {
         expect(gesehen.filter((g) => g.includes(praefix)), praefix).toEqual([]);

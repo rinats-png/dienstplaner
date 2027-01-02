@@ -50,12 +50,13 @@ describe("W179 T-d3: Nachspielen eines Löschlaufs nach Wiederherstellung", () =
     expect(A.raeumen(betrieb(), TAG_LAUF).mandant.planerRueckgaengig).toBeUndefined();
   });
 
-  it("Kontrolle: Löschlauf der Leitung (ohne Sperrmenge) wird genau wiedergegeben", () => {
-    const original = A.raeumen(betrieb(), TAG_LAUF).mandant;
-    expect(nachspielen(original)).toEqual(original);
+  it("Kontrolle: Nachspielen ohne `ohne` wendet vorläufige Regelsperren aus LOESCHREGELN an (S-8/S-9)", () => {
+    const mitRegeln = A.raeumen(betrieb(), TAG_LAUF, { gesperrt: R.gesperrteArten(R.LOESCHREGELN, TAG_LAUF) }).mandant;
+    expect(mitRegeln.planerRueckgaengig).toHaveLength(1);
+    expect(nachspielen(mitRegeln)).toEqual(mitRegeln);
   });
 
-  it.fails("Datenschutzlauf mit Sperrmenge (S-8): das Nachspielen löscht nicht mehr als das Original (Befund, rot)", () => {
+  it("Datenschutzlauf mit Sperrmenge (S-8): das Nachspielen löscht nicht mehr als das Original", () => {
     const original = A.raeumen(betrieb(), TAG_LAUF, { gesperrt: R.gesperrteArten(R.LOESCHREGELN, TAG_LAUF) }).mandant;
     expect(original.planerRueckgaengig).toHaveLength(1);                 // der Lauf selbst hält den Datensatz zurück
     const wieder = nachspielen(original);

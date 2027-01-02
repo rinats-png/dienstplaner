@@ -173,6 +173,9 @@ S1_BYTES="$(status_feld "$T/status/status.json" bytes)"
 [[ "$(grep -c "^POST /ping/$PING_ID [1-9]" "$PINGS")" -eq 1 ]] || fehl "T2: Erfolgs-Ping fehlt"
 [[ "$(grep -c "/fail" "$PINGS")" -eq 0 ]] || fehl "T2: unerwarteter Fail-Ping"
 ok "T2 Sicherung 1: $S1_DATEIEN Dateien, $S1_BYTES Bytes, Snapshot ${S1_ID:0:8}; Start- und Erfolgs-Ping angekommen"
+grep -q "restic forget --prune übersprungen" "$AUS/t2-sicherung-1.txt" ||
+  fehl "T2: restic forget --prune wurde trotz fehlender probe-status.json nicht übersprungen"
+ok "T2 fail-closed: ohne probe-status.json wurde restic forget --prune übersprungen"
 cat "$T/status/status.json"
 
 # Klasse C und flüchtige Präfixe dürfen nicht in der Sicherung sein
@@ -182,6 +185,12 @@ LOKAL1="$(find "$T/status/lokal" -mindepth 1 -maxdepth 1 -type d -name 'centric-
   fehl "Klasse C gesichert"
 ! find "$LOKAL1/daten" -name 't%3A*' -o -name 'token%3A*' | grep -q . || fehl "flüchtige Schlüssel gesichert"
 ok "Klasse C (takt, accountsitzungen) sowie t:/token: nicht in der Sicherung"
+
+# === T2b Erstprobe vor T3 (Voraussetzung für restic forget --prune) =========
+lauf t2b-probe-vor-prune 0 "$SICH/wiederherstellung-probe.sh" "$KONFIG"
+[[ "$(status_feld "$T/status/probe-status.json" ergebnis)" == "ok" && "$(status_feld "$T/status/probe-status.json" healthy)" == "ja" ]] ||
+  fehl "T2b: probe-status nicht ok/healthy"
+ok "T2b Erstprobe vor T3 bestanden (probe-status.json gültig, Prune freigegeben)"
 
 # === T3 Aufbewahrung =========================================================
 mkdir -m 700 "$T/kuenstlich"
@@ -222,6 +231,8 @@ mapfile -t LOKALE < <(find "$T/status/lokal" -mindepth 1 -maxdepth 1 -type d -na
 ok "T4 nach drei Läufen genau 2 lokale Kopien (${LOKALE[*]})"
 
 # === T5 Wiederherstellungsprobe, neuester Snapshot ===========================
+PROBE_START_VORHER="$(zaehle "POST /ping/$PROBE_ID/start 0")"
+PROBE_OK_VORHER="$(grep -c "^POST /ping/$PROBE_ID [1-9]" "$PINGS" || true)"
 lauf t5-probe 0 "$SICH/wiederherstellung-probe.sh" "$KONFIG"
 grep -q "Manifest-Abgleich: $S3_DATEIEN gleich, 0 abweichend, 0 fehlend, 0 überzählig" "$AUS/t5-probe.txt" ||
   fehl "T5: Manifest-Abgleich nicht '$S3_DATEIEN gleich, 0 abweichend, 0 fehlend'"
@@ -230,7 +241,7 @@ cat "$P"
 [[ "$(status_feld "$P" ergebnis)" == "ok" && "$(status_feld "$P" healthy)" == "ja" ]] || fehl "T5: probe-status nicht ok/healthy"
 [[ "$(status_feld "$P" bestaende_lesbar)" == "3" && "$(status_feld "$P" konten)" == "4" ]] || fehl "T5: Bestände/Konten nicht 3/4"
 [[ "$(status_feld "$P" snapshot_id)" == "$S3_ID"* || "$S3_ID" == "$(status_feld "$P" snapshot_id)"* ]] || fehl "T5: nicht der neueste Snapshot"
-[[ "$(zaehle "POST /ping/$PROBE_ID/start 0")" -eq 1 && "$(grep -c "^POST /ping/$PROBE_ID [1-9]" "$PINGS")" -eq 1 ]] ||
+[[ "$(zaehle "POST /ping/$PROBE_ID/start 0")" -eq $((PROBE_START_VORHER + 1)) && "$(grep -c "^POST /ping/$PROBE_ID [1-9]" "$PINGS")" -eq $((PROBE_OK_VORHER + 1)) ]] ||
   fehl "T5: Probe-Pings fehlen"
 [[ -z "$(find "$T/status/probe" -mindepth 1 -print -quit)" ]] || fehl "T5: Arbeitsordner nicht aufgeräumt"
 docker ps -a --format '{{.Names}}' | grep -q '^centric-probe-' && fehl "T5: Probe-Container nicht entfernt"
@@ -317,26 +328,36 @@ grep -q "Rückgang über 20 %" "$AUS/t14-schwund.txt" || fehl "T14: Meldung fehl
 ok "T14 Dateizahl um mehr als 20 % gefallen: Abbruch (plausibilitaet), Fail-Ping, kein Snapshot"
 
 # === T15 Fehler in pruefen, backup, forget, check =============================
+# T15 läuft mit echten Docker-Containern (sichern/pruefen) und braucht Luft
+# gegen langsame Runner-Teardowns; kurze 10-s-Zeitgrenzen testen erst T16/T17.
 konfig "$T/konfig-fake.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
   "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
-  "ZEITGRENZE_RESTIC=10" "ZEITGRENZE_CONTAINER=10"
+  "ZEITGRENZE_RESTIC=60" "ZEITGRENZE_CONTAINER=60"
 fehlerlauf t15-pruefen pruefen "$T/status" "$T/konfig-fake.env" FAKE_DOCKER=pruefen-fehler
+# T8 hat probe-status.json absichtlich auf fehler gesetzt; für t15-forget muss die Probe wieder bestanden sein.
+lauf t15-probe 0 "$SICH/wiederherstellung-probe.sh" "$KONFIG"
 for befehl in backup forget check; do
   fehlerlauf "t15-$befehl" "restic-$befehl" "$T/status" "$T/konfig-fake.env" FAKE_RESTIC=fehler "FAKE_BEFEHL=$befehl"
 done
 ok "T15 Fehler in pruefen / restic backup / forget / check: je Fehlercode, Fail-Ping, richtiger Schritt in status.json"
 
 # === T16 Zeitgrenze: hängendes restic ========================================
+konfig "$T/konfig-fake-restic-zeit.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
+  "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
+  "ZEITGRENZE_RESTIC=10" "ZEITGRENZE_CONTAINER=60"
 T0="$(date +%s)"
-fehlerlauf t16-haengt-restic restic-backup "$T/status" "$T/konfig-fake.env" FAKE_RESTIC=haengt FAKE_BEFEHL=backup
+fehlerlauf t16-haengt-restic restic-backup "$T/status" "$T/konfig-fake-restic-zeit.env" FAKE_RESTIC=haengt FAKE_BEFEHL=backup
 [[ "$LETZTER_CODE" -eq 124 ]] || fehl "T16: Exit $LETZTER_CODE, erwartet 124"
 [[ $(($(date +%s) - T0)) -lt 60 ]] || fehl "T16: Zeitgrenze griff nicht rechtzeitig"
 grep -q "ZEITÜBERSCHREITUNG: restic backup" "$AUS/t16-haengt-restic.txt" || fehl "T16: Meldung fehlt"
 ok "T16 hängendes restic backup nach 10 s abgebrochen (Exit 124), Fail-Ping, Sperre wieder frei"
 
 # === T17 Zeitgrenze: hängender Container =====================================
+konfig "$T/konfig-fake-container-zeit.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
+  "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
+  "ZEITGRENZE_RESTIC=60" "ZEITGRENZE_CONTAINER=10"
 T0="$(date +%s)"
-fehlerlauf t17-haengt-container sichern "$T/status" "$T/konfig-fake.env" FAKE_DOCKER=haengt-sichern
+fehlerlauf t17-haengt-container sichern "$T/status" "$T/konfig-fake-container-zeit.env" FAKE_DOCKER=haengt-sichern
 [[ $(($(date +%s) - T0)) -lt 60 ]] || fehl "T17: Zeitgrenze griff nicht rechtzeitig"
 grep -q "ZEITÜBERSCHREITUNG: Container" "$AUS/t17-haengt-container.txt" || fehl "T17: Meldung fehlt"
 ok "T17 hängender Sicherungs-Container nach 10 s abgebrochen, Fail-Ping"

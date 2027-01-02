@@ -20,6 +20,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 const JETZT = Date.parse("2027-03-01T09:00:00Z");
@@ -36,7 +37,7 @@ beforeAll(async () => {
 afterAll(async () => { vi.useRealTimers(); await Z.abbauen(); });
 beforeEach(async () => { await Z.taktLeeren(); });
 
-const vollausgabe = (roh) => Z.bearer(Z.daten, "/api/vollausgabe", roh);
+const vollausgabe = (roh, qs = "") => Z.bearer(Z.daten, qs ? `/api/vollausgabe?${qs}` : "/api/vollausgabe", roh);
 const satz = (roh) => Z.ablageArbeit().get(`sk:${hash(roh)}`, { type: "json" });
 const kennung = (roh) => hash(roh).slice(0, 8);
 const kennungen = (liste) => liste.map((k) => k.kennung).sort();
@@ -88,7 +89,13 @@ describe("Vorschau", () => {
     expect(plan.bestaetigung, "ohne Liste der zu beendenden Kennungen keine Bestätigung").toBeNull();
     const mitListe = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt)));
     expect(mitListe.bestaetigung).toMatch(/^[0-9a-f]{16}$/);
-    for (const roh of [alt, bisher, neu, spaeter, fremdAlt]) expect((await vollausgabe(roh)).status).toBe(200);
+    const bisherOhne = await vollausgabe(bisher);
+    expect(bisherOhne.status).toBe(403);
+    expect(bisherOhne.daten.code).toBe("BETREIBER_FREIGABE_FEHLT");
+    const vaBisher = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: b.raum, mandantId: "m1" });
+    for (const roh of [alt, bisher, neu, spaeter, fremdAlt]) {
+      expect((await vollausgabe(roh, roh === bisher ? vaBisher.qs : "")).status).toBe(200);
+    }
   }, LIMIT);
 
   it("ein schmalerer Ersatz löst den Altbestand nur ausdrücklich ab", async () => {
@@ -290,7 +297,11 @@ describe("Auflage B1: nur beenden, was ausdrücklich genannt ist", () => {
     expect(vorschau.bestaetigung).toBeNull();
     const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: "0".repeat(16) });
     expect(r).toMatchObject({ ok: false, grund: "beenden-fehlt", widerrufen: [] });
-    expect((await vollausgabe(bisher)).status).toBe(200);
+    const bisherOhne = await vollausgabe(bisher);
+    expect(bisherOhne.status).toBe(403);
+    expect(bisherOhne.daten.code).toBe("BETREIBER_FREIGABE_FEHLT");
+    const vaBisher = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: b.raum, mandantId: "m1" });
+    expect((await vollausgabe(bisher, vaBisher.qs)).status).toBe(200);
     const genannt = await SK.altschluesselPlan({ ...a, ...nenne(bisher) });
     expect(kennungen(genannt.widerrufen)).toEqual([kennung(bisher)]);
     expect(genannt.bestaetigung).toMatch(/^[0-9a-f]{16}$/);

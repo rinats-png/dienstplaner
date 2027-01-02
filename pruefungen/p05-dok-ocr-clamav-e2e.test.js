@@ -538,9 +538,16 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
       methode: "POST",
       token: T.lt,
     });
-    expect(ueberRes.http).toBe(200);
-    expect(ueberRes.daten).toMatchObject({ zustand: "verworfen", grund: "uebernommen", ablauf: null });
+    expect(ueberRes.http).toBe(422);
+    expect(ueberRes.daten.code).toBe("ENTWURF_UEBERNAHME_ERFORDERLICH");
     const pdfKey = speicher.schluessel("f7b:").find((k) => k.endsWith(`:${pdfRes.daten.id}`));
+    expect(speicher.roh(pdfKey).bytes).not.toBeNull();
+    const verwRes = await anfrage(handler, `/api/altplan-upload/${pdfRes.daten.id}/verwerfen`, {
+      methode: "POST",
+      token: T.lt,
+    });
+    expect(verwRes.http).toBe(200);
+    expect(verwRes.daten).toMatchObject({ zustand: "verworfen", grund: "abbruch", ablauf: null });
     expect(speicher.roh(pdfKey).bytes).toBeNull();
 
     // 4. Sauberes PNG mit tEXt-Metadaten (Autor + GPS) → Metadaten werden VOR OCR entfernt
@@ -601,7 +608,7 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
       "f7b.verworfen",
     ]));
     expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "scan_befall")).toBe(true);
-    expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "uebernommen")).toBe(true);
+    expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "abbruch")).toBe(true);
     pruefeAuditEintraegeOhnePii(auditEvents);
   });
 

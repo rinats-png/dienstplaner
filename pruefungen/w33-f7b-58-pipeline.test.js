@@ -367,9 +367,13 @@ describe("W33-F7B-58 (1): altplan-upload.mjs Status, dsfaFreigabe-Verdrahtung & 
     expect(fr.daten.zustand).toBe("freigegeben");
 
     const ue = await anfrage(h, `/api/altplan-upload/${up.daten.id}/uebernommen`, { methode: "POST", token: ltToken });
-    expect(ue.http).toBe(200);
-    expect(ue.daten).toMatchObject({ zustand: "verworfen", grund: "uebernommen", ablauf: null });
+    expect(ue.http).toBe(422);
+    expect(ue.daten.code).toBe("ENTWURF_UEBERNAHME_ERFORDERLICH");
     const k = speicher.schluessel("f7b:").find((x) => x.endsWith(`:${up.daten.id}`));
+    expect(speicher.roh(k).bytes).not.toBeNull();
+    const vw = await anfrage(h, `/api/altplan-upload/${up.daten.id}/verwerfen`, { methode: "POST", token: ltToken });
+    expect(vw.http).toBe(200);
+    expect(vw.daten).toMatchObject({ zustand: "verworfen", grund: "abbruch", ablauf: null });
     expect(speicher.roh(k).bytes).toBeNull();
   });
 

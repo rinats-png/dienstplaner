@@ -14,6 +14,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { aufbauen } from "./hilfen/szenario.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 const RAUM = "r-be-e8-nachweise";
@@ -32,7 +33,7 @@ async function zugang(rolle, personId) {
   return a.daten.token;
 }
 const lesen = (pfad, token) => Z.bearer(Z.daten, pfad, token);
-const PFADE = [["Auskunft der Leitung", "/api/auskunft?person=am"], ["Vollausgabe", "/api/vollausgabe"]];
+let PFADE;
 
 beforeAll(async () => {
   Z = await aufbauen("be-e8");
@@ -41,6 +42,8 @@ beforeAll(async () => {
   ({ dateiname } = await import("../server/lib/ablage.mjs"));
   const e = await Z.B.bestandSchreiben(Z.laden(), RAUM, { version: 9, mandanten: [haus()] }, { durch: "Pruefung" });
   expect(e.ok, JSON.stringify(e)).toBe(true);
+  const { qs: vaQs } = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: RAUM, mandantId: "m1" });
+  PFADE = [["Auskunft der Leitung", "/api/auskunft?person=am"], ["Vollausgabe", `/api/vollausgabe?${vaQs}`]];
 }, LIMIT);
 afterAll(async () => { await Z.abbauen(); });
 

@@ -103,6 +103,8 @@ import { aktivePerson } from "./personengueltig.mjs";
 import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
+import { heuteBerlin } from "./zeiterfassung.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 import { personenFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { ausfallketteMasterAn } from "./ausfallkette.mjs";
 
@@ -822,6 +824,8 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
     try {
       /* Widerrufstand für diesen Raum nicht angewandt: nichts hinaus und nichts entfallen lassen, später erneut. */
       if (widerrufstandZuFuer(w.raum)) { await zurueckstellen(w); continue; }
+      /* § 11 (BE19): Nach Vertragsende/Exportfenster/Abschluss keinen Hintergrund-Versand mehr anstoßen. */
+      if (!(await vertragLaufendFuerHintergrund(store, w.raum, w.mandantId, heuteBerlin(new Date(uhr()))))) { await zurueckstellen(w); continue; }
       if (!staende.has(w.raum)) {
         const g = await bestandLesen(store, w.raum).catch(() => null);
         staende.set(w.raum, g && g.bestand ? g.bestand : null);

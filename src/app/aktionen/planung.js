@@ -313,7 +313,13 @@ export function aktionenPlanung(k) {
            Auch ohne lokal gespeichertes `kalenderGeheim` (z. B. Mitarbeiter nach Neuladen oder Altfeed über `feedperson:`)
            muss der Server-Widerruf zwingend ausgelöst werden. */
         try { await SP.kalenderLoeschen((pp && pp.kalenderGeheim) || null); }
-        catch (e) { melde("Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. Bitte erneut versuchen."); return false; }
+        catch (e) {
+          const grund = e && typeof e.message === "string" && e.message.trim() ? e.message.trim() : "";
+          melde(grund
+            ? `Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. ${grund}`
+            : "Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. Bitte erneut versuchen.");
+          return false;
+        }
         mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
           ? { ...x, kalenderVerweis: null, kalenderGeheim: null } : x) }), null);
         return true;

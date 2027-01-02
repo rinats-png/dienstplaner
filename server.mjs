@@ -57,7 +57,7 @@ import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
-import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter } from "./server/lib/gesund.mjs";
+import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter, quarantaeneLageAnmelden } from "./server/lib/gesund.mjs";
 import { preisErinnerungen } from "./server/lib/preiserinnerungen.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
@@ -179,7 +179,7 @@ const INHALT = {
  *             lesen: ((pfad: string) => boolean)|null,
  *             aktiv: ((pfad?: string) => boolean)|null,
  *             kiDispatcher: boolean,
- *             handler: ((req: Request, context: object) => Promise<Response>|Response) & { aufraeumenStarten?: () => void, aufraeumenStoppen?: () => Promise<void>|void } }} Route
+ *             handler: ((req: Request, context: object) => Promise<Response>|Response) & { aufraeumenStarten?: () => void, aufraeumenStoppen?: () => Promise<void>|void, quarantaeneZaehlen?: (jetztMs?: number) => Promise<any>|any } }} Route
  */
 
 /** @type {null | (() => any)} */
@@ -785,6 +785,9 @@ try {
 
 const routen = await funktionenLaden();
 const quarantaeneHandler = routen.find((r) => r.name === "altplan-upload")?.handler;
+if (typeof quarantaeneHandler?.quarantaeneZaehlen === "function") {
+  quarantaeneLageAnmelden((jetzt) => quarantaeneHandler.quarantaeneZaehlen(jetzt));
+}
 console.log("Funktionen: " + routen.map((r) => `${r.name} ${r.muster}`).join(", "));
 
 const server = createServer(async (req, res) => {
@@ -1056,11 +1059,17 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         const d = await datenschutzLauf(getStore({ name: "centric", consistency: "strong" }), { modus, abbruch: () => beendet });
         if (d.abgebrochen) { console.log("Datenschutzlauf: wegen Beenden abgebrochen"); return; }
         if (d.uebersprungen) console.log(`Datenschutzlauf: ${modus === "aus" ? "abgeschaltet" : "übersprungen, ein anderer läuft noch"}`);
-        else console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
-          + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
-          + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als 90 Tage `
-          + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
-          + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
+        else {
+          const hoechstalterTage = d.sicherungsplanAuswahl && d.sicherungsplanAuswahl.gewahlterPlan
+            && Number.isFinite(d.sicherungsplanAuswahl.gewahlterPlan.hoechstalterTage)
+            ? d.sicherungsplanAuswahl.gewahlterPlan.hoechstalterTage
+            : 90;
+          console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
+            + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
+            + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als ${hoechstalterTage} Tage `
+            + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
+            + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
+        }
         /* W200 (A-8): der Nachweis nennt die Regel — welche heute vorläufig sind (Kennungen im Vermerk `regelnStand`). Eigene
            Zeile: die Zeile davor endet auf „N Fehler“ (Migrationsprobe W-8, deploy/sicherung/ci/migrationsprobe-staging.mjs). */
         if (!d.uebersprungen) console.log(`Datenschutzlauf: Regeln vorläufig: ${d.regelnVorlaeufig.join(", ") || "keine"}`);

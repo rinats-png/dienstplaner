@@ -286,8 +286,9 @@ await abschnitt("Mandantentrennung (zwei Wegwerfbetriebe)", async () => {
   const w = await schreib(T.l, angriff, rA.d.etag);
   pruef("Leitung A schreibt Betrieb B: abgewiesen", w.status === 403 || w.status === 422, `Status ${w.status}`);
   const v = await http("/api/vollausgabe", { token: T.l });
-  pruef("Vollausgabe der Leitung A ohne Betrieb B", v.status === 200 && !v.text.includes("Betrieb B") && !v.text.includes(RAUM_B + "-m"),
-    `Status ${v.status}`);
+  pruef("Vollausgabe der Leitung A ohne Betreiberfreigabe abgewiesen (403 BETREIBER_FREIGABE_FEHLT)",
+    v.status === 403 && v.d.code === "BETREIBER_FREIGABE_FEHLT" && !v.text.includes("Betrieb B") && !v.text.includes(RAUM_B + "-m"),
+    `Status ${v.status} ${v.d.code || ""}`);
   const gB = merken((await http("/kalender/einrichten", { methode: "POST", token: T.mb, rumpf: {} })).d.geheim);
   await http("/kalender/daten", { methode: "POST", token: T.mb, rumpf: { geheim: gB, name: "B-Original", betrieb: "B",
     termine: [{ id: "b-1", datum: MORGEN, von: "06:00", endDatum: MORGEN, bisZeit: "14:00", ganztags: false, titel: "B-Original", text: "", ort: "" }] } });

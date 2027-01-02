@@ -417,16 +417,24 @@ describe("P35-W02: Mandantenisolation, Zustandsautomat, Speicherbereinigung & Nu
     expect(h.speicher.roh(key).bytes).not.toBeNull();
 
     const ue = await anfrage(h.handler, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.pl });
-    expect(ue.http).toBe(200);
-    expect(Object.keys(ue.daten).sort()).toEqual(ERLAUBTE_META_FELDER);
-    expect(ue.daten).toMatchObject({ id, zustand: "verworfen", typ: "csv", grund: "uebernommen", ablauf: null });
+    expect(ue.http).toBe(422);
+    expect(ue.daten.code).toBe("ENTWURF_UEBERNAHME_ERFORDERLICH");
+    expect(ue.daten.entwurfGespeichert).toBe(false);
     pruefeKeineLeaks(ue.text);
+    expect(h.speicher.roh(key).zustand).toBe("freigegeben");
+    expect(h.speicher.roh(key).bytes).not.toBeNull();
+
+    const vw = await anfrage(h.handler, `/api/altplan-upload/${id}/verwerfen`, { methode: "POST", token: T.pl });
+    expect(vw.http).toBe(200);
+    expect(Object.keys(vw.daten).sort()).toEqual(ERLAUBTE_META_FELDER);
+    expect(vw.daten).toMatchObject({ id, zustand: "verworfen", typ: "csv", grund: "abbruch", ablauf: null });
+    pruefeKeineLeaks(vw.text);
     expect(h.speicher.roh(key).zustand).toBe("verworfen");
-    expect(h.speicher.roh(key).grund).toBe("uebernommen");
+    expect(h.speicher.roh(key).grund).toBe("abbruch");
     expect(h.speicher.roh(key).bytes).toBeNull();
 
     expect(h.auditEvents.some((e) => e.art === "f7b.freigegeben" && e.objekt === id)).toBe(true);
-    expect(h.auditEvents.some((e) => e.art === "f7b.verworfen" && e.objekt === id && e.anlass === "uebernommen")).toBe(true);
+    expect(h.auditEvents.some((e) => e.art === "f7b.verworfen" && e.objekt === id && e.anlass === "abbruch")).toBe(true);
     pruefeKeineLeaks(JSON.stringify(h.auditEvents));
 
     const idPlaner = await ladeCsvHoch(h.handler, T.pl);
@@ -450,8 +458,11 @@ describe("P35-W02: Mandantenisolation, Zustandsautomat, Speicherbereinigung & Nu
     expect(doppeltFr.http).toBe(409);
     expect(doppeltFr.daten.code).toBe("UPLOAD_ZUSTAND");
 
-    // Nach uebernommen: weder doppeltes uebernommen noch erneutes freigeben
-    expect((await anfrage(h.handler, `/api/altplan-upload/${idGeprueft}/uebernommen`, { methode: "POST", token: T.lt })).http).toBe(200);
+    // Leerer Rumpf auf /uebernommen wird mit 422 abgewiesen (Bytes bleiben); erst /verwerfen löscht
+    const leerUe = await anfrage(h.handler, `/api/altplan-upload/${idGeprueft}/uebernommen`, { methode: "POST", token: T.lt });
+    expect(leerUe.http).toBe(422);
+    expect(leerUe.daten.code).toBe("ENTWURF_UEBERNAHME_ERFORDERLICH");
+    expect((await anfrage(h.handler, `/api/altplan-upload/${idGeprueft}/verwerfen`, { methode: "POST", token: T.lt })).http).toBe(200);
     const doppeltUe = await anfrage(h.handler, `/api/altplan-upload/${idGeprueft}/uebernommen`, { methode: "POST", token: T.lt });
     expect(doppeltUe.http).toBe(409);
     expect(doppeltUe.daten.code).toBe("UPLOAD_ZUSTAND");

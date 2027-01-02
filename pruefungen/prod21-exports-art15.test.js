@@ -33,6 +33,7 @@ import { abschliessen } from "../server/lib/monatsabschluss.mjs";
 import { originalPruefwert, BERICHTIGUNG_FELD } from "../server/lib/modul-berichtigung.mjs";
 import { aufbauen } from "./hilfen/szenario.mjs";
 import { person as kPerson, betrieb as kBetrieb } from "./hilfen/e-konto-bestand.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 
@@ -547,7 +548,8 @@ describe("2–4. Endpunkt-Audits: Art. 15 Self-Export (71), Vollausgabe & Objekt
 
   it("Vollausgabe & Data-Act Export: strikte Mandantentrennung (m-a vs. m-b), Schema-Integrität und null NaN/Infinity/undefined-Lecks", async () => {
     const tLa = await zugang("leitung", "m-a", "p-la");
-    const res = await Z.bearer(Z.daten, "/api/vollausgabe", tLa);
+    const { qs: vaQs } = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: RAUM, mandantId: "m-a" });
+    const res = await Z.bearer(Z.daten, `/api/vollausgabe?${vaQs}`, tLa);
     expect(res.status).toBe(200);
     expect(res.daten).toMatchObject({
       centric: "vollausgabe",
@@ -592,7 +594,7 @@ describe("2–4. Endpunkt-Audits: Art. 15 Self-Export (71), Vollausgabe & Objekt
 
     /* Sicherungsschlüssel-Isolation auf Ebene vollausgabeBetrieb */
     const stand = await Z.B.bestandLesenStreng(Z.laden(), RAUM);
-    const vaB = vollausgabeBetrieb(stand.bestand, { nurSicherung: true, mandantId: "m-b" });
+    const vaB = vollausgabeBetrieb(stand.bestand, { nurSicherung: true, mandantId: "m-b" }, { freigabePflicht: false });
     expect(vaB.betrieb.id).toBe("m-b");
     expect(JSON.stringify(vaB.betrieb)).not.toContain("MitarbeiterEins");
   }, LIMIT);

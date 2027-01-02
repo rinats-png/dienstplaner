@@ -23,6 +23,58 @@ import { widerrufstandZuFuer, TOR_GRUND } from "./widerrufstand-tor.mjs";
 import { wirkungsRaumMerken } from "./wirkungsraum.mjs";
 import { anwendungsFolgeJetzt, leseFolgeMerken } from "./anwendungsfolge.mjs";
 import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { vertragszugriffLaden } from "./vertragsstatus-ablage.mjs";
+import { vertragsdatenAn } from "./schalter.mjs";
+
+const VERTRAG_AUSGENOMMENE_POST_PFADE = new Set([
+  "/api/abmelden",
+  "/api/abmelden/",
+  "/zustellung/abmelden",
+  "/zustellung/abmelden/",
+  "/kalender/loeschen",
+  "/kalender/loeschen/",
+]);
+
+/** @param {Request} req @param {any} s0 */
+function vertragsZweckFuerAnfrage(req, s0) {
+  const method = String((req && req.method) || "GET").toUpperCase();
+  let pathname = "";
+  try { pathname = new URL(req.url).pathname; } catch { pathname = ""; }
+  if (method === "POST" && VERTRAG_AUSGENOMMENE_POST_PFADE.has(pathname)) return null;
+  if (s0 && s0.nurSicherung === true) return { zweck: "export", quelle: "sicherungsschluessel" };
+  if (method === "GET" || method === "HEAD") return { zweck: "lesen", quelle: "sitzung" };
+  return { zweck: "schreiben", quelle: "sitzung" };
+}
+
+/** @param {any} zug */
+const vertragsSperreObjekt = (zug) => ({
+  status: zug.status,
+  code: zug.code,
+  fehler: zug.grund,
+  ...(zug.leseUndExportNur ? { leseUndExportNur: true } : {}),
+  ...(zug.exportEnde ? { exportEnde: zug.exportEnde } : {}),
+});
+
+/** @param {any} ablage @param {any} s0 @param {any} bestandLader */
+async function mandantIdFuerVertragspruefung(ablage, s0, bestandLader) {
+  if (s0 && typeof s0.mandantId === "string" && s0.mandantId) return s0.mandantId;
+  if (!s0 || typeof s0.bestand !== "string" || !s0.bestand) return null;
+  let gelesen = null;
+  try {
+    gelesen = bestandLader ? await bestandLader(s0) : await bestandLesen(ablage, s0.bestand);
+  } catch (err) {
+    if (voruebergehend(err)) throw err;
+    return null;
+  }
+  const bestand = gelesen && gelesen.bestand;
+  const m = bestand ? eigenerMandant(bestand, s0) : null;
+  if (m && m.id !== undefined && m.id !== null && m.id !== "") return String(m.id);
+  if (s0.nurSicherung && bestand && Array.isArray(bestand.mandanten) && bestand.mandanten.length === 1
+    && bestand.mandanten[0] && bestand.mandanten[0].id !== undefined && bestand.mandanten[0].id !== null) {
+    return String(bestand.mandanten[0].id);
+  }
+  return null;
+}
 
 /* ==========================================================================
    IST DIESE ARBEITSSITZUNG FACHLICH NOCH GÜLTIG?
@@ -195,7 +247,8 @@ export const HERKUNFT_KONTO = "account";
  *   gelesene Sitzung und gibt einen schon gelesenen Bestand zurück, damit er
  *   nicht zweimal gelesen wird.
  * @returns {Promise<{sitzung: any, abgewiesen: boolean, grund: (string|null),
- *   mitMerkmal: boolean, widerruf?: {grund: string, am: string, text: string}, sitzungsKennung?: string}>}
+ *   mitMerkmal: boolean, widerruf?: {grund: string, am: string, text: string}, sitzungsKennung?: string,
+ *   vertragsSperre?: {status: number, code: (string|null), fehler: (string|null), leseUndExportNur?: boolean, exportEnde?: string}}>}
  *   `widerruf` nur bei einem widerrufenen Sicherungsschlüssel (SI-P1), für die erkennbare Absage.
  */
 export async function arbeitssitzungLesen(req,
@@ -220,7 +273,7 @@ export async function arbeitssitzungLesen(req,
 
   const ablage = store || getStore({ name: "centric", consistency: "strong" });
   const fachlich = await arbeitssitzungPruefen(ablage, s0,
-    { merkmal, bestandLader: bestandLader ? () => bestandLader(s0) : null });
+    { merkmal, bestandLader: bestandLader ? () => bestandLader(s0) : null, vertragsPruefung: false });
   if (!fachlich.ok) {
     /* Ein Sicherungsschlüssel, dessen Betrieb nicht mehr stimmt (verschoben, Kennung weg), ist ebenfalls endgültig
        abgewiesen. Ein Lesefehler am Bestand (`bestand-fehler`) ist es nicht. */
@@ -238,7 +291,7 @@ export async function arbeitssitzungLesen(req,
   /* SI-P1: Ein Sicherungsschlüssel gilt nur, solange sein Ersteller noch die Leitung dieses Betriebs ist. */
   if (s0.nurSicherung) {
     const e = await sicherungsschluesselPruefen(ablage, s0,
-      { bestandLader: bestandLader ? () => bestandLader(s0) : null });
+      { bestandLader: bestandLader ? () => bestandLader(s0) : null, vertragsPruefung: false });
     if (!e.ok) {
       /* Eine eindeutige Absage ist endgültig: Der Schlüssel wird entfernt und lebt nicht wieder auf, wenn der Zugang
          entsperrt, die Personalliste zurückgespielt oder die Person erneut eingetragen wird. Bei einem Lesefehler
@@ -257,6 +310,41 @@ export async function arbeitssitzungLesen(req,
   if (rollenSitzungOhneFaktor(s0)) {
     await sitzungBeenden(merkmal);
     return { sitzung: null, abgewiesen: true, mitMerkmal: true, grund: "zweifaktor-pflicht" };
+  }
+  /* § 11 (BE19): Zentraler Vertragsende-Prüfpunkt für Nicht-Betreiber-, Nicht-Demo-Sitzungen und sk:-Schlüssel.
+     Ausgenommen sind Abmeldung (/api/abmelden, /zustellung/abmelden) und Kalender-Widerruf (POST /kalender/loeschen).
+     Fehlender Vertragsdatensatz (`altvertrag_fehlt`) bleibt durchlässig. */
+  if (s0.rolle !== "betreiber" && s0.demo !== true) {
+    const vz = vertragsZweckFuerAnfrage(req, s0);
+    if (vz) {
+      const mandantId = await mandantIdFuerVertragspruefung(ablage, s0, bestandLader);
+      if (mandantId) {
+        const zug = await vertragszugriffLaden(ablage, {
+          raum: s0.bestand,
+          mandantId,
+          rolle: s0.rolle,
+          zweck: vz.zweck,
+          quelle: vz.quelle,
+          heute: heuteBerlin(),
+          nurSicherung: s0.nurSicherung === true,
+          demo: s0.demo === true,
+          sonderZugang: s0.intelligence === true || s0.platzhalter === true || s0.support === true,
+          schalterAn: vertragsdatenAn(),
+        });
+        if (!zug.erlaubt) {
+          if ((zug.fall === "abgeschlossen" || zug.fall === "export_beendet") && !s0.nurSicherung) {
+            await sitzungBeenden(merkmal).catch(() => false);
+          }
+          return {
+            sitzung: null,
+            abgewiesen: true,
+            mitMerkmal: true,
+            grund: zug.code || "VERTRAG_UNLESBAR",
+            vertragsSperre: vertragsSperreObjekt(zug),
+          };
+        }
+      }
+    }
   }
   /* WP-48.3: eine Kennung genau dieser Sitzung (Hashwert, nie das Merkmal selbst) — für Vermerke, die an der
      Sitzung hängen (Wiederholschutz der Teilspeicherung). Doppelt gehasht, also nicht der Ablageschlüssel `t:`. */
@@ -342,10 +430,10 @@ function erstellerBrauchbar(e) {
  *
  * @param {object} store  Ablage „centric"
  * @param {any} sk  der Datensatz des Schlüssels
- * @param {{bestandLader?: (() => Promise<object|null>)|null}} [o]
+ * @param {{bestandLader?: (() => Promise<object|null>)|null, vertragsPruefung?: boolean}} [o]
  * @returns {Promise<{ok: true, grund?: undefined, endgueltig?: undefined}|{ok: false, grund: string, endgueltig: boolean}>}
  */
-export async function sicherungsschluesselPruefen(store, sk, { bestandLader = null } = {}) {
+export async function sicherungsschluesselPruefen(store, sk, { bestandLader = null, vertragsPruefung = true } = {}) {
   /* `endgueltig`: Die Absage hängt an einem Zustand der Welt (gesperrt, ausgetreten, herabgestuft, kein Ersteller),
      nicht an einem Lesefehler. Nur solche Schlüssel werden entfernt. */
   /** @type {(grund: string, endgueltig?: boolean) => {ok: false, grund: string, endgueltig: boolean}} */
@@ -447,6 +535,21 @@ export async function sicherungsschluesselPruefen(store, sk, { bestandLader = nu
   /* Die wirksame Rolle des Erstellers, aus der Personalliste abgeleitet wie bei jeder Anfrage. */
   const rolle = wirksameRolle({ rolle: "leitung", person: e.person, betrieb: sk.betrieb, mandantId: sk.mandantId }, bestand);
   if (rolle !== "leitung") return nein("sk-rolle");
+  if (vertragsPruefung && sk.demo !== true) {
+    const zugSk = await vertragszugriffLaden(store, {
+      raum,
+      mandantId: sk.mandantId,
+      rolle: "leitung",
+      zweck: "export",
+      quelle: "sicherungsschluessel",
+      heute: heuteBerlin(),
+      nurSicherung: true,
+      schalterAn: vertragsdatenAn(),
+    });
+    if (!zugSk.erlaubt) {
+      return nein(zugSk.code || "VERTRAG_UNLESBAR", zugSk.fall === "abgeschlossen");
+    }
+  }
   return { ok: true };
 }
 
@@ -598,7 +701,7 @@ export async function arbeitssitzungenBeenden(accountSitzungsId, { kontoAblage =
  * @param {object} store  Ablage „centric"
  * @param {object|null} sitzung  der Datensatz aus der Sitzungsablage
  * @param {{merkmal?: (string|null), bestandLader?: (() => Promise<object|null>)|null,
- *   kontoAblage?: (object|null), jetzt?: () => number}} [o]
+ *   kontoAblage?: (object|null), jetzt?: () => number, vertragsPruefung?: boolean}} [o]
  *   `merkmal` nur, um eine widerrufene Sitzung wegzuräumen — die Gültigkeit
  *   hängt nicht daran. `bestandLader` gibt einen schon gelesenen Bestand
  *   weiter (Rückgabe wie `bestandLesen`), damit er nicht zweimal gelesen wird.
@@ -606,7 +709,7 @@ export async function arbeitssitzungenBeenden(accountSitzungsId, { kontoAblage =
  * @returns {Promise<{ok: true, art: string, betrieb?: number}|{ok: false, grund: string}>}
  */
 export async function arbeitssitzungPruefen(store, sitzung,
-  { merkmal = null, bestandLader = null, kontoAblage = null, jetzt = Date.now } = {}) {
+  { merkmal = null, bestandLader = null, kontoAblage = null, jetzt = Date.now, vertragsPruefung = true } = {}) {
   if (!sitzung || typeof sitzung !== "object") return { ok: false, grund: "keine-sitzung" };
 
   /* Widerrufstand für diesen Raum nicht angewandt (widerrufstand-tor.mjs): VOR jedem Zweig, der die Sitzung oder einen
@@ -716,6 +819,27 @@ export async function arbeitssitzungPruefen(store, sitzung,
         }
       }
       if (stelleSk !== null && stelleSk !== sitzung.betrieb) return { ok: true, art: "legacy", betrieb: stelleSk };
+    }
+    if (vertragsPruefung && !sitzung.nurSicherung && sitzung.rolle !== "betreiber" && sitzung.demo !== true) {
+      const mandantIdV = await mandantIdFuerVertragspruefung(store, sitzung, bestandLader);
+      if (mandantIdV) {
+        const zugV = await vertragszugriffLaden(store, {
+          raum: sitzung.bestand,
+          mandantId: mandantIdV,
+          rolle: sitzung.rolle,
+          zweck: "lesen",
+          quelle: "sitzung",
+          heute: heuteBerlin(new Date(jetzt())),
+          sonderZugang: sitzung.intelligence === true || sitzung.platzhalter === true || sitzung.support === true,
+          schalterAn: vertragsdatenAn(),
+        });
+        if (!zugV.erlaubt) {
+          if (merkmal && (zugV.fall === "abgeschlossen" || zugV.fall === "export_beendet")) {
+            await sitzungBeenden(merkmal).catch(() => false);
+          }
+          return { ok: false, grund: zugV.code || "VERTRAG_UNLESBAR" };
+        }
+      }
     }
     return { ok: true, art: "legacy" };
   }
@@ -858,6 +982,25 @@ export async function arbeitssitzungPruefen(store, sitzung,
   if (konto.faktorPflicht === true && (/** @type {any} */ (anm).zweifaktor !== true || sitzung.zweifaktor !== true)
     && (zweifaktorRolle(sitzung.rolle) || zweifaktorRolle(wirksame)))
     return absage("konto-faktor-pflicht");
+
+  if (vertragsPruefung && sitzung.demo !== true) {
+    const zugK = await vertragszugriffLaden(store, {
+      raum,
+      mandantId: String(m.mandantId),
+      rolle: wirksame || sitzung.rolle,
+      zweck: "lesen",
+      quelle: "sitzung",
+      heute: heuteBerlin(new Date(jetzt())),
+      sonderZugang: sitzung.intelligence === true || sitzung.platzhalter === true || sitzung.support === true,
+      schalterAn: vertragsdatenAn(),
+    });
+    if (!zugK.erlaubt) {
+      if (merkmal && (zugK.fall === "abgeschlossen" || zugK.fall === "export_beendet")) {
+        await sitzungBeenden(merkmal).catch(() => false);
+      }
+      return { ok: false, grund: zugK.code || "VERTRAG_UNLESBAR" };
+    }
+  }
 
   return { ok: true, art: HERKUNFT_KONTO };
 }

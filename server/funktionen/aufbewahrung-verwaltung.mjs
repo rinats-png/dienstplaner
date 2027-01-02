@@ -69,6 +69,7 @@ const MAX_RUMPF_BYTES = 32768;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
 const ID_MUSTER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const SPERR_ID_MUSTER = /^[A-Za-z0-9._:-]{1,80}$/;
 
 const ERLAUBTE_AKTIONEN = new Set([
   "vorschau",
@@ -101,12 +102,36 @@ export function sperreEingabePruefen(d) {
     return { ok: false, code: "UMFANG_UNGUELTIG", fehler: "Unbekannter Umfang der Löschsperre." };
   }
   let klassen;
-  if (umfang === "betrieb" && (d.klassen === undefined || d.klassen === null || (Array.isArray(d.klassen) && d.klassen.length === 0))) {
+  if ((umfang === "betrieb" || umfang === "person" || umfang === "vorgang")
+      && (d.klassen === undefined || d.klassen === null || (Array.isArray(d.klassen) && d.klassen.length === 0))) {
     klassen = [];
   } else if (!Array.isArray(d.klassen) || d.klassen.length === 0 || d.klassen.length > 50 || d.klassen.some((k) => !istText(k, 1, 80))) {
     return { ok: false, code: "KLASSEN_FEHLEN", fehler: "Bitte mindestens eine betroffene Datenklasse wählen." };
   } else {
     klassen = d.klassen.map((k) => k.trim());
+  }
+  let bezugsIds = [];
+  if (d.bezugsIds !== undefined && d.bezugsIds !== null) {
+    if (!Array.isArray(d.bezugsIds) || d.bezugsIds.length > 50) {
+      return { ok: false, code: "BEZUGS_IDS_UNGUELTIG", fehler: "Bezugskennungen müssen als Liste (max. 50 Einträge) angegeben werden." };
+    }
+    const gesehen = new Set();
+    for (const raw of d.bezugsIds) {
+      if (typeof raw !== "string" || hatSteuerzeichen(raw) || raw.includes("@")) {
+        return { ok: false, code: "BEZUGS_IDS_UNGUELTIG", fehler: "Ungültige Vorgangs- oder Personenkennung (erlaubt: Buchstaben, Ziffern, . _ : -, max. 80 Zeichen, ohne „@“)." };
+      }
+      const sauber = raw.trim();
+      if (!SPERR_ID_MUSTER.test(sauber) || VERBOTENE_SCHLUESSEL.has(sauber)) {
+        return { ok: false, code: "BEZUGS_IDS_UNGUELTIG", fehler: "Ungültige Vorgangs- oder Personenkennung (erlaubt: Buchstaben, Ziffern, . _ : -, max. 80 Zeichen, ohne „@“)." };
+      }
+      if (!gesehen.has(sauber)) {
+        gesehen.add(sauber);
+        bezugsIds.push(sauber);
+      }
+    }
+  }
+  if ((umfang === "person" || umfang === "vorgang") && bezugsIds.length === 0) {
+    return { ok: false, code: "BEZUGS_IDS_FEHLEN", fehler: "Bitte mindestens eine betroffene Vorgangs- oder Personenkennung angeben." };
   }
   if (!istText(d.verantwortlicheRolle, 2, 120)) {
     return { ok: false, code: "ROLLE_FEHLT", fehler: "Bitte die verantwortliche Rolle für die Löschsperre angeben." };
@@ -125,6 +150,7 @@ export function sperreEingabePruefen(d) {
     grund: d.grund.trim(),
     umfang,
     klassen,
+    bezugsIds,
     verantwortlicheRolle: d.verantwortlicheRolle.trim(),
     gueltigAb: d.gueltigAb || null,
     gueltigBis: d.gueltigBis || null,
@@ -141,6 +167,7 @@ const ERLAUBTE_FELDER_JE_AKTION = Object.freeze({
     "grund",
     "umfang",
     "klassen",
+    "bezugsIds",
     "verantwortlicheRolle",
     "gueltigAb",
     "gueltigBis",
@@ -170,18 +197,17 @@ function tokenGleich(a, b) {
 
 function sperrenStandFuerHash(mandant) {
   if (!istObjekt(mandant)) return { ungueltig: true };
-  if (Object.hasOwn(mandant, "loeschsperren")) {
-    return Array.isArray(mandant.loeschsperren) ? mandant.loeschsperren : { ungueltig: true, quelle: "mandant" };
+  if (Object.hasOwn(mandant, "loeschsperren") && mandant.loeschsperren !== undefined && !Array.isArray(mandant.loeschsperren)) {
+    return { ungueltig: true, quelle: "mandant" };
   }
   if (mandant.aufbewahrung !== undefined && mandant.aufbewahrung !== null && !istObjekt(mandant.aufbewahrung)) {
     return { ungueltig: true, quelle: "aufbewahrung" };
   }
-  if (istObjekt(mandant.aufbewahrung) && Object.hasOwn(mandant.aufbewahrung, "loeschsperren")) {
-    return Array.isArray(mandant.aufbewahrung.loeschsperren)
-      ? mandant.aufbewahrung.loeschsperren
-      : { ungueltig: true, quelle: "aufbewahrung.loeschsperren" };
+  if (istObjekt(mandant.aufbewahrung) && Object.hasOwn(mandant.aufbewahrung, "loeschsperren")
+      && mandant.aufbewahrung.loeschsperren !== undefined && !Array.isArray(mandant.aufbewahrung.loeschsperren)) {
+    return { ungueltig: true, quelle: "aufbewahrung.loeschsperren" };
   }
-  return [];
+  return leseSperren(mandant);
 }
 
 function zusaetzlicheRohAufb(rohAufb) {
@@ -358,17 +384,29 @@ function leseHistorie(mandant) {
 }
 
 function leseSperren(mandant) {
-  if (Array.isArray(mandant.loeschsperren)) return mandant.loeschsperren;
+  const teile = [];
+  if (Array.isArray(mandant.loeschsperren)) teile.push(...mandant.loeschsperren);
   if (istObjekt(mandant.aufbewahrung) && Array.isArray(mandant.aufbewahrung.loeschsperren)) {
-    return mandant.aufbewahrung.loeschsperren;
+    teile.push(...mandant.aufbewahrung.loeschsperren);
   }
-  return [];
+  const gesehen = new Set();
+  const raus = [];
+  for (const s of teile) {
+    if (!istObjekt(s)) { raus.push(s); continue; }
+    const key = s.id !== undefined ? `${String(s.mandantId ?? "")}|${String(s.id)}|${String(s.status ?? "")}` : null;
+    if (key !== null && gesehen.has(key)) continue;
+    if (key !== null) gesehen.add(key);
+    raus.push(s);
+  }
+  return raus;
 }
 
 function sperrenListeUngueltig(mandant) {
-  if (Object.hasOwn(mandant, "loeschsperren") && !Array.isArray(mandant.loeschsperren)) return true;
-  if (!Object.hasOwn(mandant, "loeschsperren") && istObjekt(mandant.aufbewahrung)
-    && Object.hasOwn(mandant.aufbewahrung, "loeschsperren") && !Array.isArray(mandant.aufbewahrung.loeschsperren)) {
+  if (Object.hasOwn(mandant, "loeschsperren") && mandant.loeschsperren !== undefined && !Array.isArray(mandant.loeschsperren)) return true;
+  if (istObjekt(mandant.aufbewahrung)
+    && Object.hasOwn(mandant.aufbewahrung, "loeschsperren")
+    && mandant.aufbewahrung.loeschsperren !== undefined
+    && !Array.isArray(mandant.aufbewahrung.loeschsperren)) {
     return true;
   }
   return false;
@@ -416,7 +454,7 @@ function mandantUebersichtBauen(mandant, heuteTag) {
   const klassenBasis = klassenListeNormalisieren(BETRIEB_FRIST_KLASSEN);
   const regelSperren = gesperrteArten(LOESCHREGELN, heuteTag);
   const v = loeschVorschau(mandant, heuteTag, { gesperrt: regelSperren });
-  const faelligeWiedervorlagen = sperrenWiedervorlageFaellig(sperren, heuteTag);
+  const faelligeWiedervorlagen = sperrenWiedervorlageFaellig(sperren, heuteTag, mandantIdStr);
   const faelligeIds = new Set(
     (Array.isArray(faelligeWiedervorlagen) ? faelligeWiedervorlagen : [])
       .map((e) => (e && e.id !== undefined ? String(e.id) : ""))
@@ -443,6 +481,8 @@ function mandantUebersichtBauen(mandant, heuteTag) {
       ? sperrenAktivFuerKlasse(sperren, schluessel, heuteTag, { mandantId: mandantIdStr })
       : [];
     const sperrenListe = Array.isArray(aktiveSperren) ? aktiveSperren : [];
+    const istTage = einheit === "tage";
+    const istMonate = einheit === "monate";
     return {
       schluessel,
       feld,
@@ -456,10 +496,16 @@ function mandantUebersichtBauen(mandant, heuteTag) {
       standard: standardZahl,
       min: minZahl,
       max: maxZahl,
-      wertMonate: wertZahl,
-      standardMonate: standardZahl,
-      minMonate: minZahl,
-      maxMonate: maxZahl,
+      wertMonate: istMonate ? wertZahl : null,
+      standardMonate: istMonate ? standardZahl : null,
+      minMonate: istMonate ? minZahl : null,
+      maxMonate: istMonate ? maxZahl : null,
+      ...(istTage ? {
+        wertTage: wertZahl,
+        standardTage: standardZahl,
+        minTage: minZahl,
+        maxTage: maxZahl,
+      } : {}),
       startEreignis: k.startEreignis || k.fristbeginn || "",
       rechtsgrundlage: k.rechtsgrundlage || k.gesetzlich || null,
       loeschregel: k.loeschregel || k.regelId || null,
@@ -470,13 +516,14 @@ function mandantUebersichtBauen(mandant, heuteTag) {
   });
 
   const bereinigteSperren = sperren
-    .filter((sp) => istObjekt(sp))
+    .filter((sp) => istObjekt(sp) && (mandantIdStr === null || String(sp.mandantId) === mandantIdStr))
     .map((sp) => ({
       id: String(sp.id || ""),
       status: sp.status || (sp.aufgehobenAm ? "aufgehoben" : "aktiv"),
       grund: typeof sp.grund === "string" ? sp.grund : "",
       umfang: typeof sp.umfang === "string" ? sp.umfang : "klasse",
       klassen: Array.isArray(sp.klassen) ? sp.klassen.map(String) : (Array.isArray(sp.datenklassen) ? sp.datenklassen.map(String) : []),
+      bezugsIds: Array.isArray(sp.bezugsIds) ? sp.bezugsIds.map(String) : [],
       verantwortlicheRolle: typeof sp.verantwortlicheRolle === "string" ? sp.verantwortlicheRolle : (typeof sp.verantwortlich === "string" ? sp.verantwortlich : "leitung"),
       angelegtAm: typeof sp.angelegtAm === "string" ? sp.angelegtAm : (typeof sp.erstelltAm === "string" ? sp.erstelltAm : null),
       gueltigAb: typeof sp.gueltigAb === "string" ? sp.gueltigAb : null,
@@ -719,11 +766,40 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
         CENTRIC_REGELREGISTER_WIRKSAM: regelregisterWirksam(),
       };
       const klassenUebersicht = datenklassenUebersicht(LOESCHREGELN, heuteTag);
+      const laufErgebnis = await store.get("datenschutzlauf:letzter", { type: "json" }).catch(() => null);
+      const s9Hinweis = laufErgebnis && istObjekt(laufErgebnis.s9ErstfreigabeHinweis)
+        ? laufErgebnis.s9ErstfreigabeHinweis
+        : null;
+      const sicherungenMeta = laufErgebnis ? {
+        gesamt: s9Hinweis && Number.isFinite(s9Hinweis.sicherungenGesamt) ? s9Hinweis.sicherungenGesamt : 0,
+        faellig: laufErgebnis.sicherungenFaellig,
+        geloescht: laufErgebnis.sicherungenGeloescht,
+        zurueckgehalten: laufErgebnis.sicherungenZurueckgehalten,
+        ohneAlter: laufErgebnis.sicherungenOhneAlter,
+        aelterAls30Tage: s9Hinweis ? s9Hinweis.sicherungenAelterAls30Tage : 0,
+        aelterAls90Tage: s9Hinweis ? s9Hinweis.sicherungenAelterAls90Tage : laufErgebnis.sicherungenAelterHoechstalter,
+        behaltenTrotzAlter: laufErgebnis.sicherungenAelterHoechstalterBehalten,
+        letzteVerwendbareGesichert: s9Hinweis && typeof s9Hinweis.letzteVerwendbareGesichert === "boolean"
+          ? s9Hinweis.letzteVerwendbareGesichert
+          : null,
+        alterWarnung: laufErgebnis.sicherungenAlterWarnung === true || Boolean(s9Hinweis && s9Hinweis.alterWarnung === true),
+      } : null;
+      const loeschsperrenMeta = laufErgebnis && Number.isFinite(laufErgebnis.loeschsperrenAktiv)
+        ? { anzahlAktiv: laufErgebnis.loeschsperrenAktiv }
+        : (laufErgebnis ? {
+          anzahlAktiv: Array.isArray(laufErgebnis.zurueckgehalten) ? laufErgebnis.zurueckgehalten.length : 0,
+        } : null);
+      const staffelStatus = {
+        staffel: SICHERUNGS_STAFFEL_VARIANTE_1,
+        ...(laufErgebnis && istObjekt(laufErgebnis.sicherungsplanAuswahl)
+          ? { auswahl: laufErgebnis.sicherungsplanAuswahl }
+          : {}),
+      };
       const vorlage = erstelleErstfreigabeVorlage({
-        laufErgebnis: null,
-        sicherungen: null,
-        loeschsperren: null,
-        staffelStatus: { staffel: SICHERUNGS_STAFFEL_VARIANTE_1 },
+        laufErgebnis: istObjekt(laufErgebnis) ? laufErgebnis : null,
+        sicherungen: sicherungenMeta,
+        loeschsperren: loeschsperrenMeta,
+        staffelStatus,
         acronisNachweisStatus: ACRONIS_IONOS_OP10,
         jetztIso: new Date(jetztMs).toISOString(),
       });
@@ -1015,6 +1091,7 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
         grund: gepr.grund,
         umfang: gepr.umfang,
         datenklassen: gepr.klassen,
+        bezugsIds: gepr.bezugsIds,
         verantwortlich: gepr.verantwortlicheRolle,
         gueltigAb: gepr.gueltigAb || heuteTag,
         gueltigBis: gepr.gueltigBis || null,
@@ -1030,7 +1107,13 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
         return { fehler: fehlerAntwort(503, "SPERRE_FEHLER", "Löschsperre konnte nicht verarbeitet werden.") };
       }
 
-      const neuMandant = { ...mandant, loeschsperren: liste };
+      const neuMandant = {
+        ...mandant,
+        loeschsperren: liste,
+        ...(istObjekt(mandant.aufbewahrung) && Array.isArray(mandant.aufbewahrung.loeschsperren)
+          ? { aufbewahrung: { ...mandant.aufbewahrung, loeschsperren: liste } }
+          : {}),
+      };
       const schreibErg = await bestandSchreiben(
         store,
         auth.raum,
@@ -1086,7 +1169,13 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
       return { fehler: fehlerAntwort(404, "SPERRE_NICHT_GEFUNDEN", "Löschsperre wurde nicht gefunden.") };
     }
 
-    const neuMandant = { ...mandant, loeschsperren: liste };
+    const neuMandant = {
+      ...mandant,
+      loeschsperren: liste,
+      ...(istObjekt(mandant.aufbewahrung) && Array.isArray(mandant.aufbewahrung.loeschsperren)
+        ? { aufbewahrung: { ...mandant.aufbewahrung, loeschsperren: liste } }
+        : {}),
+    };
     const schreibErg = await bestandSchreiben(
       store,
       auth.raum,

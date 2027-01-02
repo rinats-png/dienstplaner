@@ -214,22 +214,73 @@ async function loeschlaufPruefen(g, jetzt) {
      unterblieb dort die fristgebundene Löschung — Warnung. Gezählt werden nur Einträge mit art „sicherung“
      (datenschutzlauf.mjs); Fristfehler und andere Einträge alarmieren hier wie bisher nicht. Nur die Anzahl. */
   let sicherungFehler = 0;
+  /** @type {string[]} */
+  const sicherungWarnungen = [];
   try {
     const d = await getStore({ name: "centric", consistency: "strong" }).get("datenschutzlauf:letzter", { type: "json" });
     if (d && Array.isArray(d.fehler)) sicherungFehler = d.fehler.filter((f) => f && f.art === "sicherung").length;
+    if (d && typeof d === "object") {
+      if (d.sicherungsplanAuswahl && d.sicherungsplanAuswahl.ungueltig === true) {
+        sicherungWarnungen.push("staffel_ungueltig");
+      }
+      if (d.sicherungenAlterWarnung === true) {
+        sicherungWarnungen.push("alter_warnung");
+      }
+      if (typeof d.sicherungenLetzteGeschuetzt === "number" && d.sicherungenLetzteGeschuetzt > 0) {
+        sicherungWarnungen.push("letzte_geschuetzt");
+      }
+      if (typeof d.sicherungenOhneAlter === "number" && d.sicherungenOhneAlter > 0) {
+        sicherungWarnungen.push("ohne_alter");
+      }
+      if (d.s9ErstfreigabeHinweis && d.s9ErstfreigabeHinweis.letzteVerwendbareGesichert === false) {
+        sicherungWarnungen.push("letzte_verwendbare_fehlt");
+      }
+    }
   } catch { return { stufe: "warnung", text: "Vermerk nicht lesbar" }; }
+  const ursachen = [...new Set([
+    ...(sicherungFehler > 0 ? ["sicherung_fehler"] : []),
+    ...sicherungWarnungen,
+  ])].sort();
+  const warnDetails = {
+    ...(sicherungFehler ? { sicherungFehler } : {}),
+    ...(sicherungWarnungen.length ? { sicherungWarnungen } : {}),
+    ...(ursachen.length ? { ursachen } : {}),
+  };
   const zeit = v && Date.parse(v.zeit);
   /* Der erste Lauf kommt eine Minute nach dem Start; vorher ist „keiner“
      kein Befund. */
   if (!Number.isFinite(zeit)) {
     const laeuftStunden = (jetzt - START) / 3600000;
-    return { stufe: laeuftStunden > g.loeschlaufWarnungStunden || sicherungFehler > 0 ? "warnung" : "ok", text: "noch kein Lauf",
-      ...(sicherungFehler ? { sicherungFehler } : {}) };
+    return { stufe: laeuftStunden > g.loeschlaufWarnungStunden || sicherungFehler > 0 || sicherungWarnungen.length > 0 ? "warnung" : "ok",
+      text: "noch kein Lauf", ...warnDetails };
   }
   const stunden = Math.round(((jetzt - zeit) / 3600000) * 10) / 10;
   const fehler = Array.isArray(v.fehler) ? v.fehler.length : 0;
-  return { stufe: stunden > g.loeschlaufWarnungStunden || fehler > 0 || sicherungFehler > 0 ? "warnung" : "ok",
-    alterStunden: stunden, fehler, ...(sicherungFehler ? { sicherungFehler } : {}) };
+  return { stufe: stunden > g.loeschlaufWarnungStunden || fehler > 0 || sicherungFehler > 0 || sicherungWarnungen.length > 0 ? "warnung" : "ok",
+    alterStunden: stunden, fehler, ...warnDetails };
+}
+
+let quarantaeneLageGeber = /** @type {null | ((jetzt: number) => Promise<any> | any)} */ (null);
+export function quarantaeneLageAnmelden(/** @type {any} */ f) {
+  quarantaeneLageGeber = typeof f === "function" ? f : null;
+}
+
+/** E-26: passive Zählung überfälliger Quarantäne-Bereinigungen (nur Zähler, ohne Schreibzugriff).
+    Über quarantaeneLageAnmelden() vom Upload-Modul bereitgestellt (kein Import im Rechenkern). */
+async function quarantaenePruefen(jetzt) {
+  if (!quarantaeneLageGeber) return { stufe: "ok", ueberfaelligeBereinigungen: 0 };
+  try {
+    const z = await quarantaeneLageGeber(jetzt);
+    if (!z || typeof z !== "object" || !Number.isInteger(z.ueberfaelligeBereinigungen) || z.ueberfaelligeBereinigungen < 0) {
+      return { stufe: "warnung", text: "Quarantäne nicht prüfbar" };
+    }
+    const ueberfaelligeBereinigungen = z.ueberfaelligeBereinigungen;
+    return ueberfaelligeBereinigungen > 0
+      ? { stufe: "warnung", ueberfaelligeBereinigungen, ursachen: ["e26_bereinigung_ueberfaellig"] }
+      : { stufe: "ok", ueberfaelligeBereinigungen: 0 };
+  } catch {
+    return { stufe: "warnung", text: "Quarantäne nicht prüfbar" };
+  }
 }
 
 function fehlerPruefen(g, jetzt) {
@@ -373,6 +424,7 @@ async function pruefenAlle(g, jetzt) {
     platz: await platzPruefen(g),
     sicherung: await sicherungPruefen(g, jetzt),
     loeschlauf: await loeschlaufPruefen(g, jetzt),
+    quarantaene: await quarantaenePruefen(jetzt),
     fehler: fehlerPruefen(g, jetzt),
     ...(anmeldebremseAlarmAn() ? { anmeldebremse: anmeldebremsePruefen(jetzt) } : {}),
     planer: planerLage(),

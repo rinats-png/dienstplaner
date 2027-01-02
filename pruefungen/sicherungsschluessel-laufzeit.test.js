@@ -13,6 +13,7 @@
 // zeit-ok: Es werden nur Abstände zur laufenden Uhr geprüft (180 Tage ± 60 s bzw. ein Wert, der aus Date.now() gebildet und unverändert zurückgelesen wird); ein fester Zeitpunkt würde die Prüfung der Höchstlaufzeit nicht stärker machen.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const LIMIT = 60000;
 const TAG = 86400000;
@@ -29,7 +30,7 @@ beforeEach(async () => { await Z.taktLeeren(); });
 const anlegen = (token, tage) => Z.bearer(Z.daten, "/api/sicherungsschluessel", token,
   { methode: "POST", rumpf: tage === undefined ? {} : { tage } });
 const liste = (token) => Z.bearer(Z.daten, "/api/sicherungsschluessel", token);
-const vollausgabe = (roh) => Z.bearer(Z.daten, "/api/vollausgabe", roh);
+const vollausgabe = (roh, qs = "") => Z.bearer(Z.daten, qs ? `/api/vollausgabe?${qs}` : "/api/vollausgabe", roh);
 const satz = (roh) => Z.ablageArbeit().get(`sk:${hash(roh)}`, { type: "json" });
 
 describe("Grenzen (rein)", () => {
@@ -202,7 +203,8 @@ describe("FB5-20: frische Anmeldung für GET /api/vollausgabe", () => {
     expect(sk.status, JSON.stringify(sk.daten)).toBe(200);
     const roh = sk.daten.schluessel;
 
-    const frischAntwort = await vollausgabe(b.token);
+    const va = await vollausgabeFreigabeEinrichten(Z.laden(), { raum: b.raum, mandantId: "m1" });
+    const frischAntwort = await vollausgabe(b.token, va.qs);
     expect(frischAntwort.status, JSON.stringify(frischAntwort.daten)).toBe(200);
 
     const sitzKey = `t:${hash(b.token)}`;
@@ -213,7 +215,7 @@ describe("FB5-20: frische Anmeldung für GET /api/vollausgabe", () => {
     await Z.ablageArbeit().setJSON(sitzKey, { ...sitzAlt, seit: jetzt - 21 * 60 * 1000, zuletzt: jetzt });
     await Z.ablageArbeit().setJSON(aktivKey, { zuletzt: jetzt });
 
-    const altAntwort = await vollausgabe(b.token);
+    const altAntwort = await vollausgabe(b.token, va.qs);
     expect(altAntwort.status).toBe(403);
     expect(altAntwort.daten).toMatchObject({ neuAnmelden: true, fehler: "Bitte neu anmelden." });
 

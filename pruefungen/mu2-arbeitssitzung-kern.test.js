@@ -91,7 +91,7 @@ describe("MU2: Codesitzung, Prüfung des Bestands", () => {
   });
 
   it("A17: ein Leitungscode ohne Person trägt keine Leitungsrechte, sobald die Erstanmeldung des Betriebs abgeschlossen ist; Demo und Personen bleiben", async () => {
-    const eingerichtet = { ...LEER, get: async () => ({ vermerk: "da" }) };   // jede Marke der Ersteinrichtung ist gesetzt
+    const eingerichtet = { ...LEER, get: async (k) => (String(k || "").startsWith("vertrag:") ? null : { vermerk: "da" }) };   // jede Marke der Ersteinrichtung ist gesetzt, kein Vertrag hinterlegt
     const lt = sitzungCode({ rolle: "leitung", person: null });
     expect(await AS.arbeitssitzungPruefen(eingerichtet, lt, mitLader(BSTD()))).toEqual({ ok: false, grund: "leitung-ohne-person" });
     expect((await AS.arbeitssitzungPruefen(eingerichtet, { ...lt, demo: true }, mitLader(BSTD()))).ok, "Demozugang").toBe(true);

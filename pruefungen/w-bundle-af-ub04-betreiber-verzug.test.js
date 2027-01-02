@@ -22,6 +22,7 @@ import { testrechnungHtmlErzeugen, testrechnungSummenBerechnen } from "../server
 import { BETREIBER_LEER, baueRechnung, rechnungHTML } from "../src/lib/fachlogik.js";
 import { zahlungsstatusBehandeln } from "../server/funktionen/zahlungsstatus.mjs";
 import datenHandler from "../server/funktionen/daten.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const WIRT = "127.0.0.1:3000";
 
@@ -334,7 +335,8 @@ describe("UB-04.1 & UB-04.2 — End-to-End Handler (Stammdaten + Tag-14-Lese-/Ex
     expect(put14Json.code).toBe("ZAHLUNGSVERZUG_NUR_LESEN");
     expect(put14Json.leseUndExportNur).toBe(true);
 
-    const export14 = await datenHandler(req("/api/vollausgabe", { token: lTok14 }));
+    const va14 = await vollausgabeFreigabeEinrichten(store, { raum: "ub04-raum", mandantId: "m-ub04" });
+    const export14 = await datenHandler(req(`/api/vollausgabe?${va14.qs}`, { token: lTok14 }));
     expect(export14.status).toBe(200);
 
     const z14 = await zahlungsstatusBehandeln(req("/api/zahlungsstatus", { token: lTok14 }), {

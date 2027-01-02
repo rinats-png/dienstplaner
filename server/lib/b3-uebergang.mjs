@@ -22,6 +22,7 @@ import { zugangsInventur } from "./zugangsinventur.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 
 export const UEBERGANG_TAGE = 60;
 export const UEBERGANG_ART = "zugangUebergang";
@@ -89,8 +90,14 @@ export async function uebergangLauf(store, { jetzt = new Date(), abbruch = () =>
         /* W243: gemeldet wird nur für Codes, die nach der Regel der Anmeldung noch zu diesem Betrieb gehören. */
         const gebunden = zugangsInventur(Object.fromEntries(Object.entries(konten)
           .filter(([, k]) => k && k.bestand === raum && codeBindung(mit && mit.bestand, k).ok)), { jetzt: jetzt.getTime() });
+        const laufend = new Set();
+        for (const m of liste) {
+          if (istObjekt(m) && m.id !== undefined && m.id !== null && await vertragLaufendFuerHintergrund(store, raum, m.id, heute)) {
+            laufend.add(m.id);
+          }
+        }
         const mandanten = liste.map((m, i) => {
-          if (!istObjekt(m) || !uebergangFaellig(m, jetzt.getTime()) || uebergangGemeldet(m)) return m;
+          if (!istObjekt(m) || !laufend.has(m.id) || !uebergangFaellig(m, jetzt.getTime()) || uebergangGemeldet(m)) return m;
           if (!gebunden.betriebe.some((b) => passt(b, m, i) && gemeinsam(b) > 0)) return m;
           const n = uebergangMeldungen(m, heute);
           const e = entwurfsmodell(m);

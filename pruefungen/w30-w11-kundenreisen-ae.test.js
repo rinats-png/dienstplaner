@@ -789,10 +789,10 @@ describe("W30-W11 [SIMULIERT-LOKAL-PROD]: Kundenreisen A–E & Rollenmatrix auf 
       const va = await anfrage("/api/vollausgabe", { token: T[r] });
       expect(va.status, `vollausgabe durch ${r}`).toBe(403);
     }
-    // § 13: Bei aktivem CENTRIC_VERTRAGSDATEN wird eine interaktive Kunden-Vollausgabe ohne Freigaberichtlinie abgewiesen.
-    const vaOhne = await anfrage("/api/vollausgabe", { token: T.leitung });
-    expect(vaOhne.status, vaOhne.fehler || vaOhne.text).toBe(403);
-    expect(vaOhne.code).toBe("PROFIL_UNGUELTIG");
+    // § 13 / W35-31: Ohne Betreiberfreigabe -> BETREIBER_FREIGABE_FEHLT; mit Freigabe aber ohne Freigaberichtlinie -> PROFIL_UNGUELTIG.
+    const vaOhneFreigabe = await anfrage("/api/vollausgabe", { token: T.leitung });
+    expect(vaOhneFreigabe.status, vaOhneFreigabe.fehler || vaOhneFreigabe.text).toBe(403);
+    expect(vaOhneFreigabe.code).toBe("BETREIBER_FREIGABE_FEHLT");
 
     const nordMandantId = (await lesen(T.leitung)).bestand.mandanten[0].id;
     const prevEnvVa = {
@@ -801,6 +801,38 @@ describe("W30-W11 [SIMULIERT-LOKAL-PROD]: Kundenreisen A–E & Rollenmatrix auf 
       CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
       CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
     };
+    let vaNordFreigabe;
+    Object.assign(process.env, {
+      CENTRIC_DATEN: daten,
+      CENTRIC_ZUSTAND: zustand,
+      CENTRIC_ABLAGE: "dateien",
+      CENTRIC_PFEFFER: PFEFFER,
+    });
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { vollausgabeFreigabeEinrichten } = await import("./hilfen/vollausgabe-freigabe.mjs");
+      vaNordFreigabe = await vollausgabeFreigabeEinrichten(getStore({ name: "centric", consistency: "strong" }), {
+        raum: NORD,
+        mandantId: nordMandantId,
+        berechtigtePersonId: "exp-nord",
+        betreiberRef: "op-ticket-w30-1",
+        bestaetigungsRef: "call-w30-1",
+        primaerKanal: "email",
+        bestaetigungsKanal: "telefon",
+        nurFreigabe: true,
+        zustandVerz: zustand,
+        pfeffer: PFEFFER,
+      });
+    } finally {
+      for (const [k, v] of Object.entries(prevEnvVa)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    const vaOhne = await anfrage(`/api/vollausgabe?${vaNordFreigabe.qs}`, { token: T.leitung });
+    expect(vaOhne.status, vaOhne.fehler || vaOhne.text).toBe(403);
+    expect(vaOhne.code).toBe("PROFIL_UNGUELTIG");
+
     Object.assign(process.env, {
       CENTRIC_DATEN: daten,
       CENTRIC_ZUSTAND: zustand,
@@ -845,16 +877,7 @@ describe("W30-W11 [SIMULIERT-LOKAL-PROD]: Kundenreisen A–E & Rollenmatrix auf 
         else process.env[k] = v;
       }
     }
-    const vaNordQs = new URLSearchParams({
-      betreiberAbwicklung: "true",
-      betreiberRef: "op-ticket-w30-1",
-      berechtigtePersonId: "exp-nord",
-      primaerKanal: "email",
-      bestaetigungsKanal: "telefon",
-      zweiterKontaktwegBestaetigt: "true",
-      bestaetigungsRef: "call-w30-1",
-    });
-    const vaL = await anfrage(`/api/vollausgabe?${vaNordQs.toString()}`, { token: T.leitung });
+    const vaL = await anfrage(`/api/vollausgabe?${vaNordFreigabe.qs}`, { token: T.leitung });
     expect(vaL.status, vaL.fehler || vaL.text).toBe(200);
     expect(vaL.exportArt).toBe("kunden_vollausgabe");
     expect(vaL.text).not.toContain(MK_SUED);

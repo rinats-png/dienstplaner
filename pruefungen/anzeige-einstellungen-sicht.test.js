@@ -181,9 +181,9 @@ describe("Export und Wiederherstellung", () => {
   it("Datenexport der Leitung ohne die Einstellungen (auch die eigene Person, Katalog für alle gleich); Sicherungsschlüssel mit", () => {
     expect(EIGENE_EINSTELLUNGEN.filter((f) => EXPORT_PERSON.leitung.includes(f))).toEqual([]);
     expect(EIGENE_EINSTELLUNGEN.filter((f) => !EXPORT_PERSON.sicherung.includes(f))).toEqual([]);
-    const lt = vollausgabeBetrieb(bestand(), ROLLEN.Leitung).betrieb;
+    const lt = vollausgabeBetrieb(bestand(), ROLLEN.Leitung, { freigabePflicht: false }).betrieb;
     for (const p of lt.personen) expect(gesetzt(p), `VA-LT ${p.id}`).toEqual([]);
-    const sk = vollausgabeBetrieb(bestand(), { nurSicherung: true, mandantId: "m1" }).betrieb;
+    const sk = vollausgabeBetrieb(bestand(), { nurSicherung: true, mandantId: "m1" }, { freigabePflicht: false }).betrieb;
     for (const p of sk.personen) expect(gesetzt(p), `VA-SK ${p.id}`).toEqual([...EIGENE_EINSTELLUNGEN]);
   });
   it("Wiederherstellung durch die Leitung: fremde Einstellungen bleiben wie heute, eigene kommen aus der Sicherung", () => {

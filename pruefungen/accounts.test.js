@@ -776,3 +776,48 @@ describe("Fehler beim Schreiben", () => {
     expect((await A.accountLesenPerId(echt, a.id)).status).toBe("eingeladen");
   });
 });
+
+describe("Strenges Lesen von Mitgliedschaften", () => {
+  const mitLesefehler = (echt, trifft) => ({
+    ...echt,
+    get: async (k, o) => {
+      if (trifft(k)) throw new Error(`Lesefehler bei ${k}`);
+      return echt.get(k, o);
+    },
+    list: (o) => echt.list(o),
+    delete: (k) => echt.delete(k),
+    setJSON: (k, v, o) => echt.setJSON(k, v, o),
+  });
+
+  it("mitgliedschaftLesenStreng liefert null bei ENOENT, aber wirft bei Lesefehler", async () => {
+    const echt = laden(); const a = await mitAccount(echt, "streng1@example.org");
+    expect(await A.mitgliedschaftLesenStreng(echt, a.id, "t-fehlt-abc")).toBe(null);
+    await A.mitgliedschaftAnlegen(echt, { accountId: a.id, raum: "t-streng-abc",
+      mandantId: "m1", rolle: "leitung", status: "aktiv" });
+    expect((await A.mitgliedschaftLesenStreng(echt, a.id, "t-streng-abc")).rolle).toBe("leitung");
+    const kaputt = mitLesefehler(echt, (k) => k.startsWith("mitglied:"));
+    await expect(A.mitgliedschaftLesenStreng(kaputt, a.id, "t-streng-abc")).rejects.toThrow(/Lesefehler/);
+    expect(await A.mitgliedschaftLesen(kaputt, a.id, "t-streng-abc")).toBe(null);
+  });
+
+  it("mitgliedschaftAnlegen bricht bei Lesefehler ab statt Grabstein oder Bestand zu überschreiben", async () => {
+    const echt = laden(); const a = await mitAccount(echt, "streng2@example.org");
+    await A.mitgliedschaftAnlegen(echt, { accountId: a.id, raum: "t-grab-abc",
+      mandantId: "m1", rolle: "planer", status: "aktiv" });
+    await A.mitgliedschaftEntziehen(echt, a.id, "t-grab-abc");
+    const kaputt = mitLesefehler(echt, (k) => k.startsWith("mitglied:"));
+    await expect(A.mitgliedschaftAnlegen(kaputt, { accountId: a.id, raum: "t-grab-abc",
+      mandantId: "m1", rolle: "leitung", status: "aktiv" })).rejects.toThrow(/Lesefehler/);
+    expect((await A.mitgliedschaftLesen(echt, a.id, "t-grab-abc")).status).toBe("entzogen");
+  });
+
+  it("mitgliedschaftenDesRaums reicht mit streng: true Lesefehler der Mitgliedschaft weiter", async () => {
+    const echt = laden(); const a = await mitAccount(echt, "streng3@example.org");
+    await A.mitgliedschaftAnlegen(echt, { accountId: a.id, raum: "t-raum-streng",
+      mandantId: "m1", rolle: "leitung", status: "aktiv" });
+    const kaputt = mitLesefehler(echt, (k) => k.startsWith("mitglied:"));
+    expect(await A.mitgliedschaftenDesRaums(kaputt, "t-raum-streng")).toEqual([]);
+    await expect(A.mitgliedschaftenDesRaums(kaputt, "t-raum-streng", { streng: true }))
+      .rejects.toThrow(/Lesefehler/);
+  });
+});

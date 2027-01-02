@@ -483,17 +483,20 @@ export function sperrenAktivFuerKlasse(liste, klasse, heuteIso, { mandantId = nu
 
 /**
  * Liefert alle aktiven, nicht abgelaufenen Sperren, deren Wiedervorlage fällig ist.
+ * Optional strikt nach `mandantId` gefiltert (Mandantentrennung).
  * @param {any[]} liste
  * @param {string} heuteIso
+ * @param {string | null} [mandantId]
  * @returns {any[]}
  */
-export function sperrenWiedervorlageFaellig(liste, heuteIso) {
+export function sperrenWiedervorlageFaellig(liste, heuteIso, mandantId = null) {
   if (!Array.isArray(liste) || liste.length === 0) return [];
   const heute = kalenderTagAus(heuteIso);
   if (!heute) return [];
   return liste
     .filter((s) => {
       if (!istObjekt(s) || s.status !== "aktiv") return false;
+      if (mandantId !== null && mandantId !== undefined && String(s.mandantId) !== String(mandantId)) return false;
       const bis = s.gueltigBis ? kalenderTagAus(s.gueltigBis) : null;
       if (bis && heute > bis) return false;
       const wv = kalenderTagAus(s.wiedervorlageAm);

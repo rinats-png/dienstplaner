@@ -73,10 +73,10 @@ export function aktivePerson(m, id, heute) {
   return typeof id === "string" ? aktivePersonBasis(m, id, heute) : null;
 }
 
-function rumpfOk(r) {
+function rumpfOk(r, minBasisVersion = 1) {
   if (!istObjekt(r) || !Object.keys(r).every((k) => RUMPF_FELDER.includes(k))) return false;
   if (typeof r.ym !== "string" || !MONAT.test(r.ym)) return false;
-  if (!Number.isInteger(r.basisVersion) || r.basisVersion < 1) return false;
+  if (!Number.isInteger(r.basisVersion) || r.basisVersion < minBasisVersion) return false;
   if (!(r.marke === null || (typeof r.marke === "string" && MARKE.test(r.marke)))) return false;
   if (!Array.isArray(r.zellen) || r.zellen.length < 1 || r.zellen.length > ZELLEN_JE_ANFRAGE) return false;
   return r.zellen.every((z) => istObjekt(z) && Object.keys(z).every((k) => ZELLE_FELDER.includes(k))
@@ -327,11 +327,11 @@ export async function entwurfSchreibenAktion({ store, sitzung, rumpf, jetzt }, a
  * Mehrere Monate atomar unter genau einer Raumsperre in den Entwurf schreiben (E26-D/E).
  * Prüft vor dem ersten Verfall/Schreiben alle Monate, Basisversionen, Marken und Zellen;
  * bricht bei jedem ungültigen oder unvollständigen Monat vollständig ohne Änderung ab.
- * @param {{ store: any, sitzung: any, monate: any[], erwarteterStand?: string | null, jetzt: Date }} a
+ * @param {{ store: any, sitzung: any, monate: any[], erwarteterStand?: string | null, jetzt: Date, erstplanAlsEntwurfErlauben?: boolean }} a
  * @param {any} [an] Schalter — nur für Prüfungen
  * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
  */
-export async function entwurfMonateSchreibenAktion({ store, sitzung, monate, erwarteterStand = null, jetzt }, an = ENTWURFSMODELL_AN) {
+export async function entwurfMonateSchreibenAktion({ store, sitzung, monate, erwarteterStand = null, jetzt, erstplanAlsEntwurfErlauben = false }, an = ENTWURFSMODELL_AN) {
   const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Entwurf-Stapel · Rolle ${rolle} · ${e.daten.code}` });
   if (an !== true) return ab(nein("entwurfsmodell-aus"));
@@ -339,9 +339,10 @@ export async function entwurfMonateSchreibenAktion({ store, sitzung, monate, erw
   if (!umfang) return ab(nein("keine-berechtigung"));
   if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   if (!Array.isArray(monate) || monate.length < 1 || monate.length > ENTWURF_MONATE_HOECHSTENS) return ab(nein("anfrage-ungueltig"));
+  const minBasisVersion = erstplanAlsEntwurfErlauben === true ? 0 : 1;
   const geseheneMonate = new Set();
   for (const r of monate) {
-    if (!rumpfOk(r) || geseheneMonate.has(r.ym)) return ab(nein("anfrage-ungueltig"));
+    if (!rumpfOk(r, minBasisVersion) || geseheneMonate.has(r.ym)) return ab(nein("anfrage-ungueltig"));
     geseheneMonate.add(r.ym);
   }
   const heute = betriebstag(jetzt);
@@ -367,7 +368,7 @@ export async function entwurfMonateSchreibenAktion({ store, sitzung, monate, erw
       if (letzterTag(ym) <= heute) return ab(nein("vergangen"));
       const v = istObjekt(m.veroeffentlichung) && istObjekt(m.veroeffentlichung[ym]) ? m.veroeffentlichung[ym] : null;
       const version = v && Number.isInteger(v.version) ? v.version : 0;
-      if (version < 1) return ab(nein("keine-version"));
+      if (version < minBasisVersion) return ab(nein("keine-version"));
       if (r.basisVersion !== version) return ab(nein("veroeffentlichung-geaendert"));
       const e = istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]) ? m.entwuerfe[ym] : null;
       const gespeichert = e && typeof e.entwurf === "string" ? e.entwurf : null;

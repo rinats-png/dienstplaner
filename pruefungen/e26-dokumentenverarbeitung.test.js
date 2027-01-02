@@ -494,8 +494,9 @@ describe("E-26 (5): Scanner-Signatur unbekannt, 24h-Neustart-Bereinigung & Entwu
     }));
     expect(panelFrei).toContain("data-altplan-entwurf-import");
     expect(panelFrei).toContain("Entwurfsvorschau laden");
-    expect(panelFrei).toContain("Als Entwurf speichern");
-    expect(panelFrei).toContain("Vorschau abschließen &amp; Upload löschen");
+    expect(panelFrei).toContain("Als Entwurf übernehmen");
+    expect(panelFrei).toContain("Upload verwerfen");
+    expect(panelFrei).not.toContain("Vorschau abschließen &amp; Upload löschen");
     expect(panelFrei).toContain("ohne Veröffentlichung");
   });
 

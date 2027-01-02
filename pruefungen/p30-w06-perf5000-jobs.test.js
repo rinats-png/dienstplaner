@@ -137,6 +137,7 @@ let tempZustand;
 const origEnv = {
   CENTRIC_DATEN: process.env.CENTRIC_DATEN,
   CENTRIC_ZUSTAND: process.env.CENTRIC_ZUSTAND,
+  CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
   CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
   CENTRIC_AUFRAEUMEN: process.env.CENTRIC_AUFRAEUMEN,
 };
@@ -147,6 +148,7 @@ beforeAll(async () => {
   tempZustand = await mkdtemp(path.join(tmpdir(), "centric-p30-w06-zustand-"));
   process.env.CENTRIC_DATEN = tempDaten;
   process.env.CENTRIC_ZUSTAND = tempZustand;
+  process.env.CENTRIC_PFEFFER = "pfeffer-p30-w06-synth-0123456789";
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_AUFRAEUMEN = "an";
 });

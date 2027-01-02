@@ -74,7 +74,24 @@ describe("S-2 restic-Aufbewahrung", { timeout: 60000 }, () => {
     expect(optionen(konfig(["CENTRIC_RESTIC_STAFFEL="]), { CENTRIC_RESTIC_STAFFEL: "variante1" }).status).toBe(78);
   });
 
-  it("A2: der tägliche Lauf nimmt die Regel aus der Konfiguration", () => {
+  it("A2: der tägliche Lauf nimmt die Regel aus der Konfiguration und führt --prune nur mit bestandener Probe aus", () => {
+    /* Ohne probe-status.json: Backup und check laufen, aber kein Live-`forget --prune`. */
+    const r0 = spawnSync("bash", [path.join(SICH, "sicherung-ausser-haus.sh"), konfig()], { encoding: "utf8", env: env() });
+    expect(r0.status, r0.stdout + r0.stderr).toBe(0);
+    expect(r0.stdout + r0.stderr).toMatch(/restic forget --prune übersprungen/);
+    expect(resticLog()).not.toMatch(/--prune/);
+    rmSync(path.join(stub, "restic.log"));
+
+    /* Mit fehlgeschlagener probe-status.json: ebenfalls kein `--prune`. */
+    mkdirSync(status, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(status, "probe-status.json"), JSON.stringify({ art: "wiederherstellungsprobe", zeit: "2026-12-03T04:15:00Z", ergebnis: "fehler", snapshot_id: "cccc3333" }));
+    const rFail = spawnSync("bash", [path.join(SICH, "sicherung-ausser-haus.sh"), konfig()], { encoding: "utf8", env: env() });
+    expect(rFail.status, rFail.stdout + rFail.stderr).toBe(0);
+    expect(resticLog()).not.toMatch(/--prune/);
+    rmSync(path.join(stub, "restic.log"));
+
+    /* Erst mit lesbarer, bestandener probe-status.json läuft `forget --prune` mit der gewählten Staffel. */
+    writeFileSync(path.join(status, "probe-status.json"), JSON.stringify({ art: "wiederherstellungsprobe", zeit: "2026-12-03T04:15:00Z", ergebnis: "ok", healthy: "ja", snapshot_id: "cccc3333" }));
     const r1 = spawnSync("bash", [path.join(SICH, "sicherung-ausser-haus.sh"), konfig()], { encoding: "utf8", env: env() });
     expect(r1.status, r1.stdout + r1.stderr).toBe(0);
     expect(resticLog()).toMatch(/^forget .*--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune$/m);

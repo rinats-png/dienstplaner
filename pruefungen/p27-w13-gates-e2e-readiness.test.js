@@ -491,14 +491,14 @@ describe("P27-W13 Teil 3: Vertragsannahme-Kette & Vertragsanker (/api/vertragsun
     // Kuerzen der Kette wird von annahmeSchreiben abgewiesen
     await expect(VA_M.annahmeSchreiben(laden(), "w13-va", "m1", ok1.json.historie)).rejects.toThrow();
 
-    // Manipulierter externer Vertragsanker -> 503 VERTRAG_UNGUELTIG
+    // Manipulierter externer Vertragsanker -> 503 VERTRAG_UNLESBAR (zentrales § 12-/BE19-Gate in arbeitssitzungLesen)
     const ankerPfad = path.join(zustand, VSA.VERTRAG_ANKER_DATEI);
     const ankerObj = JSON.parse(await readFile(ankerPfad, "utf8"));
     ankerObj.siegel = "0".repeat(64);
     await writeFile(ankerPfad, JSON.stringify(ankerObj), "utf8");
     const ankerFail = await anfrage(daten, "/api/vertragsunterlagen", { methode: "GET", token: tL });
     expect(ankerFail.status).toBe(503);
-    expect(ankerFail.json.code).toBe("VERTRAG_UNGUELTIG");
+    expect(ankerFail.json.code).toBe("VERTRAG_UNLESBAR");
   });
 });
 
@@ -652,14 +652,14 @@ describe("P27-W13 Teil 5: Selbstbuchung (/api/selbstbuchung)", () => {
     );
     expect(sonder).toMatchObject({ ok: false, code: "BETREIBERFREIGABE", sonderfall: true, status: 409 });
 
-    // Manipulierter Vertragsanker -> 503 VERTRAG_UNGUELTIG
+    // Manipulierter Vertragsanker -> 503 VERTRAG_UNLESBAR (zentrales § 12-/BE19-Gate in arbeitssitzungLesen)
     const ankerPfad = path.join(zustand, VSA.VERTRAG_ANKER_DATEI);
     const ankerObj = JSON.parse(await readFile(ankerPfad, "utf8"));
     ankerObj.siegel = "f".repeat(64);
     await writeFile(ankerPfad, JSON.stringify(ankerObj), "utf8");
     const failAnker = await anfrage(daten, "/api/selbstbuchung", { methode: "GET", token: tL });
     expect(failAnker.status).toBe(503);
-    expect(failAnker.json.code).toBe("VERTRAG_UNGUELTIG");
+    expect(failAnker.json.code).toBe("VERTRAG_UNLESBAR");
   });
 });
 
