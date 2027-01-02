@@ -46,11 +46,7 @@ aktuellen Sollwert und ihrer Zeichenzahl stehen in Abschnitt 3.
 > - `&&` sind zwei Zeichen. Ein `&` oder ein `;` statt `&&` startet das Skript **ohne** Prüfung.
 > - Erscheint `[1] …` (eine Zahl in Klammern) oder fehlt `&&`: **STOPP.** Befehl 3, Foto an Claude.
 > - Sollwert: genau 32 Zeichen tippen. Ein kürzerer Sollwert schwächt das Tor. Zählhilfe: 4 Blöcke zu 8 Zeichen,
-<<<<<<< HEAD
 >   `4481f008 5d4d5310 d952a19e dace6121` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
-=======
->   `93309614 85424e44 2ac3c2f4 c7700383` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
->>>>>>> c1d6a98a6 (fix(release-a): bundle all round-1 CI fixes (TS, SC2119, NUL-regex, datenschutzlauf, dok-freigabe, compose, docs))
 > - Vor `Enter` zählen: Befehl 2 hat genau 88 Zeichen. V1 hat 110 Zeichen, V2 hat 124 Zeichen (Abschnitt 3).
 > - Empfohlen: zuerst **K1** tippen. K1 muss `1` zeigen. Zeigt K1 `0`: Befehl 2 nicht tippen.
 >   K1 erkennt einen verkürzten Sollwert nicht. Deshalb immer auch die Zeichen zählen.
