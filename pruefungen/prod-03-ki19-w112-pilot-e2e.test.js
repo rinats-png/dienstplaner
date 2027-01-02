@@ -28,7 +28,7 @@ import {
   geminiLaufzeitStatus,
   geminiProduktivBudgetAusEnv,
 } from "../server/lib/intelligence/transport/gemini-status.mjs";
-import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F9_HILFE_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG, GEMINI_F9_HILFE_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { erzeugeProduktivesGeminiGateway } from "../server/lib/intelligence/transport/gemini-server.mjs";
 import {
   geminiKatalogParitaetPruefen,
@@ -75,12 +75,14 @@ const ALLE_19_IDS = Object.freeze([
 ]);
 
 const PII_SONDEN = Object.freeze([
-  "Hildegard", "Schattenhofer", "Korbinian", "Waldkirch", "Seraphina", "Tannenberg",
   "884421", "884422", "884423", "884477",
   "1984-05-19", "hildegard.schattenhofer@klinik-geheim.invalid",
-  "DE89370400440532013000", "Lindenallee", "Sonnenblick", "Nordkueste",
+  "DE89370400440532013000", "Lindenallee", "Nordkueste",
   "Influenza", "Schwangerschaft", "Mutterschutz", "Schwerbehinderung",
   "pers_geheim_77", PILOT_MOCK_KEY, PILOT_ALIAS_HEX, PILOT_MAC_HEX,
+]);
+const EIGENE_NAMEN_SONDEN = Object.freeze([
+  "Hildegard", "Schattenhofer", "Korbinian", "Waldkirch", "Seraphina", "Tannenberg",
 ]);
 
 function pilotEnv(extra = {}) {
@@ -307,8 +309,8 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
     });
     const status = geminiLaufzeitStatus(env, () => JETZT_MS);
     expect(status.bereit).toBe(true);
-    expect(status.datenschutzModus).toBe("global_pseudonymisiert");
-    expect(status.klarnamenGesperrt).toBe(true);
+    expect(status.datenschutzModus).toBe("global_klarnamen_ohne_gesundheit");
+    expect(status.klarnamenGesperrt).toBe(false);
     expect(status.modelle).toEqual({ stufe1: "gemini-3.5-flash-lite", stufe2: "gemini-4-neon", stufe3: "gemini-4-carbon" });
 
     const bereit = geminiDeveloperApiBereitschaft(pilotEnv({ [LIVE_SCHALTER_NAME]: "aus" }), () => JETZT_MS);
@@ -359,7 +361,7 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
       const body = JSON.parse(call.bodyText);
       expect(Object.hasOwn(body, "store"), `${code} ohne store`).toBe(false);
       expect(body.systemInstruction.parts[0].text, `${code} systemInstruction`).toBe(
-        code === "F9" ? GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG : GEMINI_SYSTEM_ANWEISUNG,
+        code === "F9" ? GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG : GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG,
       );
       expect(body.generationConfig.responseMimeType, `${code} JSON`).toBe("application/json");
 
@@ -367,7 +369,13 @@ describe("PROD-03 · W112-B KI-19 Free-Pilot E2E (4-Schichten-Deckel, store:fals
         expect(call.bodyText, `${code} PII leak: ${sonde}`).not.toContain(sonde);
       }
       const eintrag = funktionEintrag(code);
+      if (!eintrag.personenbezug) {
+        for (const name of EIGENE_NAMEN_SONDEN) {
+          expect(call.bodyText, `${code} unerwarteter Personen-/Einheitsname: ${name}`).not.toContain(name);
+        }
+      }
       const inner = JSON.parse(body.contents[0].parts[0].text);
+      expect(call.bodyText, `${code} keine synthetischen P_-Aliase im KN-1-Pfad`).not.toMatch(/\bP_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/);
       if (!eintrag.personenbezug) {
         for (const fakt of inner.paket.fakten) {
           expect(String(fakt.alias || ""), `${code} kein P_-Alias`).not.toMatch(/^P_/);

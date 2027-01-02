@@ -373,7 +373,8 @@ describe("1. W112-B Security & Fail-Closed Limits (developer-api, guthaben, kost
     const ausProto = geminiDeveloperApiBereitschaft(protoEnv, festeUhr);
     expect(ausProto.bereit).toBe(false);
     expect(GEMINI_DEV_API_DATENSCHUTZ.euDatenresidenz).toBe(false);
-    expect(GEMINI_DEV_API_DATENSCHUTZ.klarnamenZulaessig).toBe(false);
+    expect(GEMINI_DEV_API_DATENSCHUTZ.klarnamenZulaessig).toBe(true);
+    expect(GEMINI_DEV_API_DATENSCHUTZ.gesundheitsdatenZulaessig).toBe(false);
     expect(GEMINI_DEV_API_DATENSCHUTZ.kostenloseStufeFuerEwrZulaessig).toBe(false);
 
     const geheimnisPlatzhalter = "gemini-test-geheimnis-nur-zum-pruefen-998877665544";

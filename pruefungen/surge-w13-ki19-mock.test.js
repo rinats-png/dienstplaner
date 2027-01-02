@@ -121,18 +121,12 @@ const ALLE_19_IDS = Object.freeze([
   "54-F10", "54-F11", "54-F12", "54-F13", "54-F14", "54-F15", "54-F16", "54-F17", "54-F18", "55-F7A",
 ]);
 
-/* Verbotene PII-Sonden, die in Mandant Alpha hinterlegt sind und NIEMALS im ausgehenden Prompt stehen dürfen. */
+/* Verbotene PII-Sonden (stets gesperrt) vs. eigene Betriebsnamen (im KN-1-Pfad nur bei personenbezug: true erlaubt, nie bei personenbezug: false). */
 const PII_SONDEN_ALPHA = Object.freeze([
-  "Hildegard",
-  "Schattenhofer",
   "HISC",
   "HSCH",
-  "Korbinian",
-  "Waldkirch",
   "KOWA",
   "KWAL",
-  "Seraphina",
-  "Tannenberg",
   "SETA",
   "884421",
   "884422",
@@ -144,7 +138,6 @@ const PII_SONDEN_ALPHA = Object.freeze([
   "99887766",
   "DE89370400440532013000",
   "Lindenallee",
-  "Sonnenblick",
   "Nordkueste",
   "Influenza",
   "J11",
@@ -155,6 +148,14 @@ const PII_SONDEN_ALPHA = Object.freeze([
   MOCK_TOKEN,
   MOCK_ALIAS_HEX,
   MOCK_MAC_HEX,
+]);
+const EIGENE_NAMEN_ALPHA = Object.freeze([
+  "Hildegard",
+  "Schattenhofer",
+  "Korbinian",
+  "Waldkirch",
+  "Seraphina",
+  "Tannenberg",
 ]);
 
 function bauePerson(id, vorname, nachname, rolle = "mitarbeiter", extra = {}) {
@@ -1537,6 +1538,11 @@ describe("W13 §7: PII-Minimierung, Pseudonymisierung & Leck-Abwehr für alle 19
       const inner = JSON.parse(outer.contents[0].parts[0].text);
       const paket = inner.paket;
       const eintrag = funktionEintrag(code);
+      if (!eintrag.personenbezug) {
+        for (const name of EIGENE_NAMEN_ALPHA) {
+          expect(call.bodyText, `${code} unerwarteter Eigenname: ${name}`).not.toContain(name);
+        }
+      }
 
       /* Funktionen mit personenbezug: false dürfen KEINEN einzigen P_-Personenalias im Paket tragen! */
       if (!eintrag.personenbezug) {

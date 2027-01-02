@@ -34,7 +34,7 @@ import { erzeugeKostenfenster, kostenfensterTransport } from "../server/lib/inte
 import { GEMINI_ENV_NAMEN, GEMINI_FUNKTIONS_KATALOG_19, geminiProduktivBudgetAusEnv } from "../server/lib/intelligence/transport/gemini-status.mjs";
 import { geminiKatalogParitaetPruefen, erzeugeProduktivenGeminiDispatcher } from "../server/lib/intelligence/transport/gemini-dispatcher.mjs";
 import { erzeugeProduktivesGeminiGateway } from "../server/lib/intelligence/transport/gemini-server.mjs";
-import { GEMINI_SYSTEM_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { geminiDeveloperApiBereitschaft } from "../server/lib/intelligence/konfig/developer-api.mjs";
 import { geminiGuthabenPlan } from "../server/lib/intelligence/konfig/guthaben.mjs";
 import { erklaeren, ERKLAERER_TEXT } from "../server/lib/intelligence/funktionen/erklaerer.mjs";
@@ -280,7 +280,7 @@ describe("PROD-24 §1: 53 Gateway, STARTSTUFE-Parität & geschlossenes W112-B De
       expect(String(url)).not.toContain(SYNTH_KEY);
       const body = JSON.parse(init.body);
       expect(Object.hasOwn(body, "store")).toBe(false);
-      expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
+      expect(body.systemInstruction.parts[0].text).toBe(GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG);
       expect(body.generationConfig.responseMimeType).toBe("application/json");
       await new Promise((r) => setTimeout(r, 20));
       return geminiAntwort("Die Angaben liegen vor.");
@@ -326,7 +326,7 @@ describe("PROD-24 §2: 54-F1, 54-F2 & 54-F3 (W112-B, Neon, Leak- & Kennzeichnung
       const body = JSON.parse(init.body);
       expect(Object.hasOwn(body, "store")).toBe(false);
       expect(init.headers["x-goog-api-key"]).toBe(SYNTH_KEY);
-      expect(init.body).not.toMatch(/Anna|Weberknecht|Magen-Darm|Dr\. Klein|Grippe/i);
+      expect(init.body).not.toMatch(/Magen-Darm|Dr\. Klein|Grippe|a1\b/i);
       return geminiAntwort("Die Planprüfung weist auf die bestehende Regelung hin.");
     });
     const { dispatcher } = baueW112Dispatcher(raw, mockFetch);
@@ -386,7 +386,7 @@ describe("PROD-24 §2: 54-F1, 54-F2 & 54-F3 (W112-B, Neon, Leak- & Kennzeichnung
       urls.push(String(url));
       const body = JSON.parse(init.body);
       expect(Object.hasOwn(body, "store")).toBe(false);
-      expect(init.body).not.toMatch(/Anna|Weberknecht|Magen-Darm|Grippe/i);
+      expect(init.body).not.toMatch(/Magen-Darm|Grippe|a1\b/i);
       return geminiAntwort("Die berechneten Vorschläge beruhen auf den geprüften Planfakten.");
     });
     const { dispatcher } = baueW112Dispatcher(raw, mockFetch);

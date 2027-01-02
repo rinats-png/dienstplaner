@@ -293,7 +293,7 @@ describe("PROD-01 §1: Router STARTSTUFE, Qualitäts-Routing (Neon/Carbon) & Kat
     expect(bereit.eskalationsModell).toBe("gemini-4-carbon");
     expect(bereit.pruefpunkte.find((p) => p.id === "LIVE_SCHALTER")?.status).toBe("BLOCKED");
     expect(bereit.pruefpunkte.find((p) => p.id === "ANWENDUNG_STORE_FALSE")?.status).toBe("NOT_APPLICABLE");
-    expect(bereit.pruefpunkte.find((p) => p.id === "KLARNAMEN_GESPERRT")?.status).toBe("PASS");
+    expect(bereit.pruefpunkte.find((p) => p.id === "KLARNAMEN_GESUNDHEITSSCHUTZ")?.status).toBe("PASS");
   });
 });
 
@@ -477,10 +477,12 @@ describe("PROD-01 §3: 54-F13 LLM-Transport (W112-B gemini_generate, E-17-Gate, 
     expect(httpCalls[0].headers["x-goog-api-key"]).toBe(TEST_KEY);
     expect(Object.hasOwn(httpCalls[0].body, "store")).toBe(false);
     expect(httpCalls[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
-    const bodyStr = JSON.stringify(httpCalls[0].body);
-    expect(bodyStr).not.toContain("Vorname");
-    expect(bodyStr).not.toContain("Nachname");
-    expect(bodyStr).not.toContain(TEST_KEY);
+    const contentsStr = JSON.stringify(httpCalls[0].body.contents);
+    // F13 ist laut positivliste.mjs personenbezug: true (KN-1 Klarnamen-ID-Pfad ohne Roh-IDs, Aliase, Gesundheitsdaten oder Schlüssel).
+    expect(contentsStr).not.toMatch(/"ma1"|"ma2"/);
+    expect(contentsStr).not.toMatch(/\bP_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/);
+    expect(contentsStr).not.toMatch(/krank|diagnose|grippe|mutterschutz|schwerbehinder/i);
+    expect(JSON.stringify(httpCalls[0].body)).not.toContain(TEST_KEY);
 
     // RBAC (Betriebsrat), Demo-Sitzung & Notschalter: 0 weitere Netzaufrufe
     const vor = httpCalls.length;

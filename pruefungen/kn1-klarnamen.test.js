@@ -45,7 +45,7 @@ import {
 import { ausgabePruefen, erlaubtAusPaket, unbekannteNamenVorhanden } from "../server/lib/intelligence/gateway/pruefer.mjs";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
-import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
+import { erzeugeAudit, betriebKennung } from "../server/lib/intelligence/gateway/audit.mjs";
 import { erzeugeErgebnisSpeicher } from "../server/lib/intelligence/gateway/ergebnis.mjs";
 import { klarnamenAntwortPruefen } from "../server/lib/intelligence/funktionen/personenzuordnung-pruefung.mjs";
 import {
@@ -55,6 +55,11 @@ import {
 } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { KATEGORIE_TEXT } from "../server/lib/intelligence/transparenz.mjs";
 import { kiAnbieterGrundsatz } from "../server/lib/intelligence/governance.mjs";
+import { erzeugeProduktivesGeminiGateway } from "../server/lib/intelligence/transport/gemini-server.mjs";
+import { erzeugeProduktivenGeminiDispatcher } from "../server/lib/intelligence/transport/gemini-dispatcher.mjs";
+import { GEMINI_ENV_NAMEN, geminiLaufzeitStatus } from "../server/lib/intelligence/transport/gemini-status.mjs";
+import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../server/lib/intelligence/gateway/schluessel.mjs";
+import { erzeugeKiLoeschkontrolle, erzeugeKlarnamenGateAdapter, TAG_MS } from "../server/lib/ki-loeschkontrolle.mjs";
 import { KI_STEUERUNG_TEXTE } from "../src/ansichten/ki-steuerung.jsx";
 import { KI_GRUNDLAGEN_TEXTE } from "../src/komponenten/ki-grundlagen.jsx";
 import { GOVERNANCE_TEXTE } from "../src/ansichten/intelligence/Governance.jsx";
@@ -582,5 +587,185 @@ describe("KN-1 Punkt 5: Ehrliche UI-, Transparenz-, Governance- und Datenschutzh
     expect(KATEGORIE_TEXT.person).toContain("keine Gesundheitsdaten");
     expect(KATEGORIE_TEXT.kandidat).toContain("Klarnamen");
     expect(KATEGORIE_TEXT.kandidat).toContain("keine Gesundheitsdaten");
+  });
+});
+
+describe("KN-1 Punkt 6: Produktive Laufzeit-Verdrahtung (OP-11, ki-loeschkontrolle, Opt-out & Bindestrich-Fachbegriff)", () => {
+  const KN_KEY = ["synth", "kn1", "runtime", "0123456789abcdef"].join("-");
+  const KN_ALIAS_HEX = Array.from({ length: 32 }, (_, i) => ((i * 9 + 1) & 0xff).toString(16).padStart(2, "0")).join("");
+  const KN_MAC_HEX = Array.from({ length: 32 }, (_, i) => ((250 - i * 7) & 0xff).toString(16).padStart(2, "0")).join("");
+  const JETZT = Date.parse("2026-12-28T10:00:00.000Z");
+
+  const knEnv = (extra = {}) => ({
+    [GEMINI_ENV_NAMEN.liveSchalter]: "ja",
+    [GEMINI_ENV_NAMEN.schluessel]: KN_KEY,
+    [GEMINI_ENV_NAMEN.endpunkt]: "gemini_generate",
+    [GEMINI_ENV_NAMEN.profil]: "qualitaet",
+    [GEMINI_ENV_NAMEN.globalFreigabe]: "ja",
+    [GEMINI_ENV_NAMEN.avvDatum]: "2026-12-20",
+    [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "70",
+    [GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro]: "111.06",
+    [GEMINI_ENV_NAMEN.entwicklungsReserveEuro]: "41.06",
+    [GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro]: "5",
+    [GEMINI_ENV_NAMEN.projektObergrenzeEuro]: "70",
+    [GEMINI_ENV_NAMEN.fensterBudgetEuro]: "2.5",
+    [SCHLUESSEL_NAMEN.alias]: KN_ALIAS_HEX,
+    [SCHLUESSEL_NAMEN.mac]: KN_MAC_HEX,
+    CENTRIC_KI_MODUS: "an",
+    ...extra,
+  });
+
+  function memLoeschStore() {
+    const daten = new Map();
+    return {
+      daten,
+      async get(k) { return daten.has(k) ? structuredClone(daten.get(k)) : null; },
+      async setJSON(k, v) { daten.set(k, structuredClone(v)); },
+      async delete(k) { daten.delete(k); },
+      async list({ prefix = "" } = {}) { return { blobs: [...daten.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }; },
+    };
+  }
+
+  function baueKnProdukt(extra = {}) {
+    const env = knEnv(extra.envExtra);
+    const aufrufe = [];
+    const fetchFn = async (url, init) => {
+      aufrufe.push({ url: String(url), body: JSON.parse(String(init.body)), rawBody: String(init.body) });
+      return new Response(JSON.stringify({
+        candidates: [{
+          finishReason: "STOP",
+          content: { parts: [{ text: JSON.stringify({ text: extra.antwortText || "Pilot-Entwurf für Anna Müller: person.wochenstunden beträgt 30 h." }) }] },
+        }],
+        usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 10, totalTokenCount: 30 },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const opts = {
+      env,
+      jetzt: () => JETZT,
+      ladeBestand: async () => knBestand(),
+      schluesselbund: erzeugeSchluesselbund({ env }),
+      audit: erzeugeAudit({ senke: () => {}, jetzt: () => JETZT }),
+      tarifFuer: () => "max",
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F3"],
+      faktenquelle: vollQuelle,
+      senke: async () => {},
+      startStand: { betriebe: {}, gesamt: { tag: "2026-12-28", credits: 0, kostenTag: 0 } },
+      zeiten: { stufeMs: 3000, deadlineMs: 10000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: async () => {},
+      fetchFn,
+      ...extra.opts,
+    };
+    return {
+      env,
+      aufrufe,
+      produkt: erzeugeProduktivesGeminiGateway(opts),
+      dispatcher: erzeugeProduktivenGeminiDispatcher(opts),
+    };
+  }
+
+  it("erzeugeProduktivesGeminiGateway & Dispatcher aktivieren standardmäßig np-kn-1 (Klarnamen ohne Pseudonymisierung/Gesundheitsdaten/store)", async () => {
+    const st = geminiLaufzeitStatus(knEnv(), () => JETZT);
+    expect(st).toMatchObject({
+      bereit: true,
+      datenschutzModus: "global_klarnamen_ohne_gesundheit",
+      klarnamenGesperrt: false,
+      klarnamenAktiv: true,
+      namensModus: "klarnamen",
+      namensPolitikVersion: "np-kn-1",
+      gesundheitsdatenGesperrt: true,
+      interactionsSpeicherungAus: true,
+      missbrauchsUeberwachungTage: 55,
+    });
+
+    const { produkt, dispatcher, aufrufe } = baueKnProdukt();
+    expect(produkt.namensModus).toBe("klarnamen");
+    expect(dispatcher.status()).toMatchObject({ bereit: true, namensModus: "klarnamen", klarnamenAktiv: true });
+
+    const erg = await dispatcher.ausfuehren({
+      funktion: "F3",
+      sitzung: S.leitung,
+      anfrage: { funktion: "F3", eingabe: { zeitraum: ZR }, creditsFreigabe: 8 },
+    });
+    expect(erg.ok).toBe(true);
+    expect(erg.ergebnis.status).toBe("fertig");
+    expect(erg.ergebnis.ergebnis.text).toContain("Anna Müller");
+    expect(aufrufe).toHaveLength(1);
+    expect(aufrufe[0].url).toMatch(/:generateContent$/);
+    expect(Object.hasOwn(aufrufe[0].body, "store")).toBe(false);
+    expect(aufrufe[0].body.systemInstruction.parts[0].text).toBe(GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG);
+    expect(aufrufe[0].rawBody).toContain("Anna Müller");
+    expect(aufrufe[0].rawBody).not.toMatch(/\b[PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/);
+    for (const verboten of ["ma-001", "ma-002", "100234", "1990-05-12", "DE8937", "anna.mueller@", "Grippe", "Diagnose", "mutterschutz", "Notfallkontakt"]) {
+      expect(aufrufe[0].rawBody, verboten).not.toContain(verboten);
+    }
+  });
+
+  it("ki-loeschkontrolle-Gate erlaubt sauberen Store und pausiert bei überfälligem Tag-7-Vorgang fail-closed (0 HTTP)", async () => {
+    const sauberStore = memLoeschStore();
+    const sauberDienst = erzeugeKiLoeschkontrolle({ store: sauberStore, jetzt: () => JETZT });
+    const sauber = baueKnProdukt({ opts: { klarnamenGate: erzeugeKlarnamenGateAdapter(sauberDienst) } });
+    const okErg = await sauber.dispatcher.ausfuehren({
+      funktion: "F3",
+      sitzung: S.leitung,
+      anfrage: { funktion: "F3", eingabe: { zeitraum: ZR }, creditsFreigabe: 8 },
+    });
+    expect(okErg.ok).toBe(true);
+    expect(sauber.aufrufe).toHaveLength(1);
+
+    // Überfälliger Tag-55-Vorgang (Google-Ausnahme) im selben Raum/Betrieb sperrt fail-closed vor jedem HTTP-Aufruf
+    const bund = schluesselbundTest();
+    const ueberStore = memLoeschStore();
+    const ueberDienst = erzeugeKiLoeschkontrolle({ store: ueberStore, jetzt: () => JETZT });
+    await ueberDienst.erfasseUebermittlung({
+      anbieter: GOOGLE_MISSBRAUCH_AUSNAHME.anbieter,
+      modell: "gemini-4-neon",
+      raumRef: betriebKennung(S.leitung.bestand, "__raum__"),
+      betriebHash: betriebKennung(S.leitung.bestand, String(S.leitung.betrieb ?? "")),
+      vorgangsRef: "kn1-ueberfaellig-1",
+      enthaeltKlarnamen: true,
+      uebermitteltAm: JETZT - 56 * TAG_MS,
+      fristTage: 7,
+      zeroTraining: true,
+      optionaleLogsAus: true,
+      optionaleFristTage: 7,
+      missbrauchsUeberwachungTage: 55,
+      missbrauchsUeberwachungZweck: GOOGLE_MISSBRAUCH_AUSNAHME.zweck,
+    });
+    const gesperrt = baueKnProdukt({
+      opts: {
+        schluesselbund: bund,
+        klarnamenGate: erzeugeKlarnamenGateAdapter(ueberDienst),
+      },
+    });
+    const pauseErg = await gesperrt.dispatcher.ausfuehren({
+      funktion: "F3",
+      sitzung: S.leitung,
+      anfrage: { funktion: "F3", eingabe: { zeitraum: ZR }, creditsFreigabe: 8 },
+    });
+    expect(pauseErg).toMatchObject({ ok: false, modus: "fehler", grund: "KI_PAUSIERT" });
+    expect(gesperrt.aufrufe).toHaveLength(0);
+  });
+
+  it("explizites Opt-out klarnamenPolitik: null fällt auf Alias-Modus zurück; Bindestrich-Fachbegriff erlaubt, Doppelname blockiert", async () => {
+    const optOut = baueKnProdukt({
+      antwortText: "Die Angaben liegen vor.",
+      opts: { klarnamenPolitik: null },
+    });
+    expect(optOut.produkt.namensModus).toBe("alias");
+    const erg = await optOut.produkt.gateway.ausfuehren(S.leitung, { funktion: "F3", eingabe: { zeitraum: ZR }, creditsFreigabe: 8 });
+    expect(erg.status).toBe("fertig");
+    expect(optOut.aufrufe).toHaveLength(1);
+    expect(optOut.aufrufe[0].body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
+    expect(optOut.aufrufe[0].rawBody).not.toContain("Anna Müller");
+
+    const paket = {
+      namensModus: "klarnamen",
+      fakten: [{ id: "f.0", feld: "person.wochenstunden", art: "zahl", wert: 30, einheit: "h", label: "Anna Müller" }],
+    };
+    const erlaubt = erlaubtAusPaket(paket);
+    expect(unbekannteNamenVorhanden("Pilot-Entwurf für Anna Müller.", erlaubt)).toBe(false);
+    expect(unbekannteNamenVorhanden("Anna-Lena Mustermann ist eingeteilt.", erlaubt)).toBe(true);
+    expect(unbekannteNamenVorhanden("Max Mustermann ist eingeteilt.", erlaubt)).toBe(true);
   });
 });

@@ -373,7 +373,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
   const avvOk = avvDatumGueltig(avvDatum, jetztMs);
   const euResidenz = protokoll === "vertex_gemini" && istVertexEuBasisUrl(urlOk, basisUrl, region);
   const globalFreigabe = protokoll === "gemini_generate" && eigen(env, GEMINI_ENV_NAMEN.globalFreigabe) === "ja";
-  const datenschutzModus = euResidenz ? "eu_datenresidenz" : (globalFreigabe ? "global_pseudonymisiert" : "gesperrt");
+  const datenschutzModus = euResidenz ? "eu_datenresidenz" : (globalFreigabe ? "global_klarnamen_ohne_gesundheit" : "gesperrt");
   return {
     protokoll,
     endpunktUngueltig,
@@ -435,6 +435,7 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
   if (!(e.euResidenz || e.globalFreigabe)) fehlend.push("EU_RESIDENZ_FEHLT");
   const katalog = geminiKatalogFuerProfil(e.profil);
   const stufeId = (s) => Object.entries(katalog).find(([, v]) => v.stufe === s)?.[0] || "";
+  const klarnamenAktiv = Boolean(e.avvOk && (e.euResidenz || e.globalFreigabe) && !e.endpunktUngueltig);
   return Object.freeze({
     anbieter: "google_gemini",
     protokoll: e.protokoll,
@@ -442,8 +443,15 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
     region: e.protokoll === "vertex_gemini" ? e.region : "global",
     euDatenresidenz: e.euResidenz,
     datenschutzModus: e.datenschutzModus,
+    globalFreigabe: e.globalFreigabe,
     globalPseudonymisiertFreigegeben: e.globalFreigabe,
-    klarnamenGesperrt: true,
+    klarnamenGesperrt: !klarnamenAktiv,
+    klarnamenAktiv,
+    namensModus: klarnamenAktiv ? "klarnamen" : "alias",
+    namensPolitikVersion: klarnamenAktiv ? "np-kn-1" : "np-1",
+    gesundheitsdatenGesperrt: true,
+    interactionsSpeicherungAus: true,
+    missbrauchsUeberwachungTage: 55,
     bereit: fehlend.length === 0,
     fehlend: Object.freeze(fehlend),
     schluesselStatus: e.schluesselStatus,
@@ -618,10 +626,10 @@ export function geminiBetreiberUebersicht(opt = {}) {
     status,
     zdrClaim: false,
     euHinweis: status.euDatenresidenz
-      ? `Vertex AI EU-Datenresidenz (${status.region}, Faktor ${GEMINI_PREISFAKTOREN.datenresidenzEu.faktor}).`
-      : status.globalPseudonymisiertFreigegeben
-        ? "Gemini Developer API (Paid Tier, global, EU-US DPF/SCCs, Zero Training, 55 Tage Missbrauchsüberwachung, kein ZDR): strikt nur pseudonymisierte Fakten (0 Klarnamen); API-Call-Logging in Google AI Studio deaktivieren."
-        : "Globaler Endpunkt aktiv — vor Produktivbetrieb Vertex AI (europe-west3) mit CDPA/AVV prüfen oder explizit CENTRIC_GEMINI_GLOBAL_FREIGABE=ja (nur pseudonymisiert) setzen.",
+      ? `Vertex AI EU-Datenresidenz (${status.region}, Faktor ${GEMINI_PREISFAKTOREN.datenresidenzEu.faktor}): Klarnamen-ID-Modus (np-kn-1) ohne Pseudonymisierung; Gesundheitsdaten strikt gesperrt; Interactions-API-Speicherung aus; bis 55 Tage Missbrauchsüberwachung, kein ZDR.`
+      : status.globalFreigabe
+        ? "Gemini Developer API (Paid Tier, global, EU-US DPF/SCCs, Zero Training, 55 Tage Missbrauchsüberwachung, kein ZDR): Klarnamen-ID-Modus (np-kn-1) ohne Pseudonymisierung; Gesundheitsdaten strikt gesperrt; Interactions-API-Speicherung aus; API-Call-Logging in Google AI Studio deaktivieren."
+        : "Globaler Endpunkt aktiv — vor Produktivbetrieb Vertex AI (europe-west3) mit CDPA/AVV prüfen oder explizit CENTRIC_GEMINI_GLOBAL_FREIGABE=ja setzen (Klarnamen-ID-Modus np-kn-1 ohne Gesundheitsdaten; API-Call-Logging in Google AI Studio deaktivieren).",
     budgetSchutz: status.budgetSchutz,
     modellAnzahl: Object.keys(geminiKatalogFuerProfil(status.profil)).length,
     tarifDeckel,

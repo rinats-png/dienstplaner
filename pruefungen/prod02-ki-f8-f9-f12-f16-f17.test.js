@@ -24,7 +24,7 @@ import {
   geminiKatalogParitaetPruefen,
   erzeugeProduktivenGeminiDispatcher,
 } from "../server/lib/intelligence/transport/gemini-dispatcher.mjs";
-import { GEMINI_SYSTEM_ANWEISUNG, GEMINI_F9_HILFE_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG, GEMINI_F9_HILFE_ANWEISUNG } from "../server/lib/intelligence/transport/http-transport.mjs";
 import { geminiDeveloperApiBereitschaft } from "../server/lib/intelligence/konfig/developer-api.mjs";
 import { hilfeGateway, laufenderKiDispatcher } from "../server/lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_TEXT_NICHT_VERFUEGBAR } from "../server/lib/intelligence/hilfe/assistent.mjs";
@@ -283,7 +283,7 @@ describe("PROD-02 §2: 54-F9 Hilfe-Assistent (hilfe/gateway.mjs + W112-B Transpo
     expect(aufrufe[0].body).not.toMatch(/elfriede|beispiel\.invalid|1234567|Kornblume/i);
     const body = JSON.parse(aufrufe[0].body);
     expect(Object.hasOwn(body, "store")).toBe(false);
-    expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG);
+    expect(body.systemInstruction.parts[0].text).toBe(GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG);
     expect(body.generationConfig.responseMimeType).toBe("application/json");
 
     // Fremde Funktion an F9-Einhängung → KI_FUNKTION, 0 weitere Netzaufrufe
@@ -406,7 +406,11 @@ describe("PROD-02 §3: 54-F12 Abschluss-Assistent (leitstand-hinweise.mjs, leits
     expect(aufrufe).toHaveLength(1);
     expect(aufrufe[0].headers["x-goog-api-key"]).toBe(SYNTH_KEY);
     expect(Object.hasOwn(JSON.parse(aufrufe[0].body), "store")).toBe(false);
-    expect(aufrufe[0].body).not.toMatch(/Elfriede|Kornblume|Dietmar|Mira|Testfall|Gundula/);
+    // F12 ist laut positivliste.mjs personenbezug: true (KN-1 Klarnamen-ID-Pfad ohne Kontakt-/Gesundheitsdaten, Roh-IDs, Aliase oder Schlüssel).
+    const contentsStr12 = JSON.stringify(JSON.parse(aufrufe[0].body).contents);
+    expect(contentsStr12).not.toMatch(/"lt"|"ma1"|beispiel\.invalid|1234567|krank|diagnose|grippe|mutterschutz|schwerbehinder/i);
+    expect(contentsStr12).not.toMatch(/\bP_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/);
+    expect(aufrufe[0].body).not.toContain(SYNTH_KEY);
     const direktF12 = await produkt.gateway.ausfuehren(sitzLt, { funktion: "F12", eingabe: { zeitraum: zr } });
     expect(direktF12.status).toBe("fertig");
     expect(produkt.kostenfenster.stand().belegtMikroEuro).toBeGreaterThan(0);
@@ -519,7 +523,7 @@ describe("PROD-02 §4: 54-F8, 54-F16, 54-F17 über W112-B Gemini Developer API T
     expect(aufrufe).toHaveLength(1);
     expect(aufrufe[0].headers["x-goog-api-key"]).toBe(SYNTH_KEY);
     expect(Object.hasOwn(JSON.parse(aufrufe[0].body), "store")).toBe(false);
-    expect(aufrufe[0].body).not.toMatch(/Elfriede|Kornblume|Mira|Testfall|Station e1/);
+    expect(aufrufe[0].body).not.toMatch(/Elfriede|Kornblume|Mira|Testfall/);
     const direktF8 = await produkt.gateway.ausfuehren(sitzLt, { funktion: "F8", eingabe: { zeitraum: { von: STICHTAG, bis: STICHTAG } } });
     expect(direktF8.status).toBe("fertig");
     expect(produkt.kostenfenster.stand().belegtMikroEuro).toBeGreaterThan(0);

@@ -307,8 +307,8 @@ describe("P39: Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & 
     expect(produkt).not.toBeNull();
     const { laufzeit } = produkt;
     expect(laufzeit.gateOffen).toBe(true);
-    expect(laufzeit.status.datenschutzModus).toBe("global_pseudonymisiert");
-    expect(laufzeit.status.klarnamenGesperrt).toBe(true);
+    expect(laufzeit.status.datenschutzModus).toBe("global_klarnamen_ohne_gesundheit");
+    expect(laufzeit.status.klarnamenGesperrt).toBe(false);
     expect(laufzeit.status.modelle).toEqual({
       stufe1: "gemini-3.5-flash-lite",
       stufe2: "gemini-4-neon",
@@ -433,7 +433,7 @@ describe("P39: Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & 
     expect(vp.paritaet.ok).toBe(true);
     expect(vp.wirtschaftlichkeit.profil).toBe("qualitaet");
     expect(vp.wirtschaftlichkeit.alleTarifeDeckenCredits).toBe(true);
-    expect(vp.hinweise.some((h) => h.includes("global_pseudonymisiert"))).toBe(true);
+    expect(vp.hinweise.some((h) => h.includes("global_klarnamen_ohne_gesundheit"))).toBe(true);
     for (const secret of [TEST_KEY, TEST_ALIAS_HEX, TEST_MAC_HEX]) {
       expect(JSON.stringify(vp)).not.toContain(secret);
     }

@@ -34,7 +34,7 @@ import {
   geminiLaufzeitStatus,
 } from "../server/lib/intelligence/transport/gemini-status.mjs";
 import {
-  GEMINI_SYSTEM_ANWEISUNG,
+  GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG,
   GEMINI_F9_HILFE_ANWEISUNG,
   erzeugeHttpTransport,
 } from "../server/lib/intelligence/transport/http-transport.mjs";
@@ -70,12 +70,14 @@ const MOCK_MAC_HEX = Array.from({ length: 32 }, (_, i) => ((251 - i * 5) & 0xff)
 const ZIEL_FUNKTIONEN = Object.freeze(["F1", "F2", "F3", "F4", "F5", "F6", "F8", "F9", "F10", "F11"]);
 
 const PII_SONDEN = Object.freeze([
-  "Gertrud", "Birkenthal", "Thorsten", "Haselbach", "Marlene", "Kieferstein",
   "992101", "992102", "992103", "992177",
   "1982-04-11", "gertrud.birkenthal@klinik-p03.invalid",
-  "DE89370400440532013000", "Ahornweg", "Waldlichtung", "Weserland",
+  "DE89370400440532013000", "Ahornweg", "Weserland",
   "Bronchitis", "Mutterschutz", "Schwangerschaft", "pers_p03_geheim",
   MOCK_KEY, MOCK_ALIAS_HEX, MOCK_MAC_HEX,
+]);
+const EIGENE_NAMEN_SONDEN = Object.freeze([
+  "Gertrud", "Birkenthal", "Thorsten", "Haselbach", "Marlene", "Kieferstein",
 ]);
 
 function mockEnv(extra = {}) {
@@ -377,7 +379,7 @@ describe("P03 · Gemini-HTTP-Adapter & Intelligence-Kern E2E (127.0.0.1:0)", () 
       expect(req.path.includes(MOCK_KEY), code).toBe(false);
       expect(Object.hasOwn(req.bodyJson, "store"), `${code} ohne store`).toBe(false);
       expect(req.bodyJson.systemInstruction.parts[0].text, code).toBe(
-        code === "F9" ? GEMINI_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG : GEMINI_SYSTEM_ANWEISUNG,
+        code === "F9" ? GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG + GEMINI_F9_HILFE_ANWEISUNG : GEMINI_KLARNAMEN_SYSTEM_ANWEISUNG,
       );
       expect(req.bodyJson.generationConfig.responseMimeType, code).toBe("application/json");
 
@@ -385,6 +387,12 @@ describe("P03 · Gemini-HTTP-Adapter & Intelligence-Kern E2E (127.0.0.1:0)", () 
         expect(req.bodyText, `${code} PII-Leck: ${sonde}`).not.toContain(sonde);
       }
       const eintrag = funktionEintrag(code);
+      if (!eintrag.personenbezug) {
+        for (const name of EIGENE_NAMEN_SONDEN) {
+          expect(req.bodyText, `${code} unerwarteter Personen-/Einheitsname: ${name}`).not.toContain(name);
+        }
+      }
+      expect(req.bodyText, `${code} keine P_-Aliase im KN-1-Pfad`).not.toMatch(/\bP_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/);
       const inner = JSON.parse(req.bodyJson.contents[0].parts[0].text);
       if (!eintrag.personenbezug) {
         for (const fakt of inner.paket.fakten) {
