@@ -100,7 +100,7 @@ import { DEMO_STAND } from "../server/lib/einwilligung.mjs";
 import { DEMO_AUFBEWAHRUNG_TAGE } from "../server/lib/demo-registrierung.mjs";
 import { demoFriststatus } from "../server/lib/demo-friststatus.mjs";
 import { bereinigeIndividuelleDemo } from "../server/lib/demo-loeschung.mjs";
-import { aufbewahrungVerwaltungBehandeln } from "../server/funktionen/aufbewahrung-verwaltung.mjs";
+import { aufbewahrungVerwaltungBehandeln, sperreEingabePruefen } from "../server/funktionen/aufbewahrung-verwaltung.mjs";
 
 const HEUTE = "2027-01-15";
 const PFEFFER = "pfeffer-s9-vollstaendig-nur-synthetisch-0123456789";
@@ -985,5 +985,38 @@ describe("S-9 §11 Konsolidierte Erstfreigabe-Vorlage (read-only, zero PII)", ()
       betroffeneDatenklassenAnzahl: 55,
       demoAltDatenGeloescht: 0,
     });
+  });
+
+  it("Wave F: normiert UI-Umfang mandant -> betrieb (inkl. leer/[\"*\"]), klasse -> datenklasse und weist unbekannten Umfang ab", () => {
+    const basis = {
+      grund: "Laufende Betriebspruefung",
+      verantwortlicheRolle: "leitung",
+      wiedervorlageAm: "2027-06-01",
+    };
+    const mandantOhneKlassen = sperreEingabePruefen({ ...basis, umfang: "mandant" });
+    expect(mandantOhneKlassen).toMatchObject({ ok: true, umfang: "betrieb", klassen: ["*"] });
+    const mandantLeereKlassen = sperreEingabePruefen({ ...basis, umfang: "mandant", klassen: [] });
+    expect(mandantLeereKlassen).toMatchObject({ ok: true, umfang: "betrieb", klassen: ["*"] });
+
+    const angelegt = sperreAnlegen([], {
+      id: "sp-wavef-1",
+      mandantId: "m-wavef",
+      grund: mandantOhneKlassen.grund,
+      umfang: mandantOhneKlassen.umfang,
+      datenklassen: mandantOhneKlassen.klassen,
+      verantwortlich: mandantOhneKlassen.verantwortlicheRolle,
+      gueltigAb: HEUTE,
+      gueltigBis: null,
+      wiedervorlageAm: mandantOhneKlassen.wiedervorlageAm,
+      art: "weisung",
+    }, { heuteIso: HEUTE, mandantId: "m-wavef" });
+    expect(angelegt.ok).toBe(true);
+    expect(sperrenAktivFuerKlasse(angelegt.liste, "plandaten", HEUTE, { mandantId: "m-wavef" })).toHaveLength(1);
+    expect(sperrenAktivFuerKlasse(angelegt.liste, "mitteilungen", HEUTE, { mandantId: "m-wavef" })).toHaveLength(1);
+
+    const klasseNorm = sperreEingabePruefen({ ...basis, umfang: "klasse", klassen: ["mitteilungen"] });
+    expect(klasseNorm).toMatchObject({ ok: true, umfang: "datenklasse", klassen: ["mitteilungen"] });
+    expect(sperreEingabePruefen({ ...basis, umfang: "klasse", klassen: [] })).toMatchObject({ ok: false, code: "KLASSEN_FEHLEN" });
+    expect(sperreEingabePruefen({ ...basis, umfang: "unbekannt", klassen: ["mitteilungen"] })).toMatchObject({ ok: false, code: "UMFANG_UNGUELTIG" });
   });
 });

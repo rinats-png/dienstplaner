@@ -484,7 +484,7 @@ export function FristenSelbstverwaltung({
       setFehler("Bitte einen Sperrgrund (mindestens 5 Zeichen) eingeben.");
       return;
     }
-    if (sperreKlassen.length === 0) {
+    if (sperreUmfang !== "mandant" && sperreKlassen.length === 0) {
       setFehler("Bitte mindestens eine betroffene Datenklasse auswählen.");
       return;
     }
@@ -502,7 +502,7 @@ export function FristenSelbstverwaltung({
         aktion: "sperre_anlegen",
         grund: sperreGrund.trim(),
         umfang: sperreUmfang,
-        klassen: sperreKlassen,
+        klassen: sperreUmfang === "mandant" && sperreKlassen.length === 0 ? ["*"] : sperreKlassen,
         verantwortlicheRolle: sperreRolle,
         ...(sperreGueltigBis ? { gueltigBis: sperreGueltigBis } : {}),
         wiedervorlageAm: sperreWiedervorlage,

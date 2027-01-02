@@ -46,6 +46,7 @@ import {
   preNotificationPruefen,
   erzeugeSepaMandatVorbereitung,
   erzeugeSepaMandatVerwaltung,
+  mandatAusRuecklastschriftAktualisieren,
 } from "../server/lib/sepa-mandat.mjs";
 import {
   BUCHUNG_AKTIV,
@@ -913,6 +914,55 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
       }
       expect((await verw2.mandatLesen({ mandantId: "m-alpha", mandatReferenz: "CENTRIC-SEPA-0001" })).code)
         .toBe(SEPA_ABLAGE_FEHLERCODES.STORE_BESCHAEDIGT);
+    });
+
+    it("Wave F: mandatAusRuecklastschriftAktualisieren scheitert fail-closed bei Vertrags-/Referenz-/Mandantenkonflikten", async () => {
+      const store = erzeugeStore();
+      const verw = erzeugeSepaMandatVerwaltung({ store, raum: "standard", jetzt: () => JETZT });
+      await verw.mandatAnlegen(basisMandat({
+        vertragId: "v-alpha-1",
+        rolle: "leitung",
+        akteur: "leitung-alpha",
+      }));
+
+      // Vertrags-Konflikt -> fail-closed (ok: false), nicht als KEIN_PERSISTENTES_MANDAT verschluckt
+      const vertragKonflikt = await mandatAusRuecklastschriftAktualisieren(store, {
+        raum: "standard",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        vertragId: "v-fremd",
+        ereignisId: "rls-konflikt-1",
+        rTransaktionscode: "MD01",
+        datum: "2026-12-20",
+        jetztIso: JETZT,
+      });
+      expect(vertragKonflikt).toMatchObject({ ok: false, dokumentiert: false, code: SEPA_ABLAGE_FEHLERCODES.MANDAT_VERTRAG_KONFLIKT });
+
+      // Ungültige Mandatsreferenz -> fail-closed (ok: false)
+      const refUngueltig = await mandatAusRuecklastschriftAktualisieren(store, {
+        raum: "standard",
+        mandantId: "m-alpha",
+        mandatReferenz: "///UNGUELTIG///",
+        vertragId: "v-alpha-1",
+        ereignisId: "rls-konflikt-2",
+        rTransaktionscode: "MD01",
+        datum: "2026-12-20",
+        jetztIso: JETZT,
+      });
+      expect(refUngueltig).toMatchObject({ ok: false, dokumentiert: false, code: SEPA_ABLAGE_FEHLERCODES.MANDATSREF_UNGUELTIG });
+
+      // Echter fehlender Eintrag -> weiter ok: true, dokumentiert: false, KEIN_PERSISTENTES_MANDAT
+      const fehlt = await mandatAusRuecklastschriftAktualisieren(store, {
+        raum: "standard",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-NICHT-DA",
+        vertragId: "v-alpha-1",
+        ereignisId: "rls-fehlt-1",
+        rTransaktionscode: "AC04",
+        datum: "2026-12-20",
+        jetztIso: JETZT,
+      });
+      expect(fehlt).toEqual({ ok: true, dokumentiert: false, grund: "KEIN_PERSISTENTES_MANDAT" });
     });
   });
 });
