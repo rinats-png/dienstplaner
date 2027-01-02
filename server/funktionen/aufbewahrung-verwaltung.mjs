@@ -102,7 +102,7 @@ export function sperreEingabePruefen(d) {
   }
   let klassen;
   if (umfang === "betrieb" && (d.klassen === undefined || d.klassen === null || (Array.isArray(d.klassen) && d.klassen.length === 0))) {
-    klassen = ["*"];
+    klassen = [];
   } else if (!Array.isArray(d.klassen) || d.klassen.length === 0 || d.klassen.length > 50 || d.klassen.some((k) => !istText(k, 1, 80))) {
     return { ok: false, code: "KLASSEN_FEHLEN", fehler: "Bitte mindestens eine betroffene Datenklasse wählen." };
   } else {

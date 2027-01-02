@@ -502,7 +502,7 @@ export function FristenSelbstverwaltung({
         aktion: "sperre_anlegen",
         grund: sperreGrund.trim(),
         umfang: sperreUmfang,
-        klassen: sperreUmfang === "mandant" && sperreKlassen.length === 0 ? ["*"] : sperreKlassen,
+        klassen: sperreUmfang === "mandant" && sperreKlassen.length === 0 ? [] : sperreKlassen,
         verantwortlicheRolle: sperreRolle,
         ...(sperreGueltigBis ? { gueltigBis: sperreGueltigBis } : {}),
         wiedervorlageAm: sperreWiedervorlage,

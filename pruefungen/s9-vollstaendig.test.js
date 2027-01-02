@@ -987,16 +987,16 @@ describe("S-9 §11 Konsolidierte Erstfreigabe-Vorlage (read-only, zero PII)", ()
     });
   });
 
-  it("Wave F: normiert UI-Umfang mandant -> betrieb (inkl. leer/[\"*\"]), klasse -> datenklasse und weist unbekannten Umfang ab", () => {
+  it("Wave F: normiert UI-Umfang mandant -> betrieb (inkl. leer -> [] / alle), klasse -> datenklasse und weist unbekannten Umfang ab", () => {
     const basis = {
       grund: "Laufende Betriebspruefung",
       verantwortlicheRolle: "leitung",
       wiedervorlageAm: "2027-06-01",
     };
     const mandantOhneKlassen = sperreEingabePruefen({ ...basis, umfang: "mandant" });
-    expect(mandantOhneKlassen).toMatchObject({ ok: true, umfang: "betrieb", klassen: ["*"] });
+    expect(mandantOhneKlassen).toMatchObject({ ok: true, umfang: "betrieb", klassen: [] });
     const mandantLeereKlassen = sperreEingabePruefen({ ...basis, umfang: "mandant", klassen: [] });
-    expect(mandantLeereKlassen).toMatchObject({ ok: true, umfang: "betrieb", klassen: ["*"] });
+    expect(mandantLeereKlassen).toMatchObject({ ok: true, umfang: "betrieb", klassen: [] });
 
     const angelegt = sperreAnlegen([], {
       id: "sp-wavef-1",
@@ -1011,6 +1011,8 @@ describe("S-9 §11 Konsolidierte Erstfreigabe-Vorlage (read-only, zero PII)", ()
       art: "weisung",
     }, { heuteIso: HEUTE, mandantId: "m-wavef" });
     expect(angelegt.ok).toBe(true);
+    expect(angelegt.sperre.zusammenfassung).toContain("umfang=betrieb");
+    expect(angelegt.sperre.zusammenfassung).toContain("klassen=alle");
     expect(sperrenAktivFuerKlasse(angelegt.liste, "plandaten", HEUTE, { mandantId: "m-wavef" })).toHaveLength(1);
     expect(sperrenAktivFuerKlasse(angelegt.liste, "mitteilungen", HEUTE, { mandantId: "m-wavef" })).toHaveLength(1);
 
