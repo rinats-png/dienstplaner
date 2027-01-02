@@ -28,7 +28,6 @@ import { createElement as h, useEffect, useState } from "react";
 import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTBERICHT_GRENZEN } from "../../server/lib/modul-objektbericht.mjs";
 import { WACHBUCH_ARTEN } from "../../server/lib/modul-wachbuch.mjs";
 import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
-import { objektberichtPDF } from "./objektbericht-pdf.js";
 import { lade } from "../lib/download.js";
 import { sichererDateiname } from "../lib/dateiname.js";
 import { objektberichtLesen, sitzungsToken, zugangsdaten } from "../speicher.js";
@@ -296,6 +295,8 @@ export function ObjektberichtAusgabe({ k }) {
       });
       if (!nochAktuell()) return;
       if ("fehler" in r) { setErgebnis({ fehler: r.fehler }); return; }
+      const { objektberichtPDF } = await import("./objektbericht-pdf.js");
+      if (!nochAktuell()) return;
       const bytes = objektberichtPDF(inhalt, von, bis, r.quelle);
       if (!lade(`objektbericht_${dateiteil(gewaehlt)}_${von}_${bis}.pdf`, bytes, "application/pdf")) throw new Error();
       setErgebnis({ status: r.quelle === "lokal"

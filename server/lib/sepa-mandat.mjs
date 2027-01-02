@@ -826,7 +826,7 @@ export function preNotificationPruefen(eingabe) {
  * Erzeugt eine isolierte In-Memory-Vorbereitungsinstanz für SEPA-Mandate
  * und Pre-Notifications. Kein automatischer Einzug, keine Netzaufrufe,
  * `buchungAktiv: false` bleibt unveränderlich erzwungen.
- * @param {{ jetzt?: () => string }} [optionen]
+ * @param {{ jetzt?: () => string, store?: unknown }} [optionen]
  */
 export function erzeugeSepaMandatVorbereitung(optionen = {}) {
   if (optionen && optionen.store) {

@@ -156,9 +156,67 @@ const MAX_IDEMPOTENZ_EINTRAEGE = 200;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const klon = (x) => structuredClone(x);
 
+/**
+ * @typedef {Object} SepaAblageFehler
+ * @property {false} ok
+ * @property {string} code
+ * @property {string} fehler
+ * @property {boolean} liveZahlungFreigegeben
+ * @property {boolean} buchungAktiv
+ * @property {boolean} autoEinzugErlaubt
+ */
+/**
+ * @typedef {Object} SepaAblageMandatAntwort
+ * @property {boolean} ok
+ * @property {any} [mandat]
+ * @property {boolean} [idempotent]
+ * @property {string} [code]
+ * @property {string} [fehler]
+ * @property {boolean} [liveZahlungFreigegeben]
+ * @property {boolean} [buchungAktiv]
+ * @property {boolean} [autoEinzugErlaubt]
+ */
+/**
+ * @typedef {Object} SepaAblageMandateAntwort
+ * @property {boolean} ok
+ * @property {any[]} [mandate]
+ * @property {string} [code]
+ * @property {string} [fehler]
+ * @property {boolean} [liveZahlungFreigegeben]
+ * @property {boolean} [buchungAktiv]
+ * @property {boolean} [autoEinzugErlaubt]
+ */
+/**
+ * @typedef {Object} SepaAblageVorankuendigungAntwort
+ * @property {boolean} ok
+ * @property {any} [preNotification]
+ * @property {boolean} [idempotent]
+ * @property {string} [code]
+ * @property {string} [fehler]
+ * @property {boolean} [liveZahlungFreigegeben]
+ * @property {boolean} [buchungAktiv]
+ * @property {boolean} [autoEinzugErlaubt]
+ */
+/**
+ * @typedef {Object} SepaAblageVorankuendigungenAntwort
+ * @property {boolean} ok
+ * @property {any[]} [preNotifications]
+ * @property {string} [code]
+ * @property {string} [fehler]
+ * @property {boolean} [liveZahlungFreigegeben]
+ * @property {boolean} [buchungAktiv]
+ * @property {boolean} [autoEinzugErlaubt]
+ */
+
+/**
+ * @param {string} code
+ * @param {string} text
+ * @param {object} [extra]
+ * @returns {SepaAblageFehler}
+ */
 function fehler(code, text, extra = {}) {
   return {
-    ok: false,
+    ok: /** @type {const} */ (false),
     code,
     fehler: text,
     liveZahlungFreigegeben: liveZahlungFreigegeben(),
@@ -210,6 +268,23 @@ function mandantNormalisieren(mandantId) {
   return m;
 }
 
+/**
+ * @overload
+ * @param {unknown} vertragId
+ * @param {true} pflicht
+ * @returns {string | null}
+ */
+/**
+ * @overload
+ * @param {unknown} vertragId
+ * @param {false} [pflicht]
+ * @returns {{ ok: boolean, wert: string | null }}
+ */
+/**
+ * @param {unknown} vertragId
+ * @param {boolean} [pflicht]
+ * @returns {string | null | { ok: boolean, wert: string | null }}
+ */
 function vertragNormalisieren(vertragId, pflicht = false) {
   if (vertragId === undefined || vertragId === null || vertragId === "") {
     return pflicht ? null : { ok: true, wert: null };
@@ -555,6 +630,10 @@ function idempotenzKuerzen(liste) {
 /**
  * Legt ein SEPA-Mandat dauerhaft, mandanten-, rollen- und vertragsgebunden
  * im führenden Bestand an (`version: 1`, Status `entwurf`).
+ * @param {any} store
+ * @param {any} eingabe
+ * @param {any} [opt]
+ * @returns {Promise<SepaAblageMandatAntwort>}
  */
 export async function mandatInAblageAnlegen(store, eingabe, opt = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
@@ -775,6 +854,10 @@ export async function mandatInAblageAnlegen(store, eingabe, opt = {}) {
 /**
  * Führt einen versionierten, rollen-, mandanten- und vertragsgebundenen
  * Statusübergang im führenden Mandatsbestand durch (hash-verkettet & idempotent).
+ * @param {any} store
+ * @param {any} eingabe
+ * @param {any} [opt]
+ * @returns {Promise<SepaAblageMandatAntwort>}
  */
 export async function mandatInAblageStatusWechseln(store, eingabe, opt = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
@@ -992,6 +1075,11 @@ export async function mandatNutzungVermerken(store, { raum, mandantId, mandatRef
   });
 }
 
+/**
+ * @param {any} store
+ * @param {any} [eingabe]
+ * @returns {Promise<SepaAblageMandatAntwort>}
+ */
 export async function mandatAusAblageLesen(store, eingabe = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
   const raum = raumNormalisieren(eingabe.raum);
@@ -1023,6 +1111,11 @@ export async function mandatAusAblageLesen(store, eingabe = {}) {
   return { ok: true, mandat: klon(mandat) };
 }
 
+/**
+ * @param {any} store
+ * @param {any} [eingabe]
+ * @returns {Promise<SepaAblageMandateAntwort>}
+ */
 export async function mandateFuerMandantLesen(store, eingabe = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
   const raum = raumNormalisieren(eingabe.raum);
@@ -1159,6 +1252,12 @@ export async function mandatAusRuecklastschriftAktualisieren(store, {
 
 /* ---------- Separate Vorankündigungs-Ablage (eigener Zustellstatus & Nachweis) ---------- */
 
+/**
+ * @param {any} store
+ * @param {any} eingabe
+ * @param {any} [opt]
+ * @returns {Promise<SepaAblageVorankuendigungAntwort>}
+ */
 export async function vorankuendigungInAblageAnlegen(store, eingabe, opt = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
   if (!istObjekt(eingabe) || hatVerbotenenSchluessel(eingabe)) {
@@ -1323,6 +1422,12 @@ export async function vorankuendigungInAblageAnlegen(store, eingabe, opt = {}) {
   });
 }
 
+/**
+ * @param {any} store
+ * @param {any} eingabe
+ * @param {any} [opt]
+ * @returns {Promise<SepaAblageVorankuendigungAntwort>}
+ */
 export async function vorankuendigungInAblageStatusWechseln(store, eingabe, opt = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
   if (!istObjekt(eingabe) || hatVerbotenenSchluessel(eingabe)) {
@@ -1407,6 +1512,11 @@ export async function vorankuendigungInAblageStatusWechseln(store, eingabe, opt 
   });
 }
 
+/**
+ * @param {any} store
+ * @param {any} [eingabe]
+ * @returns {Promise<SepaAblageVorankuendigungenAntwort>}
+ */
 export async function vorankuendigungenFuerMandantLesen(store, eingabe = {}) {
   if (!storePruefen(store)) return fehler(SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT, "Persistenter Store fehlt.");
   const raum = raumNormalisieren(eingabe.raum);
@@ -1448,6 +1558,8 @@ export async function vorankuendigungenFuerMandantLesen(store, eingabe = {}) {
  * Einheitliche, rein lesende Zusammenfassung für Rechnungen, Zahlungsstatus,
  * Bankabgleich und UI. Eine bloße Rechnungsreferenz ohne gespeichertes Mandat
  * ergibt ausdrücklich `mandatStatus: "nicht_gefunden"` und `istEinzugsfaehig: false`.
+ * @param {any} store
+ * @param {{ raum?: string, mandantId?: string | null, vertragId?: string | null, mandatsRef?: string | null, rechnungsNummer?: string | null, rechnungId?: string | null, stichtag?: string | null }} [eingabe]
  */
 export async function mandatRechnungsStatusZusammenfassen(store, {
   raum = "standard",
