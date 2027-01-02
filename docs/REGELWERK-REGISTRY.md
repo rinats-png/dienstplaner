@@ -334,8 +334,12 @@ unverändert die einzige Bewertungslogik.
   `zentral_geprueft`, `betrieblich_bestaetigt`, `nicht_anwendbar`, `noch_ungeklaert`, `abgelaufen`,
   `bewusst_nicht_vereinbart`. Offene oder nicht öffentliche Werte erzwingen keine globale Aktivierungssperre und bleiben
   bis zur Klärung im Hinweisbetrieb (`provisional`, `sperrt: false`).
-- **`T1–T10`-Klassifikation:** In der Betreiberentscheidung vom `01.01.2027` referenziert *(Einzeldefinitionen sind im
-  Quellstand `1cfbd06e4` nicht hinterlegt und werden hier nicht erfunden)*.
+- **`T1–T10`-Klassifikation (Tarifquellen-Klassifikationscodes, keine Tarifsätze):** Im Quelltext definiert in
+  `server/lib/tarifdaten/quellen-klassifikation-2027.mjs` (`QUELLEN_KLASSIFIKATION_CODES`, Stand `2027-01-01`).
+  `T1`–`T10` klassifizieren **Tarifquellen und offene Registerpunkte** (z. B. primärquellenverifiziert, öffentlich
+  beschaffbar, kundenseitig zu bestätigen, nicht öffentlich, nicht einschlägig, Wiedervorlage, Drift, technische Lücke
+  `T9 = 0`, Fachfreigabe `T10`) — es handelt sich ausdrücklich **nicht** um zehn konkrete Tarif- oder Lohnsätze.
+  *(Historischer Stand `1cfbd06e4` führte die Einzeldefinitionen noch nicht separat im Repo.)*
 - **Aufbewahrungs-Regelregister (`server/lib/regelregister.mjs`, nicht Planungsregeln):** Laut Betriebs-/Releasestand
   `01.01.2027` ist `CENTRIC_REGELREGISTER_WIRKSAM=true` seit **App `#220`** mit externem Hash-Anker
   (`REGISTER_ANKER_DATEI = "regelregister-anker.json"`, HMAC-Siegel) und Not-Aus (`CENTRIC_BETREIBER_FREIGABEN_NOTAUS`)

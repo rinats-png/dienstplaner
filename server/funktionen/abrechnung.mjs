@@ -63,6 +63,7 @@ import {
 import { aktiveRabattKonditionenFuerMandant } from "./rabatte.mjs";
 import { monatsGrenzen } from "../lib/abrechnung/preis-rabatt-berechnung.mjs";
 import { sepaAutoEinzugErlaubt } from "../lib/sepa-mandat.mjs";
+import { mandatRechnungsStatusZusammenfassen } from "../lib/sepa-mandat-ablage.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
 import {
   qaBetreiberRaum,
@@ -1849,6 +1850,15 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
       ? stamm.zahlungsbedingungen.zahlungszielTage
       : null;
     const mandatsRef = ersteTextAngabe(v.mandatsRef, v.mandatReferenz, stamm && stamm.mandatsRef, stamm && stamm.mandatReferenz);
+    const mandatStatusInfo = await mandatRechnungsStatusZusammenfassen(store, {
+      raum: raumRoh,
+      mandantId,
+      vertragId: typeof v.vertragsId === "string" && v.vertragsId.trim()
+        ? v.vertragsId.trim()
+        : (typeof v.vertragId === "string" && v.vertragId.trim() ? v.vertragId.trim() : null),
+      mandatsRef: mandatsRef || null,
+      stichtag: monatStart || stichtag || null,
+    });
     const sepaEinzug = v.sepaEinzug === true
       || Boolean(stamm && (stamm.sepaEinzug === true || stamm.zahlungsart === "sepa_lastschrift"));
     const endToEndId = ersteTextAngabe(v.endToEndId, stamm && stamm.endToEndId);
@@ -1868,6 +1878,8 @@ async function laufKundenAusStoreLaden(store, zielMonat, { qaRaum = null, qaMand
       ...(zahlungszielTage !== null ? { zahlungszielTage } : {}),
       ...(mandatsRef ? { mandatsRef } : {}),
       ...(sepaEinzug ? { sepaEinzug: true } : {}),
+      sepaEinzugBereit: Boolean(sepaEinzug && mandatStatusInfo.istEinzugsfaehig),
+      mandatStatusInfo,
       ...(endToEndId ? { endToEndId } : {}),
       ...(leitwegId ? { leitwegId } : {}),
       vertragDaten: v,
@@ -2106,6 +2118,54 @@ async function rechnungAusZustandZuruecknehmen(store, nummer) {
 /* C-03: Lädt vor der Track-B-Preisberechnung den validierten Preiscache sowie
    den mandantenspezifischen Preis-Override (fail-closed bei Lesefehler;
    statischer Rückfall auf Codepreise bzw. null bei fehlendem Override/Raum). */
+async function rechnungenMitMandatUndAbstimmungAnreichern(store, eintraege, zustand, stichtag) {
+  const ergebnis = [];
+  for (const r of eintraege) {
+    if (!istObjekt(r)) continue;
+    const mInfo = await mandatRechnungsStatusZusammenfassen(store, {
+      raum: typeof r.raum === "string" && r.raum.trim() ? r.raum.trim() : "standard",
+      mandantId: String(r.mandantId || ""),
+      vertragId: typeof r.vertragId === "string" && r.vertragId.trim() ? r.vertragId.trim() : null,
+      mandatsRef: typeof r.mandatsRef === "string" && r.mandatsRef.trim() ? r.mandatsRef.trim() : null,
+      rechnungsNummer: typeof r.rechnungsNummer === "string" && r.rechnungsNummer.trim() ? r.rechnungsNummer.trim() : null,
+      rechnungId: typeof r.id === "string" && r.id.trim() ? r.id.trim() : null,
+      stichtag,
+    });
+    const saldo = zustand && r.id ? rechnungSaldoBerechnen(zustand, r.id, { stichtag }) : null;
+    const hatGegenbuchung = Boolean(saldo && saldo.erstattetCent > 0);
+    const wiederholungGesperrt = Boolean(mInfo.vorankuendigungAbstimmungErforderlich || (r.inKlaerung === true));
+    let abstimmungStatus = "offen";
+    if (saldo) {
+      if (saldo.hatVollstorno || saldo.status === "storniert") abstimmungStatus = "storniert";
+      else if (wiederholungGesperrt) abstimmungStatus = "unklar_pruefung_vor_wiederholung";
+      else if (saldo.status === "ruecklastschrift") abstimmungStatus = "ruecklastschrift_offen";
+      else if (hatGegenbuchung && saldo.status !== "bezahlt") abstimmungStatus = "gegenbuchung";
+      else if (saldo.status === "bezahlt") abstimmungStatus = "abgestimmt_bezahlt";
+      else if (saldo.tageUeberfaellig > 0) abstimmungStatus = "ueberfaellig";
+    }
+    const abstimmungInfo = saldo
+      ? {
+          status: abstimmungStatus,
+          offenerSaldoCent: saldo.offenerSaldoCent,
+          eingegangenCent: saldo.eingegangenCent,
+          ruecklastCent: saldo.ruecklastCent,
+          erstattetCent: saldo.erstattetCent,
+          hatVollstorno: saldo.hatVollstorno === true,
+          hatGegenbuchung,
+          wiederholungGesperrt,
+          faelligAm: typeof r.faelligAm === "string" ? r.faelligAm : null,
+          zahlungszielTage: Number.isSafeInteger(r.zahlungszielTage) ? r.zahlungszielTage : null,
+        }
+      : null;
+    ergebnis.push({
+      ...r,
+      mandatStatusInfo: mInfo,
+      ...(abstimmungInfo ? { abstimmungInfo } : {}),
+    });
+  }
+  return ergebnis;
+}
+
 async function preisKontextVorBerechnungLaden(store, { raum = "", mandantId = "" } = {}) {
   let cacheErg;
   try {
@@ -3167,7 +3227,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     };
   },
 
-  async rechnungenLesenFn({ store, query, qaRaum, qaMandanten }) {
+  async rechnungenLesenFn({ store, query, qaRaum, qaMandanten, jetztIso }) {
     if (query.nummer) {
       const einzel = await rechnungLesen(store, query.nummer);
       if (!einzel || einzel.ok !== true || !einzel.rechnung) {
@@ -3301,14 +3361,17 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const RECHNUNGEN_SIEGEL_PRUEF_LIMIT = 50;
     const sollSiegelPruefen = pruefeSiegelRoh === "1" || pruefeSiegelRoh === "true";
+    const stichtagJetzt = heuteAusIso(jetztIso || jetztIsoStandard());
     if (!sollSiegelPruefen) {
+      const basisListe = zustand.rechnungen.map((r) => ({
+        ...r,
+        siegelStatus: r.quelle === "bestand" ? "altbestand" : "unprueft_liste",
+      }));
+      const eintraegeAngereichert = await rechnungenMitMandatUndAbstimmungAnreichern(store, basisListe, zuErg.zustand, stichtagJetzt);
       return {
         ok: true,
         daten: {
-          eintraege: zustand.rechnungen.map((r) => ({
-            ...r,
-            siegelStatus: r.quelle === "bestand" ? "altbestand" : "unprueft_liste",
-          })),
+          eintraege: eintraegeAngereichert,
           siegelPruefung: {
             geprueft: false,
             limit: RECHNUNGEN_SIEGEL_PRUEF_LIMIT,
@@ -3417,10 +3480,11 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
     }
     const hatWeitere = geprueftBis < gesamt;
     const vollstaendig = siegelOffset === 0 && !hatWeitere;
+    const eintraegeAngereichert = await rechnungenMitMandatUndAbstimmungAnreichern(store, eintraege, zuErg.zustand, stichtagJetzt);
     return {
       ok: true,
       daten: {
-        eintraege,
+        eintraege: eintraegeAngereichert,
         siegelPruefung: {
           geprueft: true,
           offset: siegelOffset,
@@ -4506,6 +4570,34 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           }
         }
         const istProduktiveBuchung = modusRoh === "produktiv" || zielRechnung.istTestrechnung !== true;
+        const istSepaQuelle = quelleRoh === "sepa" || quelleRoh === "sepa_lastschrift" || quelleRoh === "lastschrift";
+        if (istSepaQuelle && (zielRechnung.mandatsRef || daten.mandatReferenz)) {
+          const mPruef = await mandatRechnungsStatusZusammenfassen(store, {
+            raum: typeof zielRechnung.raum === "string" && zielRechnung.raum.trim() ? zielRechnung.raum.trim() : "standard",
+            mandantId: daten.mandantId || zielRechnung.mandantId,
+            vertragId: zielRechnung.vertragId || null,
+            mandatsRef: daten.mandatReferenz || zielRechnung.mandatsRef || null,
+            rechnungsNummer: zielRechnung.rechnungsNummer || null,
+            rechnungId: zielRechnung.id || null,
+            stichtag: zahlungsDatum,
+          });
+          if (mPruef.mandatBelegt && !mPruef.istEinzugsfaehig) {
+            return {
+              ok: false,
+              status: 409,
+              code: "MANDAT_NICHT_AKTIV",
+              fehler: `SEPA-Zahlung blockiert: gespeichertes Mandat ist im Status „${mPruef.mandatStatus}“.`,
+            };
+          }
+          if (mPruef.vorankuendigungAbstimmungErforderlich) {
+            return {
+              ok: false,
+              status: 409,
+              code: "ABSTIMMUNG_ERFORDERLICH",
+              fehler: "Unklarer Vorankündigungs-Zustellstatus muss vor erneuter SEPA-Buchung abgestimmt werden.",
+            };
+          }
+        }
         const erg = zahlungVerbuchen(zuErg.zustand, {
           ...daten,
           mandantId: daten.mandantId || zielRechnung.mandantId,
@@ -4522,7 +4614,31 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
           return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Zahlungsbuchung abgewiesen." };
         }
         await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
-        return { ok: true, status: 201, daten: { buchung: erg.buchung, saldo: erg.saldo, istTestbuchung: true } };
+        return { ok: true, status: 201, daten: { buchung: erg.buchung, saldo: erg.saldo, istTestbuchung: !istProduktiveBuchung } };
+      }
+      if (aktion === "gegenbuchung") {
+        const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
+        if (!zielRechnung) {
+          return { ok: false, status: 404, code: "NICHT_GEFUNDEN", fehler: "Rechnung nicht gefunden." };
+        }
+        const erg = zahlungVerbuchen(zuErg.zustand, {
+          ...daten,
+          mandantId: daten.mandantId || zielRechnung.mandantId,
+          waehrung: daten.waehrung || zielRechnung.waehrung,
+          ereignisId: daten.ereignisId || vorgangId,
+          art: "erstattung",
+          quelle: "manuell",
+          referenz: daten.referenz || daten.ursprungsEreignisId || vorgangId,
+          notiz: daten.notiz || (daten.ursprungsEreignisId ? `Gegenbuchung zu ${daten.ursprungsEreignisId}` : "Gegenbuchung"),
+          datum: typeof daten.datum === "string" ? daten.datum : heuteAusIso(jetztIso),
+          urheber: sitzung.akteur,
+        });
+        if (!erg.ok) {
+          const code = typeof erg.code === "string" ? erg.code : "GEGENBUCHUNG_FEHLER";
+          return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Gegenbuchung abgewiesen." };
+        }
+        await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, erg.zustand);
+        return { ok: true, status: 201, daten: { buchung: erg.buchung, saldo: erg.saldo } };
       }
       const zielRechnung = zuErg.zustand.rechnungen.find((x) => x.id === String(daten.rechnungId || ""));
       const eingabe = {
@@ -4538,7 +4654,7 @@ const STANDARD_ABRECHNUNG_DEPS = Object.freeze({
       if (aktion === "storno") erg = stornoErstellen(zuErg.zustand, eingabe);
       else if (aktion === "teilkorrektur") erg = teilkorrekturErstellen(zuErg.zustand, eingabe);
       else if (aktion === "gutschrift") erg = gutschriftErstellen(zuErg.zustand, eingabe);
-      else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift, zahlung." };
+      else return { ok: false, status: 400, code: "AKTION_UNGUELTIG", fehler: "Erlaubte Aktionen: storno, teilkorrektur, gutschrift, zahlung, gegenbuchung." };
       if (!erg.ok) {
         const code = typeof erg.code === "string" ? erg.code : "KORREKTUR_FEHLER";
         return { ok: false, status: fehlerStatusFuerCode(code), code, fehler: erg.fehler || "Korrekturbeleg abgewiesen." };

@@ -120,6 +120,42 @@ function siegelLabel(status) {
   return { ton: "neutral", text: "Siegel ungeprüft" };
 }
 
+function mandatStatusLabel(mInfo, mandatsRef) {
+  const status = mInfo && typeof mInfo.mandatStatus === "string" ? mInfo.mandatStatus : (mandatsRef ? "nicht_gefunden" : null);
+  if (!status) return null;
+  if (status === "aktiv") return { ton: mInfo?.istEinzugsfaehig ? "ok" : "warn", text: mInfo?.istEinzugsfaehig ? "Mandat aktiv" : "Mandat abgelaufen" };
+  if (status === "ausgesetzt") return { ton: "warn", text: "Mandat ausgesetzt" };
+  if (status === "widerrufen") return { ton: "danger", text: "Mandat widerrufen" };
+  if (status === "abgelaufen") return { ton: "neutral", text: "Mandat abgelaufen" };
+  if (status === "angefragt") return { ton: "neutral", text: "Mandat angefragt" };
+  if (status === "entwurf") return { ton: "neutral", text: "Mandat Entwurf" };
+  if (status === "fehler") return { ton: "danger", text: "Mandat Prüffehler" };
+  return { ton: "warn", text: "Referenz ohne Nachweis" };
+}
+
+function vorankuendigungStatusLabel(mInfo) {
+  const status = mInfo && typeof mInfo.vorankuendigungZustellStatus === "string" ? mInfo.vorankuendigungZustellStatus : null;
+  if (!status) return null;
+  if (status === "zugestellt") return "zugestellt (Nachweis vorhanden)";
+  if (status === "versendet") return mInfo.vorankuendigungNachweisVorhanden ? "versendet (Beleg erfasst)" : "versendet (ohne Empfangsbeleg)";
+  if (status === "unklar") return "unklar — Abstimmung vor Wiederholung";
+  if (status === "fehlgeschlagen") return "fehlgeschlagen";
+  if (status === "storniert") return "storniert";
+  return "Entwurf";
+}
+
+function abstimmungStatusLabel(aInfo) {
+  const status = aInfo && typeof aInfo.status === "string" ? aInfo.status : null;
+  if (!status) return null;
+  if (status === "abgestimmt_bezahlt") return { ton: "ok", text: "Abgestimmt: bezahlt" };
+  if (status === "ruecklastschrift_offen") return { ton: "danger", text: "Rücklastschrift offen" };
+  if (status === "gegenbuchung") return { ton: "warn", text: "Gegenbuchung erfasst" };
+  if (status === "storniert") return { ton: "neutral", text: "Storniert" };
+  if (status === "unklar_pruefung_vor_wiederholung") return { ton: "warn", text: "Unklar: Abstimmung vor Wiederholung" };
+  if (status === "ueberfaellig") return { ton: "warn", text: "Überfällig" };
+  return { ton: "neutral", text: "Offen" };
+}
+
 export function RechnungsAusgabeAktionen({ rechnung, akt }) {
   const istDemo = typeof zugangsdaten === "function" && zugangsdaten()?.demo === true;
   const [laeuft, setLaeuft] = useState(null);
@@ -400,6 +436,13 @@ export function TrackBRechnungenListe({
               const bruttoWert = Number.isSafeInteger(r?.bruttoCent) ? euroFormat(r.bruttoCent / 100) : "—";
               const artLabel = istAltbestand ? "Bestandsrechnung" : (r?.istEntwurf === true ? "Entwurf" : (r?.istTestrechnung === true ? "Testrechnung" : "Rechnung"));
               const artTon = istAltbestand ? "neutral" : (r?.istEntwurf === true ? "warn" : (r?.istTestrechnung === true ? "neutral" : "accent"));
+              const mInfo = r?.mandatStatusInfo && typeof r.mandatStatusInfo === "object" ? r.mandatStatusInfo : null;
+              const mBadge = mandatStatusLabel(mInfo, r?.mandatsRef);
+              const pnText = vorankuendigungStatusLabel(mInfo);
+              const aInfo = r?.abstimmungInfo && typeof r.abstimmungInfo === "object" ? r.abstimmungInfo : null;
+              const aBadge = abstimmungStatusLabel(aInfo);
+              const refText = mInfo?.mandatReferenz || r?.mandatsRef || "";
+              const verText = Number.isInteger(mInfo?.mandatVersion) ? ` · v${mInfo.mandatVersion}` : "";
               return (
                 <div key={r?.id || nummer} className="c15-abr-zeile" role="listitem">
                   <div className="c15-abr-zeile-info">
@@ -407,13 +450,24 @@ export function TrackBRechnungenListe({
                     <span className="c15-abr-zeile-meta">
                       {`Ausgestellt: ${r?.ausgestelltAm ? fDatum(r.ausgestelltAm) : "—"} · Fällig: ${r?.faelligAm ? fDatum(r.faelligAm) : "—"}`}
                     </span>
-                    {r?.mandatsRef && (
-                      <span className="c15-abr-zeile-meta">{`SEPA-Mandat: ${r.mandatsRef}`}</span>
+                    {(refText || mBadge) && (
+                      <span className="c15-abr-zeile-meta">
+                        {`SEPA-Mandat: ${refText || "—"}${verText} · ${mBadge ? mBadge.text : "Referenz ohne Nachweis"}`}
+                        {mInfo?.widerrufsDatum ? ` (Widerruf: ${fDatum(mInfo.widerrufsDatum)})` : ""}
+                        {mInfo?.aussetzungsDatum && !mInfo?.widerrufsDatum ? ` (Ausgesetzt: ${fDatum(mInfo.aussetzungsDatum)})` : ""}
+                      </span>
+                    )}
+                    {pnText && (
+                      <span className="c15-abr-zeile-meta">
+                        {`Vorankündigung: ${pnText}${mInfo?.vorankuendigungVersandDatum ? ` (${fDatum(mInfo.vorankuendigungVersandDatum)})` : ""}`}
+                      </span>
                     )}
                   </div>
                   <div className="c15-abr-aktionen">
                     <Pill tone={artTon}>{artLabel}</Pill>
                     <Pill tone={siegel.ton}>{siegel.text}</Pill>
+                    {mBadge && <Pill tone={mBadge.ton}>{mBadge.text}</Pill>}
+                    {aBadge && <Pill tone={aBadge.ton}>{aBadge.text}</Pill>}
                     <span className="c15-abr-betrag">{bruttoWert}</span>
                     <Btn
                       type="button"

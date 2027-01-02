@@ -464,13 +464,19 @@ function berechneGruppenBereitschaft(eintrag, { rrWirksam, ankerVorhanden, stich
         continue;
       }
       const zeitraumOk = !(tagGueltig(pb.gueltigVon) && refTag < pb.gueltigVon) && !(tagGueltig(pb.gueltigBis) && refTag > pb.gueltigBis);
-      const hatWert = pb.anhaltswerte !== null && pb.anhaltswerte !== undefined && pb.fachkraftAnteilZiel !== null;
+      const hatAnhaltswerte = istObjekt(pb.anhaltswerte) && Object.keys(pb.anhaltswerte).length > 0;
+      const hatZiel = typeof pb.fachkraftAnteilZiel === "number" && Number.isFinite(pb.fachkraftAnteilZiel);
+      const hatWert = hatAnhaltswerte && hatZiel;
+      const offenePbFelder = [
+        ...(hatAnhaltswerte ? [] : ["pflegePersonalbemessungS113c.anhaltswerte"]),
+        ...(hatZiel ? [] : ["pflegePersonalbemessungS113c.fachkraftAnteilZiel"]),
+      ];
       const blockierer = [];
       if (!geltung.gueltig) blockierer.push(`Regelwerk am ${refTag} nicht gültig (${geltung.status}).`);
       if (!zeitraumOk) blockierer.push("§ 113c SGB XI (PeBeM) liegt außerhalb des Geltungszeitraums.");
       if (!hatWert) blockierer.push("§ 113c-Landeswerte bzw. Fachkraft-Zielanteil sind noch offen.");
       const bereit = blockierer.length === 0;
-      gruppenStatus[gruppe] = { bereit, status: bereit ? "bereit" : "gesperrt", felderGesamt: 2, offeneFelder: hatWert ? [] : ["pflegePersonalbemessungS113c.anhaltswerte"], blockierer };
+      gruppenStatus[gruppe] = { bereit, status: bereit ? "bereit" : "gesperrt", felderGesamt: 2, offeneFelder: offenePbFelder, blockierer };
       if (bereit) aktivierbareGruppen.push(gruppe);
       else gesperrteGruppen.push({ gruppe, blockierer });
       continue;
@@ -867,7 +873,7 @@ export default async function branchenregelwerke(req) {
           ankerVorhanden,
           standardSpiegel: REGELREGISTER_WIRKSAM_STANDARD,
           paritaetOk: rrWirksam === REGELREGISTER_WIRKSAM_STANDARD,
-          freigabeSperre: rrWirksam ? null : "compile_time_lock",
+          freigabeSperre: rrStatus.notAusRegelregister ? "notaus" : (rrWirksam ? null : "compile_time_lock"),
           notAusRegelregister: rrStatus.notAusRegelregister,
           quelleRegelregister: rrStatus.quelleRegelregister,
         },

@@ -33,7 +33,13 @@ import {
   bankAbgleichBehandeln,
   config,
 } from "../server/funktionen/bank-abgleich.mjs";
-import { EBICS_AUFTRAGSARTEN, protokollNameNormalisieren } from "../server/lib/bank/grenke-profil.mjs";
+import {
+  EBICS_AUFTRAGSARTEN,
+  GRENKE_BANK_PROFIL,
+  bankProfilErstellen,
+  protokollNameNormalisieren,
+} from "../server/lib/bank/grenke-profil.mjs";
+import { erzeugeSepaMandatVerwaltung } from "../server/lib/sepa-mandat.mjs";
 import { bankImportVerarbeiten } from "../server/lib/bank/bank-abgleich.mjs";
 import { ZAHLUNG_SCHLUESSEL } from "../server/funktionen/zahlungsstatus.mjs";
 import { BankAbgleichKarte } from "../src/komponenten/bank-abgleich-karte.jsx";
@@ -885,5 +891,105 @@ describe("BankAbgleichKarte & BetreiberRechnungen: SSR & Crystal 1.5", () => {
     expect(css).not.toContain("--v4-surface");
     expect(css).toContain(".c15-bank-karte .inp");
     expect(css).toContain(".c15-bank-karte .sel");
+  });
+
+  it("wertet Live-Freigaben und persistentes Mandat auf lauf-vorbereiten dynamisch aus (§ 16)", async () => {
+    const bestaetigtRes = bankProfilErstellen({
+      hostUrl: "https://ebics.example/host",
+      hostId: "GRKTEST",
+      customerId: "CUST1",
+      partnerId: "PART1",
+      userId: "USER1",
+      glaeubigerId: "DE98ZZZ09999999999",
+      iban: "DE89370400440532013000",
+      bic: "COBADEFFXXX",
+      tageslimitCent: 500000,
+      einzellimitCent: 100000,
+      sammlerMaxTransaktionen: 100,
+      cutOffZeit: "16:00",
+      auftragsarten: ["CD1", "CDD", "C53", "CRZ"],
+      fintsAlternative: { endpoint: "https://fints.example/hbci", blz: "12345678", tanVerfahren: "App" },
+      veuFreigabeVerfahren: "getrennt_persoenlich",
+      bestaetigungsRef: "GRK-DOC-2026-99",
+      bestaetigteFelder: [...GRENKE_BANK_PROFIL.unbestaetigteFelder],
+    });
+    expect(bestaetigtRes.ok).toBe(true);
+
+    const fx = handlerErstellen({
+      extraDeps: { modus: "produktiv", profil: bestaetigtRes.profil },
+    });
+
+    const vorherSnap = globalThis.__CENTRIC_BETREIBER_FREIGABEN__;
+    try {
+      globalThis.__CENTRIC_BETREIBER_FREIGABEN__ = {
+        integritaetOk: true,
+        notAus: false,
+        schalter: {
+          LIVE_ZAHLUNG_FREIGEGEBEN: { wert: true },
+          SEPA_AUTO_EINZUG_ERLAUBT: { wert: true },
+          BUCHUNG_AKTIV: { wert: true },
+          SELBSTBUCHUNG_FREIGEGEBEN: { wert: true },
+        },
+      };
+
+      const statusRes = await fx.handler(anfrage("/api/bank-abgleich/status"));
+      expect(statusRes.status).toBe(200);
+      const statusJson = await statusRes.json();
+      expect(statusJson.bankanbindung.liveUebertragungErlaubt).toBe(true);
+      expect(statusJson.autoSperren).toEqual({
+        AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: false,
+        AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: false,
+        AUTO_MAHNUNG_LIVE_FREIGEGEBEN: false,
+      });
+
+      // Ohne dauerhaft gespeichertes aktives Mandat blockiert der Produktiv-Lauf fail-closed
+      const ohneMandat = await fx.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        body: { modus: "live", rechnungIds: ["re-offen-1"], zweifaktorCode: "123456" },
+      }));
+      expect(ohneMandat.status).toBe(409);
+      expect((await ohneMandat.json()).code).toBe("MANDAT_NICHT_AKTIV");
+
+      const verw = erzeugeSepaMandatVerwaltung({ store: fx.store, raum: "standard", jetzt: () => FESTE_ZEIT });
+      await verw.mandatAnlegen({
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-LIVE-001",
+        schema: "CORE",
+        unterschriftsDatum: "2026-12-10",
+        kontoinhaber: "Klinik Alpha",
+        iban: "DE89370400440532013000",
+        bic: "COBADEFFXXX",
+        glaeubigerId: "DE98ZZZ09999999999",
+        idempotenzSchluessel: "idem-live-mndt-create-1",
+        jetztIso: FESTE_ZEIT,
+      });
+      await verw.mandatStatusWechseln({
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-LIVE-001",
+        zielStatus: "aktiv",
+        ereignisDatum: "2026-12-12",
+        pruefungBestaetigt: true,
+        nachweis: { art: "digital_signiert", referenz: "SIG-LIVE-01", datum: "2026-12-10" },
+        idempotenzSchluessel: "idem-live-mndt-aktiv-1",
+        jetztIso: FESTE_ZEIT,
+      });
+
+      const mitMandat = await fx.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        body: { modus: "live", rechnungIds: ["re-offen-1"], zweifaktorCode: "123456" },
+      }));
+      expect(mitMandat.status).toBe(201);
+      const mitMandatJson = await mitMandat.json();
+      expect(mitMandatJson.liveUebertragungErlaubt).toBe(true);
+      expect(mitMandatJson.lauf).toMatchObject({
+        modus: "live",
+        nurVorschau: false,
+        gesperrt: false,
+        status: "freigabebereit_produktiv",
+      });
+    } finally {
+      if (vorherSnap === undefined) delete globalThis.__CENTRIC_BETREIBER_FREIGABEN__;
+      else globalThis.__CENTRIC_BETREIBER_FREIGABEN__ = vorherSnap;
+    }
   });
 });

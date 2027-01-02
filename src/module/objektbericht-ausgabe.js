@@ -24,10 +24,11 @@
    die Ereignisse nach Art (nur Zahlen) und der Hinweis zu kleinen Zahlen. Gleiche Rechnung und gleiche Zugriffsprüfung wie die
    Datei; keine Namen, keine Personenkennungen, kein Freitext.
    ========================================================================== */
-import { createElement as h, useState } from "react";
+import { createElement as h, useEffect, useState } from "react";
 import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTBERICHT_GRENZEN } from "../../server/lib/modul-objektbericht.mjs";
 import { WACHBUCH_ARTEN } from "../../server/lib/modul-wachbuch.mjs";
 import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
+import { objektberichtPDF } from "./objektbericht-pdf.js";
 import { lade } from "../lib/download.js";
 import { sichererDateiname } from "../lib/dateiname.js";
 import { objektberichtLesen, sitzungsToken, zugangsdaten } from "../speicher.js";
@@ -252,6 +253,13 @@ export function ObjektberichtAusgabe({ k }) {
   const [vorschau, setVorschau] = useState(/** @type {any} */ (null));
   const [laeuft, setLaeuft] = useState(false);
   const [lauf] = useState(() => ({ n: 0 }));
+  const erlaubt = k?.berichtZugriff === "voll" && modulAktiv(k.m, "objektbericht");
+  useEffect(() => {
+    setLaeuft(false);
+    setErgebnis(null);
+    setVorschau(null);
+    return () => { lauf.n += 1; };
+  }, [lauf, k?.m, k?.person, k?.demo, erlaubt]);
   if (!k || k.berichtZugriff !== "voll" || !modulAktiv(k.m, "objektbericht") || !objekte.length) return null;
   const gewaehlt = objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
   /* Eine andere Auswahl macht die gezeigte Vorschau, laufende Antworten und die Meldung zur Datei ungültig. */
@@ -264,6 +272,37 @@ export function ObjektberichtAusgabe({ k }) {
     try {
       const v = await objektberichtVorschauServer(k, { objektId: gewaehlt, von, bis });
       if (lauf.n === n) setVorschau(v);
+    } finally {
+      if (lauf.n === n) setLaeuft(false);
+    }
+  };
+  const ladePdf = async (e) => {
+    if (laeuft) return;
+    const knopfPdf = e.currentTarget;
+    const n = ++lauf.n;
+    const sitzung = sitzungsToken();
+    const nochAktuell = () => lauf.n === n && knopfPdf.isConnected &&
+      sitzung === sitzungsToken() && k.berichtZugriff === "voll" && modulAktiv(k.m, "objektbericht");
+    setLaeuft(true);
+    setErgebnis(null);
+    try {
+      let inhalt = "";
+      const r = await objektberichtAusgabeServer(k, { objektId: gewaehlt, von, bis }, {
+        laden: (_name, text, typ) => {
+          if (!/^text\/csv(?:;|$)/i.test(typ) || !nochAktuell()) return false;
+          inhalt = text;
+          return true;
+        },
+      });
+      if (!nochAktuell()) return;
+      if ("fehler" in r) { setErgebnis({ fehler: r.fehler }); return; }
+      const bytes = objektberichtPDF(inhalt, von, bis, r.quelle);
+      if (!lade(`objektbericht_${dateiteil(gewaehlt)}_${von}_${bis}.pdf`, bytes, "application/pdf")) throw new Error();
+      setErgebnis({ status: r.quelle === "lokal"
+        ? "PDF-Download aus dem lokalen Stand gestartet (Offline oder Demo)."
+        : "PDF-Download aus dem Serverstand gestartet." });
+    } catch {
+      if (nochAktuell()) setErgebnis({ fehler: "Der Bericht konnte nicht vollständig als PDF erstellt werden. Bitte die CSV-Ausgabe verwenden." });
     } finally {
       if (lauf.n === n) setLaeuft(false);
     }
@@ -290,7 +329,8 @@ export function ObjektberichtAusgabe({ k }) {
       `Höchstens ${OBJEKTBERICHT_GRENZEN.spanneTage} Tage. Die Datei enthält nur Soll, Ist und Fehlbestand je Posten sowie die Ereignisse ohne Text, keine Namen.`),
     h("div", { style: ZEILE },
       knopf(T.vorschauKnopf, ladeVorschau, { disabled: laeuft }),
-      knopf(T.knopf, ladeDatei, { disabled: laeuft })),
+      knopf(T.knopf, ladeDatei, { disabled: laeuft }),
+      knopf("Als PDF herunterladen", ladePdf, { disabled: laeuft })),
     h(ObjektberichtZeitraumVorschau, { v: vorschau }),
     ergebnis && ergebnis.fehler ? meldungZeile(ergebnis.fehler) : null,
     ergebnis && ergebnis.status ? statusZeile(ergebnis.status) : null);

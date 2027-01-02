@@ -18,6 +18,7 @@ import {
 } from "../server/lib/bank/bank-konfig.mjs";
 import {
   GRENKE_BANK_PROFIL,
+  bankProfilErstellen,
   grenkeProfilStatusLesen,
 } from "../server/lib/bank/grenke-profil.mjs";
 import {
@@ -318,5 +319,118 @@ describe("W-R14 bank-abgleich Status-API & BankAbgleichKarte UI", () => {
     expect(jsx).not.toMatch(/style\s*=\s*\{\{/);
     expect(jsx).not.toMatch(/borderRadius/);
     expect(jsx).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(/i);
+  });
+
+  it("bewertet Produktiv-Sperren am Sidecar-Treiber dynamisch gegen Freigabeschalter und bestätigtes GRENKE-Profil (§ 16)", () => {
+    const bestaetigtRes = bankProfilErstellen({
+      hostUrl: "https://ebics.example/host",
+      hostId: "GRKTEST",
+      customerId: "CUST1",
+      partnerId: "PART1",
+      userId: "USER1",
+      glaeubigerId: "DE98ZZZ09999999999",
+      iban: "DE89370400440532013000",
+      bic: "COBADEFFXXX",
+      tageslimitCent: 500000,
+      einzellimitCent: 100000,
+      sammlerMaxTransaktionen: 100,
+      cutOffZeit: "16:00",
+      auftragsarten: ["CD1", "CDD", "C53", "CRZ"],
+      fintsAlternative: { endpoint: "https://fints.example/hbci", blz: "12345678", tanVerfahren: "App" },
+      veuFreigabeVerfahren: "getrennt_persoenlich",
+      bestaetigungsRef: "GRK-DOC-2026-99",
+      bestaetigteFelder: [...GRENKE_BANK_PROFIL.unbestaetigteFelder],
+    });
+    expect(bestaetigtRes.ok).toBe(true);
+    expect(bestaetigtRes.profil.unbestaetigt).toBe(false);
+
+    const treiber = erzeugeBankSidecarTreiber({
+      modus: "produktiv",
+      profil: bestaetigtRes.profil,
+      basisUrl: "https://sidecar.bank.example",
+      allowlist: ["sidecar.bank.example"],
+      token: SYNTH_TOKEN,
+      fetchFn: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    });
+
+    // Standardmäßig geschlossen (fail-closed)
+    expect(bestaetigtRes.profil.liveZulaessig).toBe(false);
+    expect(treiber.bereitschaftStatus()).toMatchObject({
+      status: "gesperrt",
+      bereit: false,
+      produktivGesperrt: true,
+      liveUebertragungErlaubt: false,
+    });
+
+    const vorherSnap = globalThis.__CENTRIC_BETREIBER_FREIGABEN__;
+    try {
+      globalThis.__CENTRIC_BETREIBER_FREIGABEN__ = {
+        integritaetOk: true,
+        notAus: false,
+        schalter: {
+          LIVE_ZAHLUNG_FREIGEGEBEN: { wert: true },
+          BUCHUNG_AKTIV: { wert: true },
+          SEPA_AUTO_EINZUG_ERLAUBT: { wert: false },
+        },
+      };
+      expect(bestaetigtRes.profil.liveZulaessig).toBe(true);
+      expect(grenkeProfilStatusLesen(bestaetigtRes.profil)).toMatchObject({
+        unbestaetigt: false,
+        bestaetigt: true,
+        liveZulaessig: true,
+      });
+      expect(treiber.bereitschaftStatus()).toMatchObject({
+        status: "produktiv_bereit",
+        bereit: true,
+        produktivGesperrt: false,
+        liveUebertragungErlaubt: true,
+      });
+
+      // Sobald ein Schalter wieder schließt, sperrt derselbe Treiber sofort erneut
+      globalThis.__CENTRIC_BETREIBER_FREIGABEN__ = {
+        integritaetOk: true,
+        notAus: false,
+        schalter: {
+          LIVE_ZAHLUNG_FREIGEGEBEN: { wert: true },
+          BUCHUNG_AKTIV: { wert: false },
+          SEPA_AUTO_EINZUG_ERLAUBT: { wert: false },
+        },
+      };
+      expect(bestaetigtRes.profil.liveZulaessig).toBe(false);
+      expect(treiber.bereitschaftStatus()).toMatchObject({
+        status: "gesperrt",
+        bereit: false,
+        produktivGesperrt: true,
+        liveUebertragungErlaubt: false,
+      });
+
+      // Unbestätigtes Standard-Profil bleibt selbst bei offenen Schaltern gesperrt
+      globalThis.__CENTRIC_BETREIBER_FREIGABEN__ = {
+        integritaetOk: true,
+        notAus: false,
+        schalter: {
+          LIVE_ZAHLUNG_FREIGEGEBEN: { wert: true },
+          BUCHUNG_AKTIV: { wert: true },
+          SEPA_AUTO_EINZUG_ERLAUBT: { wert: true },
+        },
+      };
+      const unbestaetigtTreiber = erzeugeBankSidecarTreiber({
+        modus: "produktiv",
+        profil: GRENKE_BANK_PROFIL,
+        basisUrl: "https://sidecar.bank.example",
+        allowlist: ["sidecar.bank.example"],
+        token: SYNTH_TOKEN,
+        fetchFn: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      });
+      expect(unbestaetigtTreiber.bereitschaftStatus()).toMatchObject({
+        status: "gesperrt",
+        bereit: false,
+        produktivGesperrt: true,
+        liveUebertragungErlaubt: false,
+      });
+    } finally {
+      if (vorherSnap === undefined) delete globalThis.__CENTRIC_BETREIBER_FREIGABEN__;
+      else globalThis.__CENTRIC_BETREIBER_FREIGABEN__ = vorherSnap;
+    }
   });
 });

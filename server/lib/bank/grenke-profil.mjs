@@ -474,7 +474,11 @@ export function bankProfilErstellen(eingabe = {}) {
       bestaetigungsRef,
       unbestaetigt,
       unbestaetigteFelder: Object.freeze(unbestaetigteFelder),
-      liveZulaessig: false,
+      get liveZulaessig() {
+        return !unbestaetigt
+          && liveZahlungFreigegeben() === true
+          && buchungAktiv() === true;
+      },
     }),
   };
 }

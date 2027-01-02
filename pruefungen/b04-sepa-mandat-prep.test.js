@@ -26,6 +26,9 @@ import {
   SEPA_AUTO_EINZUG_ERLAUBT,
   SEPA_MANDAT_STATUS,
   SEPA_MANDAT_UEBERGAENGE,
+  SEPA_ABLAGE_STATUS,
+  SEPA_ABLAGE_FEHLERCODES,
+  SEPA_VORANKUENDIGUNG_STATUS,
   SEPA_PRE_NOTIFICATION_STANDARD_TAGE,
   SEPA_COR1_MIN_VORLAUF_TAGE,
   SEPA_PRE_NOTIFICATION_MAX_TAGE,
@@ -42,6 +45,7 @@ import {
   preNotificationBerechnen,
   preNotificationPruefen,
   erzeugeSepaMandatVorbereitung,
+  erzeugeSepaMandatVerwaltung,
 } from "../server/lib/sepa-mandat.mjs";
 import {
   BUCHUNG_AKTIV,
@@ -714,6 +718,201 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
         faelligkeitsDatum: "2027-01-05",
         jetztIso: JETZT,
       }).code).toBe(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+    });
+  });
+
+  describe("9. Persistente Mandats- & Vorankündigungsablage (§ 16 / ID 66)", () => {
+    function erzeugeStore() {
+      const map = new Map();
+      return {
+        map,
+        async get(schl) { return map.has(schl) ? structuredClone(map.get(schl)) : null; },
+        async setJSON(schl, wert) { map.set(schl, structuredClone(wert)); },
+      };
+    }
+
+    it("trennt In-Memory-Vorbereitung strikt vom persistenten Bestand und erhält Lebenszyklus, Versionierung, Hashkette & Rollen-/Vertragsbindung", async () => {
+      const store = erzeugeStore();
+      expect(() => erzeugeSepaMandatVorbereitung({ store })).toThrow(/erzeugeSepaMandatVerwaltung/);
+      expect(SEPA_ABLAGE_STATUS).toEqual(["entwurf", "angefragt", "aktiv", "ausgesetzt", "widerrufen", "abgelaufen"]);
+      expect(SEPA_VORANKUENDIGUNG_STATUS).toEqual(["entwurf", "versendet", "zugestellt", "fehlgeschlagen", "unklar", "storniert"]);
+
+      const verw1 = erzeugeSepaMandatVerwaltung({ store, raum: "standard", jetzt: () => JETZT });
+      const angelegt = await verw1.mandatAnlegen(basisMandat({
+        vertragId: "v-alpha-1",
+        rolle: "leitung",
+        akteur: "leitung-alpha",
+      }));
+      expect(angelegt).toMatchObject({ ok: true, idempotent: false });
+      expect(angelegt.mandat.version).toBe(1);
+      expect(angelegt.mandat.status).toBe("entwurf");
+      expect(JSON.stringify([...store.map.values()])).not.toContain(IBAN_SYNTH_DE_KOMPAKT);
+      expect(JSON.stringify([...store.map.values()])).not.toContain("COBADEFFXXX");
+
+      // Unzulässige Rolle abweisen
+      const verboteneRolle = await verw1.mandatAnlegen(basisMandat({
+        mandatReferenz: "CENTRIC-SEPA-0002",
+        idempotenzSchluessel: "idem-mandat-create-0002",
+        rolle: "pfleger",
+      }));
+      expect(verboteneRolle.code).toBe(SEPA_ABLAGE_FEHLERCODES.MANDAT_ROLLE_VERBOTEN);
+
+      // Neustart-Simulation über frische Instanz auf demselben Store
+      const verw2 = erzeugeSepaMandatVerwaltung({ store, raum: "standard", jetzt: () => JETZT });
+      const geladen = await verw2.mandatLesen({ mandantId: "m-alpha", mandatReferenz: "CENTRIC-SEPA-0001", vertragId: "v-alpha-1" });
+      expect(geladen.ok).toBe(true);
+      expect(geladen.mandat.version).toBe(1);
+      expect((await verw2.mandatLesen({ mandantId: "m-beta", mandatReferenz: "CENTRIC-SEPA-0001" })).code)
+        .toBe(SEPA_ABLAGE_FEHLERCODES.MANDAT_NICHT_GEFUNDEN);
+      expect((await verw2.mandatLesen({ mandantId: "m-alpha", mandatReferenz: "CENTRIC-SEPA-0001", vertragId: "v-fremd" })).code)
+        .toBe(SEPA_ABLAGE_FEHLERCODES.MANDAT_VERTRAG_KONFLIKT);
+
+      // Direkte Aktivierung entwurf -> aktiv erfordert Bestätigung + Nachweis
+      const ohneNachweis = await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        vertragId: "v-alpha-1",
+        zielStatus: "aktiv",
+        ereignisDatum: "2026-12-11",
+        pruefungBestaetigt: true,
+        idempotenzSchluessel: "idem-ablage-aktiv-nonachweis",
+        jetztIso: JETZT,
+      });
+      expect(ohneNachweis.code).toBe(SEPA_ABLAGE_FEHLERCODES.MANDAT_NACHWEIS_FEHLT);
+
+      const aktiv = await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        vertragId: "v-alpha-1",
+        zielStatus: "aktiv",
+        ereignisDatum: "2026-12-11",
+        pruefungBestaetigt: true,
+        nachweis: { art: "digital_signiert", referenz: "SIG-SYNTH-001", datum: "2026-12-10" },
+        idempotenzSchluessel: "idem-ablage-aktiv-ok",
+        jetztIso: JETZT,
+      });
+      expect(aktiv.ok).toBe(true);
+      expect(aktiv.mandat.version).toBe(2);
+      expect(aktiv.mandat.status).toBe("aktiv");
+
+      // Versionskonflikt (optimistische Sperre)
+      const konflikt = await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "ausgesetzt",
+        ereignisDatum: "2026-12-12",
+        erwarteteVersion: 1,
+        idempotenzSchluessel: "idem-ablage-version-konflikt",
+        jetztIso: JETZT,
+      });
+      expect(konflikt.code).toBe(SEPA_ABLAGE_FEHLERCODES.MANDAT_VERSION_KONFLIKT);
+
+      // Getrennte Vorankündigung: `unklar` sperrt direkten Neuversand bis zur Abstimmung
+      const pnAnlage = await verw2.preNotificationVorbereiten({
+        idempotenzSchluessel: "idem-ablage-pn-0001",
+        mandantId: "m-alpha",
+        vertragId: "v-alpha-1",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        rechnungsNummer: "RE-2027-010",
+        betragCent: 11900,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      });
+      expect(pnAnlage.ok).toBe(true);
+      expect(pnAnlage.preNotification.status).toBe("entwurf");
+      expect((await verw2.preNotificationStatusWechseln({
+        mandantId: "m-alpha",
+        idempotenzSchluessel: "idem-ablage-pn-0001",
+        zielStatus: "versendet",
+        zustellnachweis: { kanal: "email", nachrichtId: "msg-synth-1" },
+        jetztIso: JETZT,
+      })).preNotification.status).toBe("versendet");
+      expect((await verw2.preNotificationStatusWechseln({
+        mandantId: "m-alpha",
+        idempotenzSchluessel: "idem-ablage-pn-0001",
+        zielStatus: "unklar",
+        jetztIso: JETZT,
+      })).preNotification.status).toBe("unklar");
+      expect((await verw2.preNotificationStatusWechseln({
+        mandantId: "m-alpha",
+        idempotenzSchluessel: "idem-ablage-pn-0001",
+        zielStatus: "versendet",
+        zustellnachweis: { kanal: "email", nachrichtId: "msg-synth-2" },
+        jetztIso: JETZT,
+      })).code).toBe(SEPA_ABLAGE_FEHLERCODES.VORANKUENDIGUNG_ABSTIMMUNG_ERFORDERLICH);
+      expect((await verw2.preNotificationStatusWechseln({
+        mandantId: "m-alpha",
+        idempotenzSchluessel: "idem-ablage-pn-0001",
+        zielStatus: "fehlgeschlagen",
+        zustellnachweis: { kanal: "email", fehlerCode: "SMTP_TEMP_451" },
+        jetztIso: JETZT,
+      })).preNotification.status).toBe("fehlgeschlagen");
+      expect((await verw2.rechnungsStatusZusammenfassen({
+        mandantId: "m-alpha",
+        vertragId: "v-alpha-1",
+        mandatsRef: "CENTRIC-SEPA-0001",
+        rechnungsNummer: "RE-2027-010",
+        stichtag: "2026-12-23",
+      }))).toMatchObject({
+        mandatStatus: "aktiv",
+        istEinzugsfaehig: true,
+        vorankuendigungZustellStatus: "fehlgeschlagen",
+        vorankuendigungAbstimmungErforderlich: false,
+      });
+
+      // aktiv -> ausgesetzt -> widerrufen -> abgelaufen
+      const ausgesetzt = await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "ausgesetzt",
+        ereignisDatum: "2026-12-12",
+        erwarteteVersion: 2,
+        grund: "Prüfung nach R-Code",
+        idempotenzSchluessel: "idem-ablage-ausgesetzt",
+        jetztIso: JETZT,
+      });
+      expect(ausgesetzt.mandat.status).toBe("ausgesetzt");
+      const widerrufen = await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "widerrufen",
+        ereignisDatum: "2026-12-13",
+        erwarteteVersion: 3,
+        idempotenzSchluessel: "idem-ablage-widerrufen",
+        jetztIso: JETZT,
+      });
+      expect(widerrufen.mandat.status).toBe("widerrufen");
+      expect((await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "aktiv",
+        ereignisDatum: "2026-12-14",
+        pruefungBestaetigt: true,
+        nachweis: { art: "bestaetigt", referenz: "REF-REAKT" },
+        idempotenzSchluessel: "idem-ablage-reakt-verboten",
+        jetztIso: JETZT,
+      })).code).toBe(SEPA_ABLAGE_FEHLERCODES.MANDAT_STATUS_UNGUELTIG);
+      const abgelaufen = await verw2.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "abgelaufen",
+        ereignisDatum: "2026-12-15",
+        erwarteteVersion: 4,
+        idempotenzSchluessel: "idem-ablage-abgelaufen",
+        jetztIso: JETZT,
+      });
+      expect(abgelaufen.mandat.status).toBe("abgelaufen");
+      expect(abgelaufen.mandat.version).toBe(5);
+
+      // Manipulation am gespeicherten Datensatz bricht Hashkette fail-closed
+      for (const [k, v] of store.map.entries()) {
+        if (k.startsWith("sepa-mandat:")) {
+          store.map.set(k, { ...v, status: "aktiv" });
+        }
+      }
+      expect((await verw2.mandatLesen({ mandantId: "m-alpha", mandatReferenz: "CENTRIC-SEPA-0001" })).code)
+        .toBe(SEPA_ABLAGE_FEHLERCODES.STORE_BESCHAEDIGT);
     });
   });
 });

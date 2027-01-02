@@ -24,9 +24,10 @@ import { createHash } from "node:crypto";
 import {
   liveZahlungFreigegeben,
   buchungAktiv,
+  sepaAutoEinzugErlaubt,
   auditDetailsBereinigen,
 } from "../zahlungsadapter.mjs";
-import { GRENKE_BANK_PROFIL } from "./grenke-profil.mjs";
+import { GRENKE_BANK_PROFIL, bankProfilBereitschaftPruefen } from "./grenke-profil.mjs";
 import {
   BANK_SIDECAR_DEFAULTS,
   bankSidecarUrlPruefen,
@@ -186,27 +187,37 @@ function fehlerAntwort(code, text, extra = {}) {
   };
 }
 
-function produktivSperrePruefen(profil) {
+function produktivSperrePruefen(profil, { erfordertAutoEinzug = false } = {}) {
   const liveFrei = liveZahlungFreigegeben();
   const buchungFrei = buchungAktiv();
+  const autoFrei = sepaAutoEinzugErlaubt();
+  const profilBereitschaft = bankProfilBereitschaftPruefen(profil);
   const blocker = [];
   if (liveFrei !== true) blocker.push("LIVE_ZAHLUNG_FREIGEGEBEN_FALSE");
   if (buchungFrei !== true) blocker.push("BUCHUNG_AKTIV_FALSE");
+  if (erfordertAutoEinzug && autoFrei !== true) blocker.push("SEPA_AUTO_EINZUG_ERLAUBT_FALSE");
   if (!istObjekt(profil) || profil.unbestaetigt !== false) blocker.push("BANK_PROFIL_UNBESTAETIGT");
+  if (!profilBereitschaft.ok) {
+    for (const b of profilBereitschaft.blocker) {
+      if (!blocker.includes(b)) blocker.push(b);
+    }
+  }
   if (!istObjekt(profil) || profil.liveZulaessig !== true) blocker.push("BANK_PROFIL_LIVE_NICHT_ZULAESSIG");
 
   if (blocker.length === 0) {
     return Object.freeze({ gesperrt: false, code: null, fehler: null, blocker: Object.freeze([]) });
   }
-  if (liveFrei !== true || buchungFrei !== true) {
+  if (liveFrei !== true || buchungFrei !== true || (erfordertAutoEinzug && autoFrei !== true)) {
     return Object.freeze({
       gesperrt: true,
       code: BANK_FEHLERCODES.BANK_MODUS_GESPERRT,
-      fehler: "Produktiv-Sidecar-Übertragung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, BUCHUNG_AKTIV = false).",
+      fehler: erfordertAutoEinzug && autoFrei !== true
+        ? "Produktiv-Sidecar-Einreichung ist gesperrt (SEPA_AUTO_EINZUG_ERLAUBT = false)."
+        : "Produktiv-Sidecar-Übertragung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false, BUCHUNG_AKTIV = false).",
       blocker: Object.freeze(blocker),
     });
   }
-  if (!istObjekt(profil) || profil.unbestaetigt !== false) {
+  if (!istObjekt(profil) || profil.unbestaetigt !== false || !profilBereitschaft.bestaetigt) {
     return Object.freeze({
       gesperrt: true,
       code: BANK_SIDECAR_FEHLERCODES.BANK_PROFIL_UNBESTAETIGT,
@@ -217,7 +228,7 @@ function produktivSperrePruefen(profil) {
   return Object.freeze({
     gesperrt: true,
     code: BANK_FEHLERCODES.BANK_MODUS_GESPERRT,
-    fehler: "Produktiv-Sidecar-Übertragung ist gesperrt (liveZulaessig = false).",
+    fehler: "Produktiv-Sidecar-Übertragung ist gesperrt (liveZulaessig = false oder Profil unvollständig).",
     blocker: Object.freeze(blocker),
   });
 }
@@ -464,7 +475,6 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
   const transportVerfuegbar = hatFetchFn || loopbackOptIn;
   const fetchImpl = hatFetchFn ? opt.fetchFn : (loopbackOptIn ? globalThis.fetch : null);
   const auditFn = typeof opt.audit === "function" ? opt.audit : null;
-  const prodSperre = produktivSperrePruefen(profil);
   const istTestTreiber = modus !== "produktiv";
 
   function protokolliere(aktion, daten, extraGeheimnisse = []) {
@@ -482,13 +492,16 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
     }
   }
 
-  function betriebsCheck() {
+  function betriebsCheck({ erfordertAutoEinzug = false } = {}) {
     if (modus === "produktiv") {
-      return fehlerAntwort(prodSperre.code || BANK_FEHLERCODES.BANK_MODUS_GESPERRT, prodSperre.fehler, {
-        unbestaetigt: profil.unbestaetigt !== false,
-        liveZulaessig: profil.liveZulaessig === true,
-        blocker: prodSperre.blocker,
-      });
+      const aktuelleProdSperre = produktivSperrePruefen(profil, { erfordertAutoEinzug });
+      if (aktuelleProdSperre.gesperrt) {
+        return fehlerAntwort(aktuelleProdSperre.code || BANK_FEHLERCODES.BANK_MODUS_GESPERRT, aktuelleProdSperre.fehler, {
+          unbestaetigt: profil.unbestaetigt !== false,
+          liveZulaessig: profil.liveZulaessig === true,
+          blocker: aktuelleProdSperre.blocker,
+        });
+      }
     }
     if (modus === "aus") {
       return fehlerAntwort(
@@ -525,8 +538,8 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
     return null;
   }
 
-  async function sidecarAnfrage(aktion, pfad, body, extraGeheimnisse = []) {
-    const sperre = betriebsCheck();
+  async function sidecarAnfrage(aktion, pfad, body, extraGeheimnisse = [], { erfordertAutoEinzug = false } = {}) {
+    const sperre = betriebsCheck({ erfordertAutoEinzug });
     if (sperre) {
       protokolliere(`${aktion}_gesperrt`, { code: sperre.code }, extraGeheimnisse);
       return sperre;
@@ -634,7 +647,7 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
   }
 
   async function einreichen(eingabe) {
-    const sperre = betriebsCheck();
+    const sperre = betriebsCheck({ erfordertAutoEinzug: true });
     if (sperre) {
       protokolliere("einreichen_gesperrt", { code: sperre.code });
       return sperre;
@@ -697,7 +710,7 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
       payload.ausfuehrungsDatum = eingabe.ausfuehrungsDatum;
     }
 
-    const res = await sidecarAnfrage("einreichen", "/v1/auftraege", payload);
+    const res = await sidecarAnfrage("einreichen", "/v1/auftraege", payload, [], { erfordertAutoEinzug: true });
     if (!res.ok) return res;
     if (res.json.ok !== true) {
       if (res.json.eindeutigAbgelehnt === true) {
@@ -959,22 +972,33 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
   }
 
   function bereitschaftStatus() {
+    const aktuelleProdSperre = produktivSperrePruefen(profil);
     const blocker = [];
     if (!konfig.konfiguriert) blocker.push("SIDECAR_URL_FEHLT");
     if (konfig.konfiguriert && !urlPruef.ok) blocker.push(`SIDECAR_URL_${urlPruef.grund}`);
     if (!konfig.ok && konfig.konfiguriert) blocker.push("SIDECAR_KONFIG_UNGUELTIG");
     if (modus === "aus") blocker.push("BANK_MODUS_AUS");
-    if (modus === "test" && konfig.konfiguriert && konfig.ok && !transportVerfuegbar) blocker.push("SIDECAR_TRANSPORT_NICHT_AKTIV");
-    for (const b of prodSperre.blocker) {
+    if ((modus === "test" || modus === "produktiv") && konfig.konfiguriert && konfig.ok && !transportVerfuegbar) {
+      blocker.push("SIDECAR_TRANSPORT_NICHT_AKTIV");
+    }
+    for (const b of aktuelleProdSperre.blocker) {
       if (!blocker.includes(b)) blocker.push(b);
     }
 
     let status = "nicht_konfiguriert";
     let bereit = false;
+    let liveUebertragungErlaubt = false;
     let hinweis = "Kein Bank-Sidecar konfiguriert (CENTRIC_BANK_SIDECAR_URL nicht gesetzt). Fail-closed deaktiviert.";
     if (modus === "produktiv") {
-      status = "gesperrt";
-      hinweis = "Produktiv-Betrieb des Bank-Sidecars ist fail-closed gesperrt (Code-Sperren / unbestätigtes GRENKE-Profil).";
+      if (!aktuelleProdSperre.gesperrt && konfig.konfiguriert && konfig.ok && urlPruef.ok && transportVerfuegbar) {
+        status = "produktiv_bereit";
+        bereit = true;
+        liveUebertragungErlaubt = true;
+        hinweis = "Bank-Sidecar für den produktiven Betrieb freigegeben (VEU-Freigabe bleibt pro Auftrag erforderlich).";
+      } else {
+        status = "gesperrt";
+        hinweis = "Produktiv-Betrieb des Bank-Sidecars ist fail-closed gesperrt (Code-Sperren / unbestätigtes GRENKE-Profil / fehlende Sidecar-Konfiguration).";
+      }
     } else if (konfig.konfiguriert && (!konfig.ok || !urlPruef.ok)) {
       status = "konfig_fehler";
       hinweis = "Bank-Sidecar-Konfiguration wurde vom SSRF-/Allowlist-Guard fail-closed abgewiesen.";
@@ -1004,8 +1028,8 @@ export function erzeugeBankSidecarTreiber(optionen = {}) {
       tokenHinterlegt: konfig.tokenHinterlegt,
       timeoutMs: konfig.timeoutMs,
       maxAntwortBytes: konfig.maxAntwortBytes,
-      produktivGesperrt: prodSperre.gesperrt,
-      liveUebertragungErlaubt: false,
+      produktivGesperrt: aktuelleProdSperre.gesperrt,
+      liveUebertragungErlaubt,
       unterstuetzteAbrufArten: BANK_SIDECAR_DOWNLOAD_ARTEN,
       blocker: Object.freeze(blocker),
       hinweis,

@@ -1371,7 +1371,7 @@ function bauePDFOps(zeilen, linien, marken = []) {
   }
   return ops;
 }
-function bauePDFSeiten(seiten) {
+export function bauePDFSeiten(seiten) {
   const objs = [];
   if (seiten.length === 1) {
     const ops = bauePDFOps(seiten[0].zeilen, seiten[0].linien, seiten[0].marken);

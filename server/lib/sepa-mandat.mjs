@@ -31,6 +31,51 @@ import {
   glaeubigerIdNormalisieren,
   auditDetailsBereinigen,
 } from "./zahlungsadapter.mjs";
+import {
+  SEPA_ABLAGE_STATUS,
+  SEPA_ABLAGE_UEBERGAENGE,
+  SEPA_VORANKUENDIGUNG_STATUS,
+  SEPA_VORANKUENDIGUNG_UEBERGAENGE,
+  SEPA_ABLAGE_FEHLERCODES,
+  mandatAblageUebergangErlaubt,
+  vorankuendigungUebergangErlaubt,
+  mandatDatensatzPruefen,
+  vorankuendigungDatensatzPruefen,
+  mandatInAblageAnlegen,
+  mandatInAblageStatusWechseln,
+  mandatAusAblageLesen,
+  mandateFuerMandantLesen,
+  mandatNutzungVermerken,
+  mandatAusRuecklastschriftAktualisieren,
+  vorankuendigungInAblageAnlegen,
+  vorankuendigungInAblageStatusWechseln,
+  vorankuendigungenFuerMandantLesen,
+  mandatRechnungsStatusZusammenfassen,
+  erzeugeSepaMandatAblageDienst,
+} from "./sepa-mandat-ablage.mjs";
+
+export {
+  SEPA_ABLAGE_STATUS,
+  SEPA_ABLAGE_UEBERGAENGE,
+  SEPA_VORANKUENDIGUNG_STATUS,
+  SEPA_VORANKUENDIGUNG_UEBERGAENGE,
+  SEPA_ABLAGE_FEHLERCODES,
+  mandatAblageUebergangErlaubt,
+  vorankuendigungUebergangErlaubt,
+  mandatDatensatzPruefen,
+  vorankuendigungDatensatzPruefen,
+  mandatInAblageAnlegen,
+  mandatInAblageStatusWechseln,
+  mandatAusAblageLesen,
+  mandateFuerMandantLesen,
+  mandatNutzungVermerken,
+  mandatAusRuecklastschriftAktualisieren,
+  vorankuendigungInAblageAnlegen,
+  vorankuendigungInAblageStatusWechseln,
+  vorankuendigungenFuerMandantLesen,
+  mandatRechnungsStatusZusammenfassen,
+  erzeugeSepaMandatAblageDienst,
+};
 
 /* ---------- Rückwärtskompatible Default-Konstanten & dynamische SEPA-Schalter ---------- */
 
@@ -784,6 +829,9 @@ export function preNotificationPruefen(eingabe) {
  * @param {{ jetzt?: () => string }} [optionen]
  */
 export function erzeugeSepaMandatVorbereitung(optionen = {}) {
+  if (optionen && optionen.store) {
+    throw new Error("Für dauerhafte Mandate erzeugeSepaMandatVerwaltung({ store }) verwenden (keine lokale Map).");
+  }
   const standardJetzt = typeof optionen.jetzt === "function"
     ? optionen.jetzt
     : () => new Date().toISOString(); // zeit-ok: Fallback-Zeitstempel für Audit wenn kein fester Prüfzeitpunkt übergeben
@@ -1202,11 +1250,23 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
       buchungAktiv: buchungAktiv(),
       autoEinzugErlaubt: sepaAutoEinzugErlaubt(),
       nurSynthetischeTestIbans: true,
+      persistent: false,
+      speicherArt: "synthetisch_in_memory",
       anzahlMandate: mandate.size,
       anzahlPreNotifications: preNotifications.size,
     }),
     auditLesen: () => klon(audit),
   });
+}
+
+/**
+ * Führende, dauerhafte SEPA-Mandats- und Vorankündigungsverwaltung (§ 16 / ID 66).
+ * Delegiert ausschließlich an `server/lib/sepa-mandat-ablage.mjs` (kein zweiter
+ * lokaler Mandatsspeicher, strikt getrennt von `erzeugeSepaMandatVorbereitung`).
+ * @param {{ store: any, raum?: string, jetzt?: () => string }} optionen
+ */
+export function erzeugeSepaMandatVerwaltung(optionen) {
+  return erzeugeSepaMandatAblageDienst(optionen);
 }
 
 /* ---------- 36-Monats-Inaktivitätsprüfung & XML-1.0-/pain.008-Härtung ---------- */

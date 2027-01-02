@@ -59,6 +59,10 @@ import {
   sepaAutoEinzugErlaubt,
   mandatStatusUebergangErlaubt,
 } from "../lib/sepa-mandat.mjs";
+import {
+  mandatAusRuecklastschriftAktualisieren,
+  mandatRechnungsStatusZusammenfassen,
+} from "../lib/sepa-mandat-ablage.mjs";
 import { kanonischeZahlungsstatusListeLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
@@ -315,6 +319,19 @@ function gebuehrCentPruefen(roh) {
   return { ok: true, wert: roh };
 }
 
+function abstimmungsStatusFuerRechnung(r) {
+  if (!r || typeof r !== "object") return "offen";
+  if (r.status === "storniert") return "storniert";
+  if (r.wiederholungGesperrt === true || r.abstimmungStatus === "unklar_pruefung_vor_wiederholung") {
+    return "unklar_pruefung_vor_wiederholung";
+  }
+  if (r.status === "ruecklastschrift") return "ruecklastschrift_offen";
+  if (Array.isArray(r.gegenbuchungen) && r.gegenbuchungen.length > 0 && r.status !== "bezahlt") return "gegenbuchung";
+  if (r.status === "bezahlt") return "abgestimmt_bezahlt";
+  if (r.status === "ueberfaellig") return "ueberfaellig";
+  return "offen";
+}
+
 function mandatSperrMetadaten(rTransaktionscode) {
   const widerrufenZuPruefen = MANDAT_WIDERRUF_SET.has(rTransaktionscode);
   const mandatSperrGrund = widerrufenZuPruefen ? (MANDAT_SPERR_GRUENDE[rTransaktionscode] || null) : null;
@@ -406,7 +423,7 @@ export async function ruecklastschriftAusBankEreignisBuchen(store, ereignis, opt
     hinweis: hinweisRoh,
   };
 
-  return zahlungAendern(s, (depot) => {
+  const buchungErg = await zahlungAendern(s, (depot) => {
     const sichtbare = raumFilter
       ? depot.rechnungen.filter((r) => !r.raum || r.raum === raumFilter)
       : depot.rechnungen;
@@ -668,6 +685,28 @@ export async function ruecklastschriftAusBankEreignisBuchen(store, ereignis, opt
       mandatStatusVorschlag: null,
     };
   });
+
+  if (buchungErg && buchungErg.ok === true && !buchungErg.idempotent
+    && (typ === "ruecklastschrift" || typ === "widerrufen")
+    && (buchungErg.mandatWiderrufenZuPruefen === true || typ === "widerrufen")) {
+    const rZiel = buchungErg.rechnung || {};
+    const mEntscheidung = await mandatAusRuecklastschriftAktualisieren(s, {
+      raum: rZiel.raum || raumFilter || "standard",
+      mandantId: buchungErg.mandantId,
+      mandatReferenz: rZiel.mandatsRef || rZiel.mandatReferenz || normEreignis.mandatReferenz || null,
+      vertragId: rZiel.vertragId || null,
+      ereignisId,
+      rTransaktionscode: buchungErg.ruecklastschrift?.rTransaktionscode || (typ === "widerrufen" ? "MD01" : "sonstige"),
+      mandatSperrGrund: buchungErg.mandatSperrGrund || null,
+      zielStatus: typ === "widerrufen" ? "widerrufen" : "ausgesetzt",
+      datum,
+      jetztIso,
+      rolle: "betreiber",
+      akteur: urheber,
+    });
+    return { ...buchungErg, mandatEntscheidung: mEntscheidung };
+  }
+  return buchungErg;
 }
 
 function verzugUebersichtBauen(rechnungen, heute, kulanzTage) {
@@ -1038,6 +1077,27 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         };
       };
 
+      const mitMandatUndAbstimmung = async (liste) => {
+        const ergebnis = [];
+        for (const r of liste) {
+          const mInfo = await mandatRechnungsStatusZusammenfassen(store, {
+            raum: r.raum || eigenerRaum || qaRaum || "standard",
+            mandantId: r.mandantId || eigeneMandantId || "",
+            vertragId: r.vertragId || null,
+            mandatsRef: r.mandatsRef || r.mandatReferenz || null,
+            rechnungsNummer: r.rechnungsNummer || null,
+            rechnungId: r.id || null,
+            stichtag: heute,
+          });
+          ergebnis.push({
+            ...r,
+            abstimmungStatus: abstimmungsStatusFuerRechnung(r),
+            mandatStatusInfo: mInfo,
+          });
+        }
+        return ergebnis;
+      };
+
       if (!istBetreiber) {
         if (filterMandant && filterMandant !== eigeneMandantId) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
@@ -1047,11 +1107,13 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           const raeume = await raeumeMitMandant(store, eigeneMandantId);
           einzelRaum = istEinzelRaum(store, raeume, eigenerRaum);
         }
-        const rechnungen = kanonischeRechnungen
-          .filter((r) => eintragPasstZuRaum(r, eigenerRaum, eigeneMandantId, einzelRaum))
-          .filter((r) => !filterStatus || r.status === filterStatus)
-          .map(kundenRechnungBereinigen)
-          .map(mitVerzug);
+        const rechnungen = await mitMandatUndAbstimmung(
+          kanonischeRechnungen
+            .filter((r) => eintragPasstZuRaum(r, eigenerRaum, eigeneMandantId, einzelRaum))
+            .filter((r) => !filterStatus || r.status === filterStatus)
+            .map(kundenRechnungBereinigen)
+            .map(mitVerzug),
+        );
         return jsonAntwort({
           mandantId: eigeneMandantId,
           rechnungen,
@@ -1072,10 +1134,12 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         }
       }
       const sichtbareRechnungen = kanonischeRechnungen.filter(eintragErlaubtQa);
-      const rechnungen = sichtbareRechnungen
-        .filter((r) => !filterMandant || r.mandantId === filterMandant)
-        .filter((r) => !filterStatus || r.status === filterStatus)
-        .map(mitVerzug);
+      const rechnungen = await mitMandatUndAbstimmung(
+        sichtbareRechnungen
+          .filter((r) => !filterMandant || r.mandantId === filterMandant)
+          .filter((r) => !filterStatus || r.status === filterStatus)
+          .map(mitVerzug),
+      );
       return jsonAntwort({
         rechnungen,
         erlaubteAnbieter: ANBIETER,
@@ -1227,6 +1291,59 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             details: { von: alterStatus, zu: neuerStatus, ...(hinweis ? { hinweis } : {}) },
           });
           return { ok: true, status: 200, rechnung: ziel };
+        });
+        const { status, ...rest } = erg;
+        return jsonAntwort(rest, status);
+      }
+
+      if (aktion === "gegenbuchung") {
+        const id = textSauber(r.daten.id, 80);
+        if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
+        const betragEuro = r.daten.betragEuro;
+        if (!betragEuroGueltig(betragEuro) || betragEuro <= 0) {
+          return jsonAntwort({ fehler: "Gegenbuchungsbetrag muss eine positive Zahl (EUR) sein." }, 422);
+        }
+        const datum = r.daten.datum ? String(r.daten.datum).trim() : betriebstag(jetztIso);
+        if (!datumGueltig(datum)) return jsonAntwort({ fehler: "Datum muss JJJJ-MM-TT sein." }, 422);
+        const ursprungsEreignisId = r.daten.ursprungsEreignisId ? textSauber(String(r.daten.ursprungsEreignisId), 128) : null;
+        const grund = r.daten.hinweis ? textSauber(String(auditDetailsBereinigen(String(r.daten.hinweis))), 500) : "";
+        if (r.daten.hinweis && grund === null) return jsonAntwort({ fehler: "Hinweis ist ungültig." }, 422);
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Zahlungsstatus Gegenbuchung", faktorPruefFn,
+        });
+        if (faktorFehler) return faktorFehler;
+        const erg = await zahlungAendern(store, (depot) => {
+          const ziel = depot.rechnungen.find((x) => x.id === id);
+          if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
+          if (!eintragErlaubtQa(ziel)) return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+          if (ziel.status === "entwurf" || ziel.status === "storniert") {
+            return { ok: false, status: 409, fehler: `Gegenbuchung im Status „${ziel.status}“ ist nicht erlaubt.` };
+          }
+          const eintrag = {
+            id: neueId("gb"),
+            datum,
+            betragEuro,
+            ursprungsEreignisId,
+            hinweis: grund || "",
+            erfasstAm: jetztIso,
+            erfasstVon: urheber,
+          };
+          ziel.gegenbuchungen = Array.isArray(ziel.gegenbuchungen) ? ziel.gegenbuchungen : [];
+          ziel.gegenbuchungen.unshift(eintrag);
+          ziel.abstimmungStatus = "gegenbuchung";
+          ziel.geaendertAm = jetztIso;
+          ziel.verlauf = Array.isArray(ziel.verlauf) ? ziel.verlauf : [];
+          ziel.verlauf.push({ status: ziel.status, aktion: "gegenbuchung", zeit: jetztIso, datum, urheber, betragEuro, ...(ursprungsEreignisId ? { ursprungsEreignisId } : {}) });
+          auditAnhaengen(depot, {
+            aktion: "gegenbuchung",
+            rechnungId: ziel.id,
+            mandantId: ziel.mandantId,
+            raum: ziel.raum || null,
+            urheber,
+            zeit: jetztIso,
+            details: { betragEuro, datum, ursprungsEreignisId },
+          });
+          return { ok: true, status: 200, rechnung: ziel, gegenbuchung: eintrag };
         });
         const { status, ...rest } = erg;
         return jsonAntwort(rest, status);
@@ -1590,6 +1707,23 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         return { ok: true, status: 200, rechnung: ziel, ruecklastschrift: eintrag };
       });
       const { status, ...rest } = erg;
+      if (erg && erg.ok === true && !erg.idempotent && sperr.mandatWiderrufenZuPruefen === true && erg.rechnung) {
+        const mEntscheidung = await mandatAusRuecklastschriftAktualisieren(store, {
+          raum: erg.rechnung.raum || "standard",
+          mandantId: erg.rechnung.mandantId,
+          mandatReferenz: erg.rechnung.mandatsRef || erg.rechnung.mandatReferenz || (typeof r.daten.mandatReferenz === "string" ? r.daten.mandatReferenz : null),
+          vertragId: erg.rechnung.vertragId || null,
+          ereignisId: ereignisId || erg.ruecklastschrift?.id || rTransaktionscode,
+          rTransaktionscode,
+          mandatSperrGrund: sperr.mandatSperrGrund,
+          zielStatus: r.daten.mandatWiderrufen === true ? "widerrufen" : "ausgesetzt",
+          datum,
+          jetztIso,
+          rolle: "betreiber",
+          akteur: urheber,
+        });
+        return jsonAntwort({ ...rest, mandatEntscheidung: mEntscheidung }, status);
+      }
       return jsonAntwort(rest, status);
     }
 

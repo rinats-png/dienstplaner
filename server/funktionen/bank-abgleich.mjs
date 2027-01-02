@@ -61,6 +61,7 @@ import {
 import { csvKontoauszugParsen } from "../lib/bank/csv-kontoauszug-leser.mjs";
 import { rechnungSaldoBerechnen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
 import { kanonischenAbrechnungZustandLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
+import { mandatAusRuecklastschriftAktualisieren, mandatRechnungsStatusZusammenfassen } from "../lib/sepa-mandat-ablage.mjs";
 import { ABRECHNUNG_ZUSTAND_SPERRE } from "./abrechnung.mjs";
 
 /**
@@ -452,12 +453,36 @@ function sperrenStand() {
   };
 }
 
-function liveUebertragungErlaubt() {
-  const s = sperrenStand();
-  return s.LIVE_ZAHLUNG_FREIGEGEBEN
-    && s.SEPA_AUTO_EINZUG_ERLAUBT
-    && s.BUCHUNG_AKTIV
-    && s.SELBSTBUCHUNG_FREIGEGEBEN;
+function autoSperrenStand() {
+  return {
+    AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN: istFreigegeben("AUTO_RECHNUNGSLAUF_LIVE_FREIGEGEBEN") === true,
+    AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN: istFreigegeben("AUTO_RECHNUNGSVERSAND_LIVE_FREIGEGEBEN") === true,
+    AUTO_MAHNUNG_LIVE_FREIGEGEBEN: istFreigegeben("AUTO_MAHNUNG_LIVE_FREIGEGEBEN") === true,
+  };
+}
+
+function liveBankFreigabeBewerten(deps = {}) {
+  const sperren = sperrenStand();
+  const autoSperren = autoSperrenStand();
+  const profil = istObjekt(deps.profil) ? deps.profil : GRENKE_BANK_PROFIL;
+  const profilStatus = grenkeProfilStatusLesen(profil);
+  const blocker = [];
+  for (const [k, v] of Object.entries(sperren)) {
+    if (v !== true) blocker.push(`${k}_FALSE`);
+  }
+  if (!profilStatus.bestaetigt) blocker.push("GRENKE_PROFIL_UNBESTAETIGT");
+  if (!profilStatus.liveZulaessig) blocker.push("GRENKE_PROFIL_LIVE_NICHT_ZULAESSIG");
+  return {
+    erlaubt: blocker.length === 0,
+    sperren,
+    autoSperren,
+    profilStatus,
+    blocker,
+  };
+}
+
+function liveUebertragungErlaubt(deps = {}) {
+  return liveBankFreigabeBewerten(deps).erlaubt;
 }
 
 /**
@@ -467,11 +492,15 @@ function liveUebertragungErlaubt() {
 function standardStatusFn() {
   const konfig = bankKonfigAusUmgebung();
   const protokollNorm = protokollNameNormalisieren(konfig.protokoll || GRENKE_BANK_PROFIL.kanal);
+  const profilStatus = grenkeProfilStatusLesen(GRENKE_BANK_PROFIL);
+  const konfigModus = ["aus", "test", "produktiv"].includes(konfig.modus) ? konfig.modus : "aus";
   return {
-    verifizierungsstatus: GRENKE_BANK_PROFIL.unbestaetigt ? "unbestaetigt" : "test_bereit",
-    unbestaetigt: GRENKE_BANK_PROFIL.unbestaetigt === true,
+    verifizierungsstatus: profilStatus.unbestaetigt
+      ? "unbestaetigt"
+      : (konfigModus === "produktiv" && profilStatus.liveZulaessig ? "produktiv_bereit" : "test_bereit"),
+    unbestaetigt: profilStatus.unbestaetigt === true,
     konfigOk: konfig.ok === true,
-    konfigModus: konfig.modus === "test" ? "test" : "aus",
+    konfigModus,
     protokollNorm,
     bankProfilId: GRENKE_BANK_PROFIL.profilId,
     ibanMaskiert: konfig.ibanMaskiert || "",
@@ -736,13 +765,16 @@ function protokollAnzeigeAus(extraStatus, depot) {
 }
 
 function bankanbindungErstellen(deps, depot) {
-  const modusEingang = deps.modus === "test" ? "test" : "aus";
+  const freigabe = liveBankFreigabeBewerten(deps);
+  const modusEingang = deps.modus === "produktiv"
+    ? (freigabe.erlaubt ? "produktiv" : "aus")
+    : (deps.modus === "test" ? "test" : "aus");
   const xmlParserFn = deps.xmlParser === undefined ? standardXmlParser : deps.xmlParser;
   const statusFn = deps.statusFn === undefined ? standardStatusFn : deps.statusFn;
   const parserVerfuegbar = typeof xmlParserFn === "function";
   const extraStatus = typeof statusFn === "function" ? statusFn(depot) : null;
   const verifizierung = extraStatus && typeof extraStatus.verifizierungsstatus === "string"
-    && ["unbestaetigt", "test_bereit"].includes(extraStatus.verifizierungsstatus)
+    && ["unbestaetigt", "test_bereit", "produktiv_bereit"].includes(extraStatus.verifizierungsstatus)
     ? extraStatus.verifizierungsstatus
     : "unbestaetigt";
   return {
@@ -752,11 +784,14 @@ function bankanbindungErstellen(deps, depot) {
     unbestaetigt: extraStatus ? extraStatus.unbestaetigt !== false : true,
     ...(extraStatus && typeof extraStatus.konfigOk === "boolean" ? { konfigOk: extraStatus.konfigOk } : {}),
     ...(extraStatus && typeof extraStatus.protokollNorm === "string" ? { protokollNorm: extraStatus.protokollNorm } : {}),
-    modus: liveUebertragungErlaubt() ? "aus" : modusEingang,
-    sperren: sperrenStand(),
-    liveUebertragungErlaubt: false,
+    modus: modusEingang,
+    sperren: freigabe.sperren,
+    liveUebertragungErlaubt: freigabe.erlaubt,
+    blocker: freigabe.blocker,
     parserVerfuegbar,
-    hinweis: "Bankanbindung im Fail-Closed-Modus. Es erfolgt keine automatische Live-Übertragung.",
+    hinweis: freigabe.erlaubt
+      ? "Kommerzielle Freigaben und GRENKE-Profil sind aktiv; VEU-Freigabe bleibt pro Auftrag erforderlich."
+      : "Bankanbindung im Fail-Closed-Modus. Es erfolgt keine automatische Live-Übertragung.",
   };
 }
 
@@ -764,7 +799,7 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
   const profil = istObjekt(deps.profil) ? deps.profil : GRENKE_BANK_PROFIL;
   const profilStatus = grenkeProfilStatusLesen(profil);
   const env = istObjekt(deps.sidecarEnv) ? deps.sidecarEnv : process.env;
-  const harteProduktivSperre = !liveUebertragungErlaubt()
+  const harteProduktivSperre = !liveUebertragungErlaubt(deps)
     || profilStatus.unbestaetigt !== false
     || profilStatus.liveZulaessig !== true;
 
@@ -772,12 +807,13 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
     const roh = deps.sidecarStatusFn({ profil, profilStatus, qaRaum });
     const sauber = istObjekt(roh) ? auditDetailsBereinigen(roh) : {};
     const status = typeof sauber.status === "string"
-      && ["nicht_konfiguriert", "konfig_fehler", "gesperrt", "deaktiviert", "test_bereit"].includes(sauber.status)
-      ? sauber.status
+      && ["nicht_konfiguriert", "konfig_fehler", "gesperrt", "deaktiviert", "test_bereit", "produktiv_bereit"].includes(sauber.status)
+      ? (sauber.status === "produktiv_bereit" && harteProduktivSperre ? "gesperrt" : sauber.status)
       : "nicht_konfiguriert";
+    const produktivGesperrt = harteProduktivSperre || sauber.produktivGesperrt !== false;
     return {
       konfiguriert: sauber.konfiguriert === true,
-      bereit: status === "test_bereit" && sauber.bereit === true,
+      bereit: (status === "test_bereit" || status === "produktiv_bereit") && sauber.bereit === true,
       status,
       modus: ["aus", "test", "produktiv"].includes(sauber.modus) ? sauber.modus : "aus",
       host: qaRaum ? null : (typeof sauber.host === "string" ? sauber.host : null),
@@ -785,8 +821,8 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
       treiberVertragOk: sauber.treiberVertragOk === true,
       treiberId: typeof sauber.treiberId === "string" ? sauber.treiberId : null,
       tokenHinterlegt: sauber.tokenHinterlegt === true,
-      produktivGesperrt: harteProduktivSperre || sauber.produktivGesperrt !== false,
-      liveUebertragungErlaubt: false,
+      produktivGesperrt,
+      liveUebertragungErlaubt: !produktivGesperrt && status === "produktiv_bereit" && sauber.bereit === true,
       unterstuetzteAbrufArten: [...BANK_SIDECAR_DOWNLOAD_ARTEN],
       blocker: Array.isArray(sauber.blocker) ? sauber.blocker.filter((b) => typeof b === "string").slice(0, 20) : [],
       hinweis: typeof sauber.hinweis === "string"
@@ -800,14 +836,16 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
     const basis = typeof deps.sidecarTreiber.bereitschaftStatus === "function"
       ? auditDetailsBereinigen(deps.sidecarTreiber.bereitschaftStatus())
       : null;
-    const status = !vertrag.ok
+    const rawStatus = !vertrag.ok
       ? (vertrag.code === "BANK_MODUS_GESPERRT" ? "gesperrt" : "konfig_fehler")
-      : (basis && ["nicht_konfiguriert", "konfig_fehler", "gesperrt", "deaktiviert", "test_bereit"].includes(basis.status)
+      : (basis && ["nicht_konfiguriert", "konfig_fehler", "gesperrt", "deaktiviert", "test_bereit", "produktiv_bereit"].includes(basis.status)
         ? basis.status
         : "deaktiviert");
+    const status = rawStatus === "produktiv_bereit" && harteProduktivSperre ? "gesperrt" : rawStatus;
+    const produktivGesperrt = harteProduktivSperre || !basis || basis.produktivGesperrt !== false;
     return {
       konfiguriert: basis ? basis.konfiguriert === true : true,
-      bereit: vertrag.ok && Boolean(basis && basis.bereit === true && status === "test_bereit"),
+      bereit: vertrag.ok && Boolean(basis && basis.bereit === true && (status === "test_bereit" || status === "produktiv_bereit")),
       status,
       modus: basis && ["aus", "test", "produktiv"].includes(basis.modus) ? basis.modus : "aus",
       host: qaRaum ? null : (basis && typeof basis.host === "string" ? basis.host : null),
@@ -815,8 +853,8 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
       treiberVertragOk: vertrag.ok,
       treiberId: vertrag.ok ? vertrag.treiberId : null,
       tokenHinterlegt: Boolean(basis && basis.tokenHinterlegt === true),
-      produktivGesperrt: harteProduktivSperre || !basis || basis.produktivGesperrt !== false,
-      liveUebertragungErlaubt: false,
+      produktivGesperrt,
+      liveUebertragungErlaubt: !produktivGesperrt && status === "produktiv_bereit" && Boolean(basis && basis.bereit === true),
       unterstuetzteAbrufArten: [...BANK_SIDECAR_DOWNLOAD_ARTEN],
       blocker: basis && Array.isArray(basis.blocker)
         ? basis.blocker.filter((b) => typeof b === "string").slice(0, 20)
@@ -834,10 +872,11 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
   const basis = treiber.bereitschaftStatus();
   const status = !sidecarKonfig.ok && basis.status !== "gesperrt"
     ? "konfig_fehler"
-    : basis.status;
+    : (basis.status === "produktiv_bereit" && harteProduktivSperre ? "gesperrt" : basis.status);
+  const produktivGesperrt = harteProduktivSperre || basis.produktivGesperrt !== false;
   return {
     konfiguriert: basis.konfiguriert,
-    bereit: status === "test_bereit" && vertrag.ok && basis.bereit === true,
+    bereit: (status === "test_bereit" || status === "produktiv_bereit") && vertrag.ok && basis.bereit === true,
     status,
     modus: basis.modus,
     host: qaRaum ? null : basis.host,
@@ -847,15 +886,16 @@ function sidecarBereitschaftErstellen(deps, { qaRaum = false } = {}) {
     tokenHinterlegt: basis.tokenHinterlegt,
     konfigOk: sidecarKonfig.ok,
     bankKonfigModus: bankKonfig.modus,
-    produktivGesperrt: harteProduktivSperre || basis.produktivGesperrt !== false,
-    liveUebertragungErlaubt: false,
+    produktivGesperrt,
+    liveUebertragungErlaubt: !produktivGesperrt && status === "produktiv_bereit" && basis.bereit === true,
     unterstuetzteAbrufArten: [...BANK_SIDECAR_DOWNLOAD_ARTEN],
     blocker: [...basis.blocker],
     hinweis: basis.hinweis,
   };
 }
 
-function freigabenErstellen(parserVerfuegbar) {
+function freigabenErstellen(parserVerfuegbar, deps = {}) {
+  const freigabe = liveBankFreigabeBewerten(deps);
   return {
     technisch: [
       {
@@ -866,41 +906,41 @@ function freigabenErstellen(parserVerfuegbar) {
       {
         id: "tech-harte-sperren",
         bezeichnung: "Harte Zahlungssperren im Quellcode geschlossen",
-        status: liveUebertragungErlaubt() ? "pruefen" : "geschlossen",
+        status: freigabe.erlaubt ? "freigegeben" : "geschlossen",
       },
     ],
     persoenlich: [
       {
         id: "pers-live-freigabe",
         bezeichnung: "Persönliche Betreiberfreigabe für Live-Zahlungen",
-        status: "offen",
+        status: freigabe.sperren.LIVE_ZAHLUNG_FREIGEGEBEN ? "freigegeben" : "offen",
       },
       {
         id: "pers-auto-einzug",
         bezeichnung: "Persönliche Freigabe für automatischen SEPA-Einzug",
-        status: "offen",
+        status: freigabe.sperren.SEPA_AUTO_EINZUG_ERLAUBT ? "freigegeben" : "offen",
       },
       {
         id: "pers-recht",
         bezeichnung: "Rechts-/Datenschutzfreigabe & Go-Live-Abnahme",
-        status: "offen",
+        status: freigabe.erlaubt ? "pruefen" : "offen",
       },
     ],
     bankseitig: [
       {
         id: "bank-ebics-vertrag",
         bezeichnung: "GRENKE Business / EBICS 3.0 Zugang (unbestätigt)",
-        status: "unbestaetigt",
+        status: freigabe.profilStatus.bestaetigt ? "bestaetigt" : "unbestaetigt",
       },
       {
         id: "bank-schluessel",
         bezeichnung: "INI / HIA / HPB Schlüsselaustausch & Teilnehmerfreischaltung",
-        status: "offen",
+        status: freigabe.profilStatus.profilVollstaendig && freigabe.profilStatus.bestaetigt ? "bestaetigt" : "offen",
       },
       {
         id: "bank-glaeubiger",
         bezeichnung: "Aktive Gläubiger-ID & Lastschrift-Mandatsfreigabe",
-        status: "offen",
+        status: !freigabe.profilStatus.fehlendeParameter.includes("glaeubigerId") && freigabe.profilStatus.bestaetigt ? "bestaetigt" : "offen",
       },
     ],
   };
@@ -984,6 +1024,14 @@ function kapazitaetPruefen(depot, zusatz = {}) {
 }
 
 function rechnungKurz(r) {
+  const status = String(r.status || "");
+  const abstimmungStatus = status === "storniert"
+    ? "storniert"
+    : (r.wiederholungGesperrt === true || r.inKlaerung === true
+      ? "unklar_pruefung_vor_wiederholung"
+      : (status === "ruecklastschrift"
+        ? "ruecklastschrift_offen"
+        : (status === "bezahlt" ? "abgestimmt_bezahlt" : (status === "ueberfaellig" ? "ueberfaellig" : "offen"))));
   return {
     id: String(r.id || ""),
     rechnungsNummer: rechnungsNummerSicher(r.rechnungsNummer, r.id),
@@ -991,7 +1039,8 @@ function rechnungKurz(r) {
     abrechnungsMonat: monatGueltig(r.abrechnungsMonat) ? r.abrechnungsMonat : datumKurz(r.datum).slice(0, 7),
     datum: datumKurz(r.datum),
     faelligAm: datumKurz(r.faelligAm),
-    status: String(r.status || ""),
+    status,
+    abstimmungStatus,
     bruttoEuro: betragWert(r.bruttoEuro),
     mahnstatus: String(r.mahnstatus || "keine"),
     istTestrechnung: r.istTestrechnung === true,
@@ -1708,8 +1757,9 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           grenkeProfilStatus,
           sidecarBereitschaft,
           sperren: bankanbindung.sperren,
+          autoSperren: autoSperrenStand(),
           letzterBankabruf: qaRaum ? null : depot.letzterBankabruf,
-          freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar),
+          freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar, deps),
           unterstuetzteFormate: BANK_FORMATE,
           maxXmlBytes: XML_MAX_BYTES,
         });
@@ -1751,7 +1801,8 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           grenkeProfilStatus,
           sidecarBereitschaft,
           sperren: bankanbindung.sperren,
-          freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar),
+          autoSperren: autoSperrenStand(),
+          freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar, deps),
           unterstuetzteFormate: BANK_FORMATE,
           maxXmlBytes: XML_MAX_BYTES,
         });
@@ -1772,32 +1823,32 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
 
       if (pfad === "/api/bank-abgleich/lauf-vorbereiten") {
         let modusWahl = "test";
+        let produktivAnfrage = false;
         if (daten.modus !== undefined && daten.modus !== null && daten.modus !== "") {
           if (typeof daten.modus !== "string") {
-            return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: test oder aus.");
+            return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: test, aus oder live.");
           }
           const modusNorm = daten.modus.trim().toLowerCase();
           if (modusNorm === "live") {
-            await protokollFn("bank-abgleich", k, "gesperrt", "Live-Zahlungslauf durch harte Sperre abgewiesen").catch(() => {});
-            return fehler(
-              403,
-              "LIVE_GESPERRT",
-              "Live-Zahlungsläufe und automatischer SEPA-Einzug sind durch harte Sperren geschlossen.",
-              { sperren: sperrenStand(), liveUebertragungErlaubt: false },
-            );
-          }
-          if (modusNorm !== "test" && modusNorm !== "aus") {
+            produktivAnfrage = true;
+            modusWahl = "live";
+          } else if (modusNorm !== "test" && modusNorm !== "aus") {
             return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: test oder aus.");
+          } else {
+            modusWahl = modusNorm;
           }
-          modusWahl = modusNorm;
         }
         if (daten.einreichen === true || daten.uebertragen === true || daten.autoEinzug === true) {
-          await protokollFn("bank-abgleich", k, "gesperrt", "Live-Zahlungslauf durch harte Sperre abgewiesen").catch(() => {});
+          produktivAnfrage = true;
+        }
+        const freigabe = liveBankFreigabeBewerten(deps);
+        if (produktivAnfrage && !freigabe.erlaubt) {
+          await protokollFn("bank-abgleich", k, "gesperrt", "Live-Zahlungslauf durch dynamische Freigabeprüfung abgewiesen").catch(() => {});
           return fehler(
             403,
             "LIVE_GESPERRT",
-            "Live-Zahlungsläufe und automatischer SEPA-Einzug sind durch harte Sperren geschlossen.",
-            { sperren: sperrenStand(), liveUebertragungErlaubt: false },
+            "Live-Zahlungsläufe und automatischer SEPA-Einzug sind gesperrt (kommerzielle Freigaben oder GRENKE-Profil nicht bestätigt).",
+            { sperren: freigabe.sperren, autoSperren: freigabe.autoSperren, liveUebertragungErlaubt: false, blocker: freigabe.blocker },
           );
         }
 
@@ -1836,6 +1887,36 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           return fehler(409, "KEINE_OFFENEN_RECHNUNGEN", "Keine offenen Rechnungen für einen Vorschau-Lauf gefunden.");
         }
 
+        if (produktivAnfrage) {
+          for (const r of geeignet) {
+            const mInfo = await mandatRechnungsStatusZusammenfassen(store, {
+              raum: r.raum || "standard",
+              mandantId: r.mandantId,
+              vertragId: r.vertragId || null,
+              mandatsRef: r.mandatsRef || r.mandatReferenz || null,
+              rechnungsNummer: r.rechnungsNummer || null,
+              rechnungId: r.id || null,
+              stichtag: heuteTag,
+            });
+            if (!mInfo.istEinzugsfaehig) {
+              return fehler(
+                409,
+                "MANDAT_NICHT_AKTIV",
+                `Rechnung ${r.rechnungsNummer || r.id}: kein aktives, dauerhaft gespeichertes SEPA-Mandat (${mInfo.mandatStatus}).`,
+                { rechnungId: String(r.id), mandatStatus: mInfo.mandatStatus },
+              );
+            }
+            if (mInfo.vorankuendigungAbstimmungErforderlich) {
+              return fehler(
+                409,
+                "ABSTIMMUNG_ERFORDERLICH",
+                `Rechnung ${r.rechnungsNummer || r.id}: unklarer Vorankündigungs-Zustellstatus muss vor Einreichung abgestimmt werden.`,
+                { rechnungId: String(r.id) },
+              );
+            }
+          }
+        }
+
         const lauf = {
           id: neueId("lauf"),
           erstelltAm: jetzt,
@@ -1845,10 +1926,12 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           summeEuro: runde2(geeignet.reduce((s0, r) => s0 + betragWert(r.bruttoEuro), 0)),
           rechnungIds: geeignet.map((r) => String(r.id)),
           modus: modusWahl,
-          nurVorschau: true,
-          gesperrt: true,
-          status: "vorschau_gesperrt",
-          hinweis: "Nur Vorschau. Keine Bankübertragung und kein automatischer SEPA-Einzug.",
+          nurVorschau: !produktivAnfrage,
+          gesperrt: !produktivAnfrage,
+          status: produktivAnfrage ? "freigabebereit_produktiv" : "vorschau_gesperrt",
+          hinweis: produktivAnfrage
+            ? "Technisch zur persönlichen VEU-Freigabe vorbereitet. Keine automatische Ausführung ohne Einzelbestätigung."
+            : "Nur Vorschau. Keine Bankübertragung und kein automatischer SEPA-Einzug.",
         };
 
         const schreibErg = await bankAbgleichAendern(store, (depot) => {
@@ -1861,18 +1944,18 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             aktion: "lauf_vorbereitet",
             laufId: lauf.id,
             urheber: akteur,
-            details: { anzahl: lauf.anzahl, summeEuro: lauf.summeEuro, modus: modusWahl, nurVorschau: true },
+            details: { anzahl: lauf.anzahl, summeEuro: lauf.summeEuro, modus: modusWahl, nurVorschau: !produktivAnfrage },
           }));
           return { status: 201, ok: true };
         });
         if (schreibErg.status !== 201) return fehler(schreibErg.status, schreibErg.code, schreibErg.fehler);
 
-        await protokollFn("bank-abgleich", k, "vorschau", `Vorschau-Lauf ${lauf.id} (${lauf.anzahl} Rechnungen)`).catch(() => {});
+        await protokollFn("bank-abgleich", k, produktivAnfrage ? "produktiv_vorbereitet" : "vorschau", `Lauf ${lauf.id} (${lauf.anzahl} Rechnungen)`).catch(() => {});
         return jsonAntwort({
           ok: true,
           lauf,
-          sperren: sperrenStand(),
-          liveUebertragungErlaubt: false,
+          sperren: freigabe.sperren,
+          liveUebertragungErlaubt: freigabe.erlaubt,
         }, 201);
       }
 
@@ -2140,12 +2223,36 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
                 );
               }
             }
+            const mandatEntscheidungen = [];
+            if (Array.isArray(syncErg.mandatPruefenHinweise) && syncErg.mandatPruefenHinweise.length > 0) {
+              const abrRechnungen = Array.isArray(abrVorab.zustand?.rechnungen) ? abrVorab.zustand.rechnungen : [];
+              for (const hinweis of syncErg.mandatPruefenHinweise) {
+                if (!hinweis || !hinweis.mandantId) continue;
+                const rAbr = abrRechnungen.find((x) => istObjekt(x) && String(x.id) === String(hinweis.rechnungId));
+                const mEnt = await mandatAusRuecklastschriftAktualisieren(store, {
+                  raum: (rAbr && typeof rAbr.raum === "string" && rAbr.raum.trim()) ? rAbr.raum.trim() : "standard",
+                  mandantId: hinweis.mandantId,
+                  mandatReferenz: (rAbr && typeof rAbr.mandatsRef === "string" && rAbr.mandatsRef.trim()) ? rAbr.mandatsRef.trim() : null,
+                  vertragId: (rAbr && typeof rAbr.vertragId === "string" && rAbr.vertragId.trim()) ? rAbr.vertragId.trim() : null,
+                  ereignisId: hinweis.ereignisId || hinweis.rCode,
+                  rTransaktionscode: hinweis.rCode,
+                  mandatSperrGrund: `Rücklastschrift ${hinweis.rCode}`,
+                  zielStatus: "ausgesetzt",
+                  datum: hinweis.datum || heuteTag,
+                  jetztIso: jetzt,
+                  rolle: "betreiber",
+                  akteur,
+                });
+                mandatEntscheidungen.push({ rechnungId: hinweis.rechnungId, ...mEnt });
+              }
+            }
             abrechnungSync = {
               anzahlSynchronisiert: syncErg.anzahlSynchronisiert,
               uebersprungenDuplikate: syncErg.uebersprungenDuplikate,
               ungeklaerteRuecklastschriftenAnzahl,
               fehlerAnzahl: syncErg.fehlerListe.length,
               autoMahnungLiveFreigegeben: syncErg.autoMahnungLiveFreigegeben,
+              ...(mandatEntscheidungen.length > 0 ? { mandatEntscheidungen } : {}),
             };
           }
         }

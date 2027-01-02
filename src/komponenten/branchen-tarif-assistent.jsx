@@ -306,10 +306,10 @@ function sammleParameter(regelwerk, parameterZustaendeServer, stichtag, optionen
   if (!istBdsw && Array.isArray(regelwerk.bereitschaftsdienstStufen)) {
     regelwerk.bereitschaftsdienstStufen.forEach((s, idx) => {
       if (!s || typeof s !== "object") return;
-      const stufe = s.stufe || idx + 1;
-      add("bereitschaftsdienstStufen", `bereitschaftsdienstStufen.${idx}.einsatzanteilVonProzent`, `Stufe ${stufe} Einsatzanteil von`, s.einsatzanteilVonProzent);
-      add("bereitschaftsdienstStufen", `bereitschaftsdienstStufen.${idx}.einsatzanteilBisProzent`, `Stufe ${stufe} Einsatzanteil bis`, s.einsatzanteilBisProzent);
-      add("bereitschaftsdienstStufen", `bereitschaftsdienstStufen.${idx}.bewertungsFaktor`, `Stufe ${stufe} Bewertungsfaktor`, s.bewertungsFaktor);
+      const stufe = typeof s.stufe === "string" && s.stufe.trim() ? s.stufe.trim() : String(idx + 1);
+      add("bereitschaftsdienstStufen", `bereitschaftsdienstStufen.${stufe}.einsatzanteilVonProzent`, `Stufe ${stufe} Einsatzanteil von`, s.einsatzanteilVonProzent);
+      add("bereitschaftsdienstStufen", `bereitschaftsdienstStufen.${stufe}.einsatzanteilBisProzent`, `Stufe ${stufe} Einsatzanteil bis`, s.einsatzanteilBisProzent);
+      add("bereitschaftsdienstStufen", `bereitschaftsdienstStufen.${stufe}.bewertungsFaktor`, `Stufe ${stufe} Bewertungsfaktor`, s.bewertungsFaktor);
     });
   }
   if (!istBdsw && regelwerk.rufbereitschaft && typeof regelwerk.rufbereitschaft === "object") {
@@ -330,6 +330,8 @@ function sammleParameter(regelwerk, parameterZustaendeServer, stichtag, optionen
       pruefstatus: pb.pruefstatus || "vorlaeufig",
       begruendung: nichtAnwendbar ? "Für die ambulante Pflege nicht anwendbar (strenge Trennung zum vollstationären Bereich)." : "",
     }, nichtAnwendbar ? "nicht_anwendbar" : null);
+    liste[liste.length - 1].nurEditor = true;
+    liste[liste.length - 1].nichtAnwendbarHinweis = nichtAnwendbar;
   }
   if (istBdsw && istSicherheitsMandant && regelwerk.qualifikationS34a?.pruefungAktivieren) {
     add("qualifikationS34a", "qualifikationS34a.pruefungAktivieren", "§ 34a-Prüfprofil vorsehen", regelwerk.qualifikationS34a.pruefungAktivieren);
@@ -510,8 +512,16 @@ export function uebersetzeTarifFehler(err) {
     ? err.abhilfe.trim()
     : "";
   const map = {
+    ZWEIFAKTOR_PFLICHT: "Für diese Aktion ist eine Anmeldung mit zweitem Faktor und ein frischer sechsstelliger Code aus der Authenticator-App erforderlich.",
     ZWEIFAKTOR_ERFORDERLICH: "Bitte einen aktuellen sechsstelligen Bestätigungscode aus Ihrer Authenticator-App eingeben.",
+    ZWEIFAKTOR_UNGUELTIG: "Der Bestätigungscode wurde abgewiesen. Bitte den nächsten frischen Code eingeben und erneut absenden.",
     ZWEIFAKTOR_FALSCH: "Der Bestätigungscode wurde abgewiesen. Bitte den nächsten frischen Code eingeben und erneut absenden.",
+    ZWEIFAKTOR_NICHT_PRUEFBAR: "Der Bestätigungscode kann derzeit nicht geprüft werden. Bitte später erneut versuchen.",
+    ZU_VIELE_VERSUCHE: "Zu viele Versuche in kurzer Zeit. Bitte kurz warten und danach erneut versuchen.",
+    ZENTRAL_GEPRUEFT_GESPERRT: "Der Status „Zentral geprüft“ darf für betriebliche Felder nicht selbst gesetzt werden. Bitte „Betrieblich bestätigt“ verwenden.",
+    PFAD_UNGUELTIG: "Dieses Feld wird nicht über die einzelne Statusänderung gespeichert. Bitte den zugehörigen Editor-Abschnitt nutzen und „Speichern“ wählen.",
+    PFAD_NICHT_GEFUNDEN: "Das Parameterfeld wurde in der gespeicherten Fassung nicht gefunden. Bitte die Ansicht neu laden.",
+    HISTORIE_VOLL: "Die Änderungshistorie hat ihre Obergrenze erreicht. Bitte eine neue Nachfolgefassung anlegen.",
     PRUEFSUMME_ABWEICHUNG: "Das Regelwerk wurde zwischenzeitlich geändert. Bitte die Ansicht neu laden und die Prüfung wiederholen.",
     PRUEFSUMME_VERALTET: "Das Regelwerk wurde zwischenzeitlich geändert. Bitte die aktuelle Fassung neu laden und erneut prüfen.",
     PRUEFSUMME_FEHLT: "Die Prüfsummenbindung fehlt. Bitte die Fassung zuerst speichern oder neu laden.",
@@ -1073,7 +1083,10 @@ export function BranchenTarifAssistent({
                       <small>Herkunft: {p.herkunft}</small>
                       {p.gueltigBis && <small>Gültig bis: {fDatum(p.gueltigBis)}</small>}
                       {p.begruendung && <small>Begründung: {p.begruendung}</small>}
-                      {darfAktivieren && !p.hart && (
+                      {darfAktivieren && p.nurEditor && !p.nichtAnwendbarHinweis && (
+                        <small>Pflege über den Abschnitt „Personalbemessung (§ 113c SGB XI)“ unten und „Speichern“.</small>
+                      )}
+                      {darfAktivieren && !p.hart && !p.nurEditor && (
                         <details className="p0-details">
                           <summary>Zustand ändern ({p.label})</summary>
                           <CrystalEinlass className="p0-einlass">

@@ -458,6 +458,7 @@ export function BranchenregelwerkeEditor({
   const [arbzgGrenzen, setArbzgGrenzen] = useState(null);
   const [paketProfile, setPaketProfile] = useState(null);
   const [tarifdatenKatalogServer, setTarifdatenKatalogServer] = useState(null);
+  const [quellenKlassifikationServer, setQuellenKlassifikationServer] = useState(null);
   const [tarifdatenReferenzServer, setTarifdatenReferenzServer] = useState(null);
   const [regelregisterStatusServer, setRegelregisterStatusServer] = useState(null);
   const [parameterZustaendeServer, setParameterZustaendeServer] = useState(null);
@@ -541,6 +542,7 @@ export function BranchenregelwerkeEditor({
             setVersionsKetteServer(null);
             setVersionsAuswahlServer(null);
             setTarifdatenKatalogServer(null);
+            setQuellenKlassifikationServer(null);
             setTarifdatenReferenzServer(null);
             setRegelregisterStatusServer(null);
             setParameterZustaendeServer(null);
@@ -563,6 +565,7 @@ export function BranchenregelwerkeEditor({
             setVersionsKetteServer(null);
             setVersionsAuswahlServer(null);
             setTarifdatenKatalogServer(null);
+            setQuellenKlassifikationServer(null);
             setTarifdatenReferenzServer(null);
             setRegelregisterStatusServer(null);
             setParameterZustaendeServer(null);
@@ -588,6 +591,7 @@ export function BranchenregelwerkeEditor({
         if (d.arbzgGrenzen && typeof d.arbzgGrenzen === "object") setArbzgGrenzen(d.arbzgGrenzen);
         if (d.paketProfile && typeof d.paketProfile === "object") setPaketProfile(d.paketProfile);
         setTarifdatenKatalogServer(d.tarifdatenKatalog && typeof d.tarifdatenKatalog === "object" ? d.tarifdatenKatalog : null);
+        setQuellenKlassifikationServer(d.quellenKlassifikation && typeof d.quellenKlassifikation === "object" ? d.quellenKlassifikation : null);
         setTarifdatenReferenzServer(d.tarifdatenReferenz && typeof d.tarifdatenReferenz === "object" ? d.tarifdatenReferenz : null);
         setRegelregisterStatusServer(d.regelregisterStatus && typeof d.regelregisterStatus === "object" ? d.regelregisterStatus : null);
         setParameterZustaendeServer(d.parameterZustaende && typeof d.parameterZustaende === "object" ? d.parameterZustaende : null);
@@ -602,6 +606,7 @@ export function BranchenregelwerkeEditor({
           setVersionsKetteServer(null);
           setVersionsAuswahlServer(null);
           setTarifdatenKatalogServer(null);
+          setQuellenKlassifikationServer(null);
           setTarifdatenReferenzServer(null);
           setRegelregisterStatusServer(null);
           setParameterZustaendeServer(null);
@@ -1676,7 +1681,7 @@ export function BranchenregelwerkeEditor({
           </CrystalEinlass>
         )}
 
-        {(tarifdatenKatalogServer || tarifdatenReferenzServer || regelregisterStatusServer) && (
+        {(tarifdatenKatalogServer || quellenKlassifikationServer || tarifdatenReferenzServer || regelregisterStatusServer) && (
           <CrystalEinlass className="p0-einlass">
             {tarifdatenKatalogServer && (
               <>
@@ -1710,6 +1715,13 @@ export function BranchenregelwerkeEditor({
             )}
             {auditZusammenfassungText && (
               <p className="p0-hinweis">{`Quellenabdeckung (nur lesend): ${auditZusammenfassungText}.`}</p>
+            )}
+            {quellenKlassifikationServer
+              && istZahl(quellenKlassifikationServer.eindeutigeUrsachen?.gesamt)
+              && istZahl(quellenKlassifikationServer.globalBlockierendAnzahl) && (
+              <p className="p0-hinweis">
+                {`Tarifquellen-Klassifikation (T1–T10, keine Tarif- oder Lohnsätze; nur lesend): ${quellenKlassifikationServer.eindeutigeUrsachen.gesamt} eindeutige Quellenursachen, ${quellenKlassifikationServer.globalBlockierendAnzahl} global blockierend.`}
+              </p>
             )}
             {istPflegeMandant && pebemBundesversion && typeof pebemBundesversion.version === "string" && pebemBundesversion.version.trim() && (
               <p className="p0-hinweis">
