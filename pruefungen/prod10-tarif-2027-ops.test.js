@@ -969,6 +969,8 @@ describe("PROD-10 Gruppe 3 (25.01, PB-39): Krankmeldung melden/zurückziehen, 0-
     });
 
     try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-01-01T08:00:00.000Z"));
       const { getStore } = await import("../server/lib/ablage.mjs");
       const store = getStore({ name: "centric", consistency: "strong" });
       const B = await import("../server/lib/bestand.mjs");
@@ -1140,6 +1142,7 @@ describe("PROD-10 Gruppe 3 (25.01, PB-39): Krankmeldung melden/zurückziehen, 0-
       expect(stPermPush).toMatchObject({ status: "uebersprungen", grund: "erloschen" });
       expect(await store.get(V.pushSchluessel("kunde-abw-prod10", "m-abw", "lt-1"), { type: "json" })).toBeNull();
     } finally {
+      vi.useRealTimers();
       vi.doUnmock("../server/lib/post.mjs");
       vi.doUnmock("../server/lib/webpush.mjs");
       vi.resetModules();

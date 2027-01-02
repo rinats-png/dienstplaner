@@ -125,7 +125,7 @@ describe("Bereichsprotokoll und Aufbewahrungsfrist (E-2-Klarstellung, W10 L-3)",
     expect(readFileSync("server/lib/branchenmodule.mjs", "utf8")).toMatch(/bisher = modulprotokollFaellig\(altM, jetzt\.slice\(0, 10\), \{ regel: protokollRegel \}\)\.rest/);
     const auf = readFileSync("server/lib/aufbewahrung.mjs", "utf8");
     const aufrufe = auf.match(/modulprotokollFaellig\([^)]*\)/g) || [];
-    expect(aufrufe.length).toBe(2);
+    expect(aufrufe.length).toBe(3);
     for (const a of aufrufe) expect(a).toMatch(/zweck: "loeschlauf"/);
   });
 });

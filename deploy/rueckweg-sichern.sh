@@ -8,9 +8,14 @@
 #  (Pflicht) und compose.override.yml (falls vorhanden).
 #
 #  Aufruf
-#    rueckweg-sichern.sh sichern   [--verz DIR] [--ziel DIR] [--schluessel DATEI] [--stempel ST]
-#    rueckweg-sichern.sh entpacken [--verz DIR] [--schluessel DATEI] --stempel ST --nach NEUES_VERZEICHNIS
-#    rueckweg-sichern.sh pruefen   [--verz DIR] [--schluessel DATEI] --stempel ST [--gegen KLARTEXTSATZ]
+#    rueckweg-sichern.sh sichern   [--verz DIR] [--ziel DIR] [--schluessel DATEI] [--stempel ST] [--altersvorschau]
+#    rueckweg-sichern.sh entpacken [--verz DIR] [--schluessel DATEI] --stempel ST --nach NEUES_VERZEICHNIS [--altersvorschau]
+#    rueckweg-sichern.sh pruefen   [--verz DIR] [--schluessel DATEI] --stempel ST [--gegen KLARTEXTSATZ] [--altersvorschau]
+#    rueckweg-sichern.sh status    [--verz DIR] [--lokal DIR] [--temp DIR]
+#
+#  S-9 Block 6.1 (Betreiberentscheidung 01.01.2027) — Altersgrenzen (NUR Vorschau/Status, vor S-2 kein automatisches Löschen!):
+#    RUECKWEG_MAX_TAGE=14 (Rückwegkopien) · LOKAL_MAX_TAGE=7 (lokale Serverkopien) · TEMP_RESTORE_MAX_H=24 (Temp-Restore).
+#    Die letzte nachweislich brauchbare Sicherung bleibt immer geschützt.
 #
 #  Vorgaben: --verz /opt/apps/centric-dienstplanung, --schluessel ~/.config/centric-sicherung/kopien.schluessel,
 #  --stempel jetzt (UTC, JJJJMMTTTHHMMSSZ). Werkzeug: CENTRIC_KOPIEN_WERKZEUG oder das daneben liegende.
@@ -47,11 +52,109 @@ STEMPEL=""
 NACH=""
 ZIEL=""
 GEGEN=""
+LOKAL_VERZ=""
+TEMP_VERZ=""
+ALTERSVORSCHAU=0
 readonly PFLICHT=(data zustand .env)
 readonly OPTIONAL=(compose.override.yml)
+# S-9 Block 6.1: Obergrenzen (nur Vorschau/Status — vor S-2 kein automatisches Löschen).
+readonly RUECKWEG_MAX_TAGE="${RUECKWEG_MAX_TAGE:-14}"
+readonly LOKAL_MAX_TAGE="${LOKAL_MAX_TAGE:-7}"
+readonly TEMP_RESTORE_MAX_H="${TEMP_RESTORE_MAX_H:-24}"
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; }
 abbruch() { local c="$1"; shift; log "FEHLER: $*"; exit "$c"; }
+
+altersgrenzen_pruefen() {
+  [[ "$RUECKWEG_MAX_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || abbruch 78 "RUECKWEG_MAX_TAGE muss eine Zahl 1–999 sein: $RUECKWEG_MAX_TAGE"
+  [[ "$LOKAL_MAX_TAGE" =~ ^[1-9][0-9]{0,2}$ ]] || abbruch 78 "LOKAL_MAX_TAGE muss eine Zahl 1–999 sein: $LOKAL_MAX_TAGE"
+  [[ "$TEMP_RESTORE_MAX_H" =~ ^[1-9][0-9]{0,3}$ ]] || abbruch 78 "TEMP_RESTORE_MAX_H muss eine Zahl 1–9999 sein: $TEMP_RESTORE_MAX_H"
+}
+
+altersstatus_ausgeben() {
+  local verz="$1" lokal="$2" temp="$3"
+  local jetzt_s mtime_s alter_d alter_h st juengster_st="" name pfad
+  local -a stempel_alle=() vollstaendige=()
+  local -A gesehen=()
+  jetzt_s="$(date +%s)"
+  log "Altersvorschau (NUR Status — vor S-2 kein automatisches Löschen): rueckweg=${RUECKWEG_MAX_TAGE}d lokal=${LOKAL_MAX_TAGE}d temp=${TEMP_RESTORE_MAX_H}h"
+  while IFS= read -r -d '' name; do
+    if [[ "$name" =~ \.vor-([0-9]{8}T[0-9]{6}Z)\.tar\.gpg$ ]]; then
+      st="${BASH_REMATCH[1]}"
+      if [[ -z "${gesehen[$st]+x}" ]]; then
+        gesehen["$st"]=1
+        stempel_alle+=("$st")
+      fi
+    fi
+  done < <(find "$verz" -mindepth 1 -maxdepth 1 -type f -name '*.vor-*.tar.gpg' -printf '%f\0')
+  if ((${#stempel_alle[@]} > 0)); then
+    mapfile -t stempel_alle < <(printf '%s\n' "${stempel_alle[@]}" | LC_ALL=C sort)
+    for st in "${stempel_alle[@]}"; do
+      if [[ -f "$verz/data.vor-$st.tar.gpg" && -f "$verz/zustand.vor-$st.tar.gpg" && -f "$verz/.env.vor-$st.tar.gpg" ]]; then
+        vollstaendige+=("$st")
+      fi
+    done
+    if ((${#vollstaendige[@]} > 0)); then
+      juengster_st="${vollstaendige[${#vollstaendige[@]}-1]}"
+    else
+      juengster_st="${stempel_alle[${#stempel_alle[@]}-1]}"
+      log "WARNUNG: kein vollständiger Rückwegsatz gefunden — jüngster vorhandener Stempel $juengster_st bleibt geschützt"
+    fi
+    for st in "${stempel_alle[@]}"; do
+      pfad="$verz/data.vor-$st.tar.gpg"
+      if [[ ! -f "$pfad" ]]; then
+        pfad="$(find "$verz" -mindepth 1 -maxdepth 1 -type f -name "*.vor-$st.tar.gpg" | LC_ALL=C sort | sed -n '1p')"
+      fi
+      [[ -n "$pfad" && -f "$pfad" ]] || continue
+      mtime_s="$(stat -c '%Y' "$pfad")"
+      alter_d="$(((jetzt_s - mtime_s) / 86400))"
+      if [[ "$st" == "$juengster_st" ]]; then
+        if ((alter_d > RUECKWEG_MAX_TAGE)); then
+          log "WARNUNG: rückweg $st (${alter_d}d > ${RUECKWEG_MAX_TAGE}d) GESCHUETZT (letzte brauchbare Sicherung)"
+        else
+          log "ok: rückweg $st (${alter_d}d <= ${RUECKWEG_MAX_TAGE}d, letzte brauchbare Sicherung)"
+        fi
+      elif ((alter_d > RUECKWEG_MAX_TAGE)); then
+        log "VORSCHAU: rückweg $st (${alter_d}d > ${RUECKWEG_MAX_TAGE}d) überfällig — nichts gelöscht"
+      else
+        log "ok: rückweg $st (${alter_d}d <= ${RUECKWEG_MAX_TAGE}d)"
+      fi
+    done
+  fi
+  if [[ -n "$lokal" && -d "$lokal" ]]; then
+    local -a lokale=()
+    mapfile -t lokale < <(find "$lokal" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) -printf '%f\n' | LC_ALL=C sort)
+    if ((${#lokale[@]} > 0)); then
+      local juengste_lokal="${lokale[${#lokale[@]}-1]}"
+      for name in "${lokale[@]}"; do
+        mtime_s="$(stat -c '%Y' "$lokal/$name")"
+        alter_d="$(((jetzt_s - mtime_s) / 86400))"
+        if [[ "$name" == "$juengste_lokal" ]]; then
+          if ((alter_d > LOKAL_MAX_TAGE)); then
+            log "WARNUNG: lokal $name (${alter_d}d > ${LOKAL_MAX_TAGE}d) GESCHUETZT (letzte brauchbare Sicherung)"
+          else
+            log "ok: lokal $name (${alter_d}d <= ${LOKAL_MAX_TAGE}d, letzte brauchbare Sicherung)"
+          fi
+        elif ((alter_d > LOKAL_MAX_TAGE)); then
+          log "VORSCHAU: lokal $name (${alter_d}d > ${LOKAL_MAX_TAGE}d) überfällig — nichts gelöscht"
+        else
+          log "ok: lokal $name (${alter_d}d <= ${LOKAL_MAX_TAGE}d)"
+        fi
+      done
+    fi
+  fi
+  if [[ -n "$temp" && -d "$temp" ]]; then
+    while IFS= read -r -d '' name; do
+      mtime_s="$(stat -c '%Y' "$temp/$name")"
+      alter_h="$(((jetzt_s - mtime_s) / 3600))"
+      if ((alter_h > TEMP_RESTORE_MAX_H)); then
+        log "VORSCHAU: temp-restore $name (${alter_h}h > ${TEMP_RESTORE_MAX_H}h) überfällig — nichts gelöscht"
+      else
+        log "ok: temp-restore $name (${alter_h}h <= ${TEMP_RESTORE_MAX_H}h)"
+      fi
+    done < <(find "$temp" -mindepth 1 -maxdepth 1 \( -name '.unfertig-*' -o -name '.wiederherstellung-*' -o -name '.teil-*' \) -printf '%f\0')
+  fi
+}
 
 befehl="${1:-}"; shift || true
 while (($#)); do
@@ -62,10 +165,14 @@ while (($#)); do
     --nach) NACH="${2:-}"; shift 2 ;;
     --ziel) ZIEL="${2:-}"; shift 2 ;;
     --gegen) GEGEN="${2:-}"; shift 2 ;;
+    --lokal) LOKAL_VERZ="${2:-}"; shift 2 ;;
+    --temp) TEMP_VERZ="${2:-}"; shift 2 ;;
+    --altersvorschau) ALTERSVORSCHAU=1; shift ;;
     *) abbruch 2 "unbekannte Angabe: $1" ;;
   esac
 done
-[[ -x "$WERKZEUG" || -f "$WERKZEUG" ]] || abbruch 78 "Werkzeug fehlt: $WERKZEUG"
+altersgrenzen_pruefen
+[[ "$befehl" == "status" || -x "$WERKZEUG" || -f "$WERKZEUG" ]] || abbruch 78 "Werkzeug fehlt: $WERKZEUG"
 [[ -d "$VERZ" ]] || abbruch 2 "Verzeichnis fehlt: $VERZ"
 [[ -z "$STEMPEL" || "$STEMPEL" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || abbruch 2 "Stempel muss JJJJMMTTTHHMMSSZ sein: $STEMPEL"
 : "${ZIEL:=$VERZ}"
@@ -123,6 +230,7 @@ case "$befehl" in
     done
     fertig=1
     log "Rückwegsatz $STEMPEL verschlüsselt: ${teile[*]} (je Gegenprobe bestanden)"
+    if ((ALTERSVORSCHAU == 1)); then altersstatus_ausgeben "$ZIEL" "$LOKAL_VERZ" "${TEMP_VERZ:-$ZIEL}"; fi
     printf '%s\n' "$STEMPEL"
     ;;
   entpacken)
@@ -143,6 +251,7 @@ case "$befehl" in
       rmdir -- "$zw"
     done
     log "Rückwegsatz $STEMPEL entpackt nach $NACH — data, .env, compose.override.yml tauschen; zustand.nur-ansehen NIE (docs/BETRIEB-SICHERUNG.md 2.10)"
+    if ((ALTERSVORSCHAU == 1)); then altersstatus_ausgeben "$VERZ" "$LOKAL_VERZ" "${TEMP_VERZ:-$VERZ}"; fi
     ;;
   pruefen)
     [[ -n "$STEMPEL" ]] || abbruch 2 "--stempel fehlt"
@@ -173,6 +282,10 @@ case "$befehl" in
     else
       log "Rückwegsatz $STEMPEL geprüft: $n Teile entschlüsselbar"
     fi
+    if ((ALTERSVORSCHAU == 1)); then altersstatus_ausgeben "$VERZ" "$LOKAL_VERZ" "${TEMP_VERZ:-$VERZ}"; fi
     ;;
-  *) abbruch 2 "Aufruf: $0 sichern|entpacken|pruefen [--verz DIR] [--ziel DIR] [--schluessel DATEI] [--stempel ST] [--nach DIR] [--gegen DIR]" ;;
+  status)
+    altersstatus_ausgeben "$VERZ" "$LOKAL_VERZ" "${TEMP_VERZ:-$VERZ}"
+    ;;
+  *) abbruch 2 "Aufruf: $0 sichern|entpacken|pruefen|status [--verz DIR] [--ziel DIR] [--schluessel DATEI] [--stempel ST] [--nach DIR] [--gegen DIR] [--lokal DIR] [--temp DIR] [--altersvorschau]" ;;
 esac

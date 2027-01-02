@@ -215,7 +215,11 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
       /* W13 (§ 19): nennt "krankmeldungen" ausschließlich in GESPERRTE_UMFAENGE zur expliziten Abweisung. */
       "server/lib/supportzugriff.mjs",
       /* 25.12. (P33-W04): erzeugt ausschließlich einen synthetischen offenen Demo-Fall (25.02); liest keinen Fall als Abwesenheit für Plan, Lohn oder Auswertung. */
-      "server/lib/demo-klinik.mjs"]);
+      "server/lib/demo-klinik.mjs",
+      /* S-9: führt nur Aufbewahrungsfrist-Metadaten der Datenklasse krankmeldungen; liest keine Fälle für Plan, Lohn oder Auswertung. */
+      "server/lib/betrieb-fristen.mjs",
+      /* S-9: reicht ausschließlich den Löschvorschau-Zähler v.krankmeldungen aus aufbewahrung.mjs durch, analog src/ansichten/datenschutz.jsx. */
+      "server/funktionen/aufbewahrung-verwaltung.mjs"]);
     const treffer = [];
     const lauf = async (dir) => {
       for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {

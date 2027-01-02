@@ -16,6 +16,7 @@ import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
 import { BetreiberKiLoeschkontrolle, kiLoeschkontrolleHerunterladen } from "./betreiber-ki-loeschkontrolle.jsx";
 import { PilotDublettenKarte } from "../komponenten/pilot-dubletten-karte.jsx";
 import { BetreiberDokStatus } from "../komponenten/betreiber-dok-status.jsx";
+import { S9BetreiberUebersicht } from "../komponenten/s9-betreiber-uebersicht.jsx";
 import "../crystal15/betreiber-governance.css";
 
 const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "ablage", "zustand", "schluessel"]);
@@ -830,8 +831,10 @@ export function BetreiberLoeschbuch({
   sitz,
   ladeDaten = () => SP.lage(30),
   ladeProtokoll = SP.lageProtokoll,
+  ladeS9Vorlage = SP.s9ErstfreigabeVorlageLaden,
   vorgabeDaten = undefined,
   vorgabeProtokoll = undefined,
+  vorgabeS9Vorlage = undefined,
 } = {}) {
   const zugang = betreiberGovernanceZugang(sitz);
   const [daten, setDaten] = useState(vorgabeDaten === undefined ? null : vorgabeDaten);
@@ -900,6 +903,12 @@ export function BetreiberLoeschbuch({
       ) : null}
 
       <RegelregisterKarte />
+
+      <S9BetreiberUebersicht
+        sitz={sitz}
+        ladeDaten={ladeS9Vorlage}
+        vorgabeDaten={vorgabeS9Vorlage}
+      />
 
       {protokollDaten && (
         <ProtokollInhalt

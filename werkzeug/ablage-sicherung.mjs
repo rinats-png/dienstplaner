@@ -162,6 +162,7 @@
    ========================================================================== */
 
 import { loeschbuchLesen, loeschbuchSchreiben, LOESCHBUCH_ANKER } from "../server/lib/loeschbuch.mjs";
+import { SICHERUNGS_STAFFEL_VARIANTE_1 } from "../server/lib/sicherungs-staffel.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -2261,6 +2262,179 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
 }
 
 /* ---------------------------------------------------------------------------
+   S-9 Block 6.1 — Altersvorschau (nur Vorschau/Status, vor S-2 kein Löschen)
+   --------------------------------------------------------------------------- */
+
+export const RUECKWEG_MAX_TAGE = SICHERUNGS_STAFFEL_VARIANTE_1.rueckwegkopien;
+export const LOKAL_MAX_TAGE = SICHERUNGS_STAFFEL_VARIANTE_1.lokaleServerkopien;
+export const TEMP_RESTORE_MAX_H = SICHERUNGS_STAFFEL_VARIANTE_1.restoreTempStunden;
+
+/**
+ * Rein lesende Altersvorschau für ein Sicherungs- oder Ablageverzeichnis.
+ * Vor ausdrücklicher S-2-Freigabe wird NICHTS gelöscht. Die letzte nachweislich
+ * brauchbare lokale Sicherung bzw. jüngste Rückwegkopie bleibt immer geschützt.
+ *
+ * @param {{
+ *   ziel: string,
+ *   jetzt?: Date|string,
+ *   rueckwegMaxTage?: number,
+ *   lokalMaxTage?: number,
+ *   tempRestoreMaxH?: number,
+ * }} o
+ */
+export async function altersVorschau({
+  ziel,
+  jetzt = new Date(),
+  rueckwegMaxTage = RUECKWEG_MAX_TAGE,
+  lokalMaxTage = LOKAL_MAX_TAGE,
+  tempRestoreMaxH = TEMP_RESTORE_MAX_H,
+}) {
+  const jetztMs = jetzt instanceof Date ? jetzt.getTime() : Date.parse(String(jetzt || ""));
+  if (!Number.isFinite(jetztMs)) throw new SicherungsFehler("Bewertungszeitpunkt für Altersvorschau ist ungültig.", 2);
+  const ordner = path.resolve(String(ziel || ""));
+  if (!ordner) throw new SicherungsFehler("Verzeichnis für Altersvorschau fehlt.", 2);
+  const grenzen = { rueckwegMaxTage, lokalMaxTage, tempRestoreMaxH };
+  if (!Object.values(grenzen).every((v) => Number.isInteger(v) && v >= 1)) {
+    throw new SicherungsFehler("Altersgrenzen müssen positive ganze Zahlen sein.", 2);
+  }
+
+  let liste;
+  try { liste = await readdir(ordner, { withFileTypes: true }); }
+  catch (e) { throw new SicherungsFehler(`Verzeichnis ${ordner} nicht lesbar: ${/** @type {any} */ (e).message}`, 2); }
+
+  const lokal = [];
+  const rueckweg = [];
+  const temp = [];
+  const warnungen = [];
+
+  for (const e of liste) {
+    if (e.isSymbolicLink()) continue;
+    const pfad = path.join(ordner, e.name);
+    let st;
+    try { st = await lstat(pfad); } catch { continue; }
+    if (e.name.startsWith("centric-sicherung-") && (e.isDirectory() || e.name.endsWith(".tar.gpg"))) {
+      const fertigDa = e.isDirectory()
+        ? await stat(path.join(pfad, "FERTIG")).then((x) => x.isFile(), () => false)
+        : e.isFile();
+      lokal.push({ name: e.name, mtimeMs: st.mtimeMs, fertigDa });
+    } else if (e.name.startsWith(".vor-wiederherstellung-") || /\.vor-[0-9]{8}T[0-9]{6}Z\.tar\.gpg$/.test(e.name)) {
+      rueckweg.push({ name: e.name, mtimeMs: st.mtimeMs });
+    } else if (e.name.startsWith(".wiederherstellung-") || e.name.startsWith(".unfertig-")) {
+      temp.push({ name: e.name, mtimeMs: st.mtimeMs });
+    }
+  }
+
+  lokal.sort((a, b) => b.name.localeCompare(a.name));
+  rueckweg.sort((a, b) => b.name.localeCompare(a.name));
+  temp.sort((a, b) => b.name.localeCompare(a.name));
+
+  const geschuetztLokal = lokal.find((x) => x.fertigDa) || lokal[0] || null;
+  if (lokal.length && geschuetztLokal && !geschuetztLokal.fertigDa) {
+    warnungen.push("Keine lokale Sicherung mit FERTIG-Nachweis gefunden — jüngster Eintrag bleibt geschützt.");
+  }
+  const stempelMuster = /\.vor-([0-9]{8}T[0-9]{6}Z)\.tar\.gpg$/;
+  const stempelTeile = new Map();
+  for (const x of rueckweg) {
+    const m = stempelMuster.exec(x.name);
+    if (!m) continue;
+    const st = m[1];
+    if (!stempelTeile.has(st)) stempelTeile.set(st, new Set());
+    stempelTeile.get(st).add(x.name.slice(0, x.name.indexOf(`.vor-${st}.tar.gpg`)));
+  }
+  const sortierteStempel = [...stempelTeile.keys()].sort((a, b) => b.localeCompare(a));
+  const vollstaendigerStempel = sortierteStempel.find((st) => {
+    const t = stempelTeile.get(st);
+    return t.has("data") && t.has("zustand") && t.has(".env");
+  }) || null;
+  const geschuetzterStempel = vollstaendigerStempel || sortierteStempel[0] || null;
+  if (sortierteStempel.length && !vollstaendigerStempel) {
+    warnungen.push("Kein vollständiger Rückwegsatz (data, zustand, .env) gefunden — jüngster Stempel bleibt geschützt.");
+  }
+  const geschuetztRueckwegNamen = new Set();
+  if (geschuetzterStempel) {
+    for (const x of rueckweg) {
+      if (x.name.endsWith(`.vor-${geschuetzterStempel}.tar.gpg`)) geschuetztRueckwegNamen.add(x.name);
+    }
+  } else if (rueckweg[0]) {
+    geschuetztRueckwegNamen.add(rueckweg[0].name);
+  }
+
+  const eintraege = [];
+  const ueberfaellig = [];
+  const geschuetzt = [];
+
+  for (const x of lokal) {
+    const alterTage = Math.round((Math.max(0, jetztMs - x.mtimeMs) / 86_400_000) * 100) / 100;
+    const istSchutz = geschuetztLokal !== null && x.name === geschuetztLokal.name;
+    const zuAlt = alterTage > lokalMaxTage;
+    const rec = {
+      name: x.name,
+      kategorie: "lokaleServerkopien",
+      alterTage,
+      grenzeTage: lokalMaxTage,
+      ueberfaellig: zuAlt,
+      geschuetzt: istSchutz,
+      ...(istSchutz ? { grund: "letzte_brauchbare_sicherung" } : {}),
+    };
+    eintraege.push(rec);
+    if (istSchutz) {
+      geschuetzt.push(rec);
+      if (zuAlt) warnungen.push(`Letzte brauchbare lokale Sicherung überschreitet ${lokalMaxTage} Tage — bleibt geschützt.`);
+    } else if (zuAlt) {
+      ueberfaellig.push(rec);
+    }
+  }
+
+  for (const x of rueckweg) {
+    const alterTage = Math.round((Math.max(0, jetztMs - x.mtimeMs) / 86_400_000) * 100) / 100;
+    const istSchutz = geschuetztRueckwegNamen.has(x.name);
+    const zuAlt = alterTage > rueckwegMaxTage;
+    const rec = {
+      name: x.name,
+      kategorie: "rueckwegkopien",
+      alterTage,
+      grenzeTage: rueckwegMaxTage,
+      ueberfaellig: zuAlt,
+      geschuetzt: istSchutz,
+      ...(istSchutz ? { grund: "letzte_brauchbare_sicherung" } : {}),
+    };
+    eintraege.push(rec);
+    if (istSchutz) {
+      geschuetzt.push(rec);
+      if (zuAlt) warnungen.push(`Jüngste Rückwegkopie überschreitet ${rueckwegMaxTage} Tage — bleibt geschützt.`);
+    } else if (zuAlt) {
+      ueberfaellig.push(rec);
+    }
+  }
+
+  for (const x of temp) {
+    const alterStunden = Math.round((Math.max(0, jetztMs - x.mtimeMs) / 3_600_000) * 100) / 100;
+    const zuAlt = alterStunden > tempRestoreMaxH;
+    const rec = {
+      name: x.name,
+      kategorie: "restoreTemp",
+      alterStunden,
+      grenzeStunden: tempRestoreMaxH,
+      ueberfaellig: zuAlt,
+      geschuetzt: false,
+    };
+    eintraege.push(rec);
+    if (zuAlt) ueberfaellig.push(rec);
+  }
+
+  return {
+    vorschau: true,
+    loeschungDurchgefuehrt: false,
+    hinweis: "Nur Vorschau/Status — vor ausdrücklicher S-2-Freigabe erfolgt kein automatisches Löschen.",
+    grenzen,
+    eintraege,
+    ueberfaellig,
+    geschuetzt,
+    warnungen,
+  };
+}
+
+/* ---------------------------------------------------------------------------
    Kommandozeile
    --------------------------------------------------------------------------- */
 
@@ -2286,6 +2460,7 @@ const HILFE = `Aufruf:
   ablage-sicherung.mjs sichern          [--quelle /data] --ziel <Ordner> [--ruhe <ms, Vorgabe 1000>]
                                         [--schreibhalt <Zustandsverzeichnis>/schreibhalt]
   ablage-sicherung.mjs pruefen          --sicherung <Ordner>
+  ablage-sicherung.mjs altersvorschau   --ziel <Ordner>                                          (nur Vorschau/Status, löscht nichts)
   ablage-sicherung.mjs wiederherstellen --sicherung <Ordner> [--ziel /data] [--ersetzen]
                                         [--server-url <URL>] [--ohne-serverpruefung] [--zustand <Ordner>]
                                         [--widerrufbuch-kopie <Datei|Ordner> …] [--austritte-ungeprueft]
@@ -2401,6 +2576,17 @@ export async function main(/** @type {string[]} */ argv) {
       const r = await pruefen(String(o.sicherung));
       if (!r.ok) { say(`UNGÜLTIG:\n  ${r.fehler.join("\n  ")}`); return 1; }
       console.log(`In Ordnung: ${r.manifest.summe.dateien} Dateien, erstellt ${r.manifest.erstellt}`);
+      return 0;
+    }
+    if (befehl === "altersvorschau") {
+      if (!o.ziel) throw new SicherungsFehler(HILFE, 2);
+      const r = await altersVorschau({ ziel: String(o.ziel) });
+      console.log(`ALTERSVORSCHAU vorschau=ja geloescht=nein rueckweg_max_tage=${r.grenzen.rueckwegMaxTage} lokal_max_tage=${r.grenzen.lokalMaxTage} temp_max_h=${r.grenzen.tempRestoreMaxH} eintraege=${r.eintraege.length} ueberfaellig=${r.ueberfaellig.length} geschuetzt=${r.geschuetzt.length}`);
+      for (const w of r.warnungen) say(`WARNUNG: ${w}`);
+      for (const u of r.ueberfaellig) {
+        const alter = u.kategorie === "restoreTemp" ? `${u.alterStunden}h>${u.grenzeStunden}h` : `${u.alterTage}d>${u.grenzeTage}d`;
+        console.log(`  UEBERFAELLIG [${u.kategorie}] ${u.name} (${alter}) — nur Vorschau, nichts gelöscht`);
+      }
       return 0;
     }
     if (befehl === "wiederherstellen") {

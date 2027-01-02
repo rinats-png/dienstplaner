@@ -48,6 +48,7 @@ import {
   loeschbuchLage,
 } from "./loeschbuch.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { LOESCHREGELN, regelStatus } from "./loeschregeln.mjs";
 
 export const S9_PRAEFIX = "s9:";
 export const S9_KONTAKT_PRAEFIX = "s9kontakt:";
@@ -57,6 +58,73 @@ export const S9_ANKER_FORMAT = 1;
 export const S9_KONTAKT_FORMAT = 1;
 export const S9_KONTAKT_ZWECK = "loeschung_bestaetigt";
 export const S9_ARTEN = Object.freeze(["genehmigung", "sperre", "nachweis"]);
+export const S9_AKTIVDATEN_LOESCHZIEL_TAGE = 60;
+export const S9_SICHERUNG_LOESCHZIEL_TAGE = 60;
+export const S9_FRISTZIELE = Object.freeze({
+  aktivdaten: Object.freeze({
+    tage: S9_AKTIVDATEN_LOESCHZIEL_TAGE,
+    bezug: "wirksames_vertragsende",
+    beschreibung: "Tag 60 nach wirksamem Vertragsende",
+  }),
+  sicherungen: Object.freeze({
+    tage: S9_SICHERUNG_LOESCHZIEL_TAGE,
+    bezug: "produktive_loeschung",
+    beschreibung: "60 Tage nach produktiver Löschung",
+  }),
+});
+export const NICHT_LOESCHGRUENDE = Object.freeze([
+  "zahlungsrueckstand",
+  "tarifueberschreitung",
+  "mitarbeiterueberschreitung",
+  "kuendigung",
+  "vertragsende",
+  "paketwechsel",
+  "nichtnutzung",
+]);
+const NICHT_LOESCHGRUENDE_ALIASE = new Set([
+  ...NICHT_LOESCHGRUENDE,
+  "rueckstand",
+  "verzug",
+  "zahlungsverzug",
+  "maueberschreitung",
+  "tariflimit",
+  "malimit",
+  "vertragsaufloesung",
+  "paketdowngrade",
+  "tarifwechsel",
+  "inaktivitaet",
+  "unbenutzt",
+  "arrears",
+  "overage",
+  "termination",
+  "contractend",
+  "packageswitch",
+  "nonuse",
+]);
+const CLIENT_NACHWEIS_FELDER = Object.freeze([
+  "belegId",
+  "nachweis",
+  "vollzugsnachweis",
+  "clientNachweis",
+  "loeschbuchId",
+  "loeschbuchN",
+  "loeschbuchMac",
+  "freigegeben",
+  "verifiziert",
+  "zulaessigAm",
+  "aufbewahrungGeprueft",
+  "gesperrt",
+  "antrag",
+]);
+const GENEHMIGUNG_VERBOTENE_NACHWEIS_FELDER = Object.freeze([
+  "belegId",
+  "nachweis",
+  "vollzugsnachweis",
+  "clientNachweis",
+  "loeschbuchId",
+  "loeschbuchN",
+  "loeschbuchMac",
+]);
 
 const TEIL_RE = /^[A-Za-z0-9._-]{1,120}$/;
 const ID_FORM = /^[0-9a-f]{32}$/;
@@ -177,6 +245,89 @@ function pfefferPruefen(pfeffer) {
 
 const ankerSiegelSchluessel = (pfeffer) => createHash("sha256").update(`centric-s9-anker-v1:${pfeffer}`).digest();
 const kennungsSchluessel = (pfeffer) => createHash("sha256").update(`centric-s9-kennung-v1:${pfeffer}`).digest();
+
+export function s9PlusTage(tag, tage) {
+  if (!tagGueltig(tag) || !Number.isInteger(tage) || tage < 0 || tage > 36500) return null;
+  const d = new Date(Date.parse(`${tag}T00:00:00Z`) + tage * 86400000);
+  return d.getUTCFullYear() > 9999 ? null : d.toISOString().slice(0, 10);
+}
+
+function loeschgrundNormalisieren(wert) {
+  return wert
+    .trim()
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .replace(/[\s_-]+/g, "");
+}
+
+/**
+ * Prüft, ob ein angegebener Auslöser zu den unzulässigen Löschgründen (§8 / §9.1) gehört.
+ * @param {unknown} grund
+ */
+export function s9LoeschgrundPruefen(grund) {
+  if (grund === undefined || grund === null || grund === "") {
+    return { ok: true, nichtLoeschgrund: false, grund: null };
+  }
+  if (typeof grund !== "string") {
+    return { ok: false, code: "LOESCHGRUND_UNGUELTIG", nichtLoeschgrund: false, grund: "Löschgrund muss eine Kennung sein." };
+  }
+  const norm = loeschgrundNormalisieren(grund);
+  if (!norm) return { ok: true, nichtLoeschgrund: false, grund: null };
+  if (NICHT_LOESCHGRUENDE_ALIASE.has(norm)) {
+    return {
+      ok: false,
+      code: "NICHT_LOESCHGRUND",
+      nichtLoeschgrund: true,
+      ausloeser: grund.trim(),
+      grund: "Dieser Anlass ist kein zulässiger Löschgrund (S-9 §8/§9.1).",
+    };
+  }
+  return { ok: true, nichtLoeschgrund: false, grund: grund.trim() };
+}
+
+/**
+ * Trennt explizit die beiden §8-Fristziele:
+ * - Aktivdaten: Tag 60 nach wirksamem Vertragsende
+ * - Sicherungen: 60 Tage nach produktiver Löschung (niemals aus Vertragsende abgeleitet)
+ * @param {{ vertragsendeAm?: string | null, produktiveLoeschungAm?: string | null }} [eingabe]
+ */
+export function s9FristzieleBerechnen({ vertragsendeAm = null, produktiveLoeschungAm = null } = {}) {
+  const aktivdatenAm = tagGueltig(vertragsendeAm) ? s9PlusTage(vertragsendeAm, S9_AKTIVDATEN_LOESCHZIEL_TAGE) : null;
+  const sicherungenAm = tagGueltig(produktiveLoeschungAm) ? s9PlusTage(produktiveLoeschungAm, S9_SICHERUNG_LOESCHZIEL_TAGE) : null;
+  return Object.freeze({
+    aktivdaten: Object.freeze({
+      tage: S9_AKTIVDATEN_LOESCHZIEL_TAGE,
+      bezug: "wirksames_vertragsende",
+      beschreibung: S9_FRISTZIELE.aktivdaten.beschreibung,
+      datum: aktivdatenAm,
+    }),
+    sicherungen: Object.freeze({
+      tage: S9_SICHERUNG_LOESCHZIEL_TAGE,
+      bezug: "produktive_loeschung",
+      beschreibung: S9_FRISTZIELE.sicherungen.beschreibung,
+      datum: sicherungenAm,
+    }),
+  });
+}
+
+function hatVerboteneClientFelder(eingabe, felder) {
+  return felder.some((k) => Object.hasOwn(eingabe, k) && eingabe[k] !== undefined);
+}
+
+function nichtLoeschgrundInEingabe(eingabe) {
+  for (const feld of ["ausloeser", "loeschgrund"]) {
+    const p = s9LoeschgrundPruefen(eingabe[feld]);
+    if (!p.ok) return p;
+  }
+  if (Object.hasOwn(eingabe, "grund") && eingabe.grund !== undefined) {
+    const p = s9LoeschgrundPruefen(eingabe.grund);
+    if (p.nichtLoeschgrund) return p;
+  }
+  return null;
+}
 
 export function s9Schluessel(raum, mandantId) {
   if (!kennungOk(raum) || !kennungOk(mandantId)) {
@@ -687,6 +838,13 @@ export function s9GenehmigungSpeichern(store, eingabe = {}) {
 
   return schreibNacheinander(async () => {
     if (!store) return { ok: false, status: 503, code: "ABLAGE", grund: "Ablage fehlt." };
+    if (objekt(eingabe) && hatVerboteneClientFelder(eingabe, GENEHMIGUNG_VERBOTENE_NACHWEIS_FELDER)) {
+      return { ok: false, status: 400, code: "CLIENT_NACHWEIS_VERBOTEN", grund: "Clientseitige Nachweisfelder sind nicht zulässig." };
+    }
+    if (objekt(eingabe)) {
+      const ng = nichtLoeschgrundInEingabe(eingabe);
+      if (ng) return { ok: false, status: 422, code: ng.code, grund: ng.grund };
+    }
     if (!kennungOk(raum) || !kennungOk(mandantId)) return { ok: false, status: 400, code: "ANGABEN", grund: "Raum und Betrieb nur als Kennung." };
     if (typeof vorgangId !== "string" || !VORGANG_ID_RE.test(vorgangId)) return { ok: false, status: 400, code: "ANGABEN", grund: "Ungültige Vorgangskennung." };
     if (typeof anker !== "string" || !HEX64.test(anker)) return { ok: false, status: 400, code: "ANGABEN", grund: "Ungültiger Vertragsanker." };
@@ -891,6 +1049,10 @@ export function s9NachweisAusLoeschbuchErfassen(store, eingabe = {}) {
 
   return schreibNacheinander(async () => {
     if (!store) return { ok: false, status: 503, code: "ABLAGE", grund: "Ablage fehlt." };
+    if (objekt(eingabe)) {
+      const ng = nichtLoeschgrundInEingabe(eingabe);
+      if (ng) return { ok: false, status: 422, code: ng.code, grund: ng.grund };
+    }
     if (!kennungOk(raum) || !kennungOk(mandantId)) return { ok: false, status: 400, code: "ANGABEN", grund: "Raum und Betrieb nur als Kennung." };
     if (typeof vorgangId !== "string" || !VORGANG_ID_RE.test(vorgangId)) return { ok: false, status: 400, code: "ANGABEN", grund: "Ungültige Vorgangskennung." };
     if (typeof anker !== "string" || !HEX64.test(anker)) return { ok: false, status: 400, code: "ANGABEN", grund: "Ungültiger Vertragsanker." };
@@ -1065,6 +1227,13 @@ export function erstelleS9AblageQuelle(store, { ankerOpt = { mitAnker: true } } 
   return async function leseS9Quelle(eingabe) {
     try {
       if (!store || !objekt(eingabe)) return null;
+      if (hatVerboteneClientFelder(eingabe, CLIENT_NACHWEIS_FELDER)) return null;
+      if (nichtLoeschgrundInEingabe(eingabe)) return null;
+      if (objekt(eingabe.loeschsperren) && (eingabe.loeschsperren.gesperrt === true
+        || (typeof eingabe.loeschsperren.anzahlAktiv === "number" && eingabe.loeschsperren.anzahlAktiv > 0)
+        || (Array.isArray(eingabe.loeschsperren.eintraege) && eingabe.loeschsperren.eintraege.length > 0))) {
+        return null;
+      }
       const { raum, mandantId, vorgangId, anker } = eingabe;
       if (!kennungOk(raum) || !kennungOk(mandantId)) return null;
       if (typeof vorgangId !== "string" || !VORGANG_ID_RE.test(vorgangId)) return null;
@@ -1073,12 +1242,13 @@ export function erstelleS9AblageQuelle(store, { ankerOpt = { mitAnker: true } } 
       const stand = await s9LesenVerankert(store, raum, mandantId, ankerOpt);
       if (!stand.ok || !stand.ledger || stand.verankert !== true) return null;
 
-      const { letzter, genehmigung } = vorgangAuszug(stand.ledger, vorgangId, anker);
+      const { liste, letzter, genehmigung } = vorgangAuszug(stand.ledger, vorgangId, anker);
       if (!letzter || !genehmigung || letzter.art === "sperre") return null;
       if (genehmigung.aufbewahrungGeprueft !== true || genehmigung.gesperrt !== false) return null;
       if (!tagGueltig(genehmigung.zulaessigAm)) return null;
 
       let nachweis = null;
+      let vollzugsnachweis = null;
       if (letzter.art === "nachweis") {
         if (genehmigung.nr >= letzter.nr) return null;
         const ok = await nachweisGegenLoeschbuchPruefen(store, {
@@ -1099,9 +1269,65 @@ export function erstelleS9AblageQuelle(store, { ankerOpt = { mitAnker: true } } 
           am: letzter.am,
           umfang: letzter.umfang,
         };
+        vollzugsnachweis = {
+          raum,
+          mandantId,
+          vorgangId,
+          verifiziert: true,
+          vollzogen: true,
+          belegId: letzter.belegId,
+          am: letzter.am,
+          umfang: letzter.umfang,
+          quelle: "loeschbuch",
+          loeschbuchId: letzter.loeschbuchId,
+          loeschbuchN: letzter.loeschbuchN,
+        };
       } else if (letzter.art !== "genehmigung") {
         return null;
       }
+
+      const regelstand = {
+        regelId: LOESCHREGELN.vertragsKommunikation.regelId,
+        status: regelStatus(LOESCHREGELN.vertragsKommunikation),
+        s9Format: S9_FORMAT,
+        genehmigungHash: genehmigung.hash,
+      };
+      const aufbewahrungspruefung = {
+        geprueft: true,
+        am: genehmigung.am,
+        durch: genehmigung.durch,
+        genehmigungNr: genehmigung.nr,
+      };
+      const loeschsperren = {
+        gesperrt: false,
+        anzahlAktiv: 0,
+        eintraege: [],
+        aufgehobeneSperren: liste.filter((e) => e.art === "sperre").length,
+      };
+      const identitaetsbestaetigung = {
+        bestaetigt: true,
+        mandantId: genehmigung.antrag.mandantId,
+        berechtigtePersonId: genehmigung.antrag.berechtigtePersonId,
+        primaerKanal: genehmigung.antrag.primaerKanal,
+        bestaetigungsKanal: genehmigung.antrag.bestaetigungsKanal,
+        zweiterKontaktwegBestaetigt: true,
+        bestaetigtAm: genehmigung.antrag.bestaetigtAm,
+        bestaetigungsRef: genehmigung.antrag.bestaetigungsRef,
+        kontaktBindungHash: genehmigung.kontaktBindungHash,
+      };
+      const zulaessigerLoeschtermin = {
+        aktivdatenAm: genehmigung.zulaessigAm,
+        bezugAktivdaten: "wirksames_vertragsende",
+        zielTageAktivdaten: S9_AKTIVDATEN_LOESCHZIEL_TAGE,
+        sicherungenAm: nachweis ? s9PlusTage(nachweis.am, S9_SICHERUNG_LOESCHZIEL_TAGE) : null,
+        bezugSicherungen: "produktive_loeschung",
+        zielTageSicherungen: S9_SICHERUNG_LOESCHZIEL_TAGE,
+      };
+      const loeschumfang = {
+        art: "datenraum_vollstaendig",
+        beschreibung: nachweis ? nachweis.umfang : "Datenraum (nach separater Freigabe und Aufbewahrungsprüfung)",
+        nebenablagenErhalten: true,
+      };
 
       return {
         raum,
@@ -1123,6 +1349,13 @@ export function erstelleS9AblageQuelle(store, { ankerOpt = { mitAnker: true } } 
           bestaetigungsRef: genehmigung.antrag.bestaetigungsRef,
         },
         nachweis,
+        regelstand,
+        aufbewahrungspruefung,
+        loeschsperren,
+        identitaetsbestaetigung,
+        zulaessigerLoeschtermin,
+        loeschumfang,
+        vollzugsnachweis,
       };
     } catch {
       return null;

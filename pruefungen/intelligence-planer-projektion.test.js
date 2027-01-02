@@ -170,8 +170,8 @@ describe("2. Lesezugriffe der Rechenkette ⊆ Positivliste (Drift)", { timeout: 
       for (const x of t.matchAll(/(?:import|export)[^"';]*?from\s*["'](\.{1,2}\/[^"']+)["']/g)) offen.push(new URL(x[1], new URL(f, wurzel)).href.slice(wurzel.href.length));
     }
     expect(gesehen.size).toBeGreaterThan(30);
-    /* Sicht, Schreibrecht, Mitteilungen, Aufbewahrung (dafür sind die Felder da) und die Datei mit der Liste selbst. */
-    const OHNE = new Set(["server/lib/sicht.mjs", "server/lib/rechte.mjs", "server/lib/mitteilungen.mjs", "server/lib/aufbewahrung.mjs", "server/lib/engine/planer-uebernahme.mjs"]);
+    /* Sicht, Schreibrecht, Mitteilungen, Aufbewahrung und ihre Frist-Metadaten (dafür sind die Felder da) und die Datei mit der Liste selbst. */
+    const OHNE = new Set(["server/lib/sicht.mjs", "server/lib/rechte.mjs", "server/lib/mitteilungen.mjs", "server/lib/aufbewahrung.mjs", "server/lib/betrieb-fristen.mjs", "server/lib/engine/planer-uebernahme.mjs"]);
     const treffer = {};
     for (const f of [...gesehen].filter((x) => !OHNE.has(x))) {
       const t = readFileSync(new URL(f, wurzel), "utf8");   // roh, auch Kommentare: im Zweifel ein Treffer mehr
@@ -400,7 +400,7 @@ describe("5. Abgeschlossener Monat: eingefrorenes Ist ohne Personalnummer (Revie
        selbst (isteinfrieren: Lohnarten, Stempel ohne Eintritt) — keiner im Rechenweg aufgerufen (Aufzeichnung oben). Ein neues Modul hier ⇒
        neu entscheiden, ob das Feld zurück in FADEN_FELDER muss. */
     expect(treffer).toEqual({
-      einstempeln: ["server/lib/aufbewahrung.mjs", "server/lib/istdaten.mjs", "server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs",
+      einstempeln: ["server/lib/aufbewahrung.mjs", "server/lib/betrieb-fristen.mjs", "server/lib/istdaten.mjs", "server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs",
         "server/lib/stempelintegritaet.mjs", "server/lib/zeiterfassung.mjs"],
       lohnarten: ["server/lib/isteinfrieren.mjs"] });
   });

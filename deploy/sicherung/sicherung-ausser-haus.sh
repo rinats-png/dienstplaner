@@ -14,7 +14,9 @@
 #    3. ablage-sicherung pruefen
 #    4. restic backup (Tags: centric, datum=…, bild=sha256:…)
 #    5. restic forget <Regel> --prune — RESTIC_AUFBEWAHRUNG: ist (Vorgabe) = --keep-daily 7 --keep-weekly 4
-#       --keep-monthly 12; hoechstalter = --keep-within-daily 14d --keep-within-weekly 60d (S-2, nach Freigabe)
+#       --keep-monthly 12; hoechstalter = --keep-within-daily 14d --keep-within-weekly 60d (S-2, nach Freigabe);
+#       opt-in CENTRIC_RESTIC_STAFFEL=variante1 (S-9 Block 6.1, erst nach S-2-Erstfreigabe) =
+#       --keep-daily 14 --keep-within-weekly 18d (0 monatliche Kundensnapshots).
 #    6. restic check --read-data-subset 5%
 #    6a lokale Kopie verschlüsseln (S-6, nur mit LOKAL_VERSCHLUESSELN=ja; Klartext erst nach Gegenprobe weg)
 #    7. lokale Kopien bis auf LOKAL_BEHALTEN löschen (Verzeichnisse und .tar.gpg je für sich);
@@ -80,6 +82,19 @@ status_schreiben() {
 
 konfig_pruefen
 aufbewahrung_optionen
+# S-9 Block 6.1 (Betreiberentscheidung 01.01.2027): opt-in Sicherungsstaffel Variante 1.
+# Die Altregel aus gemeinsam.sh bleibt unverändert Vorgabe, bis S-2 ausdrücklich freigegeben ist.
+STAFFEL_MODUS="${CENTRIC_RESTIC_STAFFEL:-}"
+if [[ -n "$STAFFEL_MODUS" ]]; then
+  case "$STAFFEL_MODUS" in
+    variante1)
+      AUFBEWAHRUNG_OPTS=(--keep-daily 14 --keep-within-weekly 18d)
+      ;;
+    *)
+      abbruch_konfig "CENTRIC_RESTIC_STAFFEL muss leer oder variante1 sein (erhalten: $STAFFEL_MODUS)"
+      ;;
+  esac
+fi
 STATUS_DATEI="$STATUS_VERZEICHNIS/status.json"
 LETZTE_DATEI="$STATUS_VERZEICHNIS/letzte-erfolgreiche.json"
 
@@ -90,6 +105,11 @@ LOG="$STATUS_VERZEICHNIS/log/sicherung-$(date -u +%Y%m%dT%H%M%SZ).log"
 log_umleiten "$LOG"
 logs_ausduennen
 log "Sicherung außer Haus beginnt (Bild ${CENTRIC_PROD_IMAGE##*@}, Host-Kennung $RESTIC_HOST)"
+if [[ "$STAFFEL_MODUS" == "variante1" ]]; then
+  log "Aufbewahrungsstaffel Variante 1 aktiv (CENTRIC_RESTIC_STAFFEL=variante1): ${AUFBEWAHRUNG_OPTS[*]} (0 monatliche Kundensnapshots; S-2-Opt-in)"
+else
+  log "Aufbewahrungsstaffel: $RESTIC_AUFBEWAHRUNG (${AUFBEWAHRUNG_OPTS[*]}) — Variante 1 erst nach S-2-Freigabe via CENTRIC_RESTIC_STAFFEL=variante1"
+fi
 ping_senden "$ALARM_PING_URL" "/start" || true
 
 # --- 0a. Altersgrenzen (W13 D-1) — VOR dem Backup, unabhängig vom Erfolg des Laufs ----------------

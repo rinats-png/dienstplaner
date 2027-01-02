@@ -27,6 +27,13 @@
 
    Keine Fachdaten: Die Spur ist ein Zugriffsprotokoll; im Vermerk der
    Nachfassliste fällt nur das Feld `herkunft` weg, der Eintrag bleibt.
+   Verbotene Inhalte (Block 2 #7/#8, Betreiberentscheidung 2027-01-01): keine
+   Geheimnisse, keine Tokens/Zugangscodes, keine Gesundheitsdaten (Art. 9 DSGVO)
+   und keine vollständigen Nachrichteninhalte.
+   Fristobergrenze: höchstens 30 Tage (`SPUR_TAGE = 30`, `SPUR_MAX_TAGE = 30`).
+   Lesezugriffe verlängern die Aufbewahrungsfrist ausdrücklich nicht.
+   Einzige Ausnahme für das Zurückhalten über die 30-Tage-Grenze hinaus:
+   eine laufende Sicherheitsuntersuchung (`untersuchungAktiv: true`).
    Ein Eintrag ohne gültiges `angelegt` behält sein Kürzel (fail-closed) und
    wird als „ohne Datum“ gezählt.
    ========================================================================== */
@@ -39,6 +46,19 @@ import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 
 export const VERMERK = "spurfrist:letzter";
+/** Feste Obergrenze der Spur-Aufbewahrung in Tagen (Block 2 #7/#8). */
+export const SPUR_MAX_TAGE = 30;
+/** Wirksame Spur-Frist in Tagen (nie über SPUR_MAX_TAGE). */
+const SPUR_FRIST_TAGE = Math.min(SPUR_TAGE, SPUR_MAX_TAGE);
+/** Inhalte, die in der Spur und im Herkunftsvermerk strikt ausgeschlossen sind. */
+export const SPUR_VERBOTENE_INHALTE = Object.freeze([
+  "geheimnisse",
+  "tokens",
+  "gesundheitsdaten",
+  "vollstaendigeNachrichten",
+]);
+/** Markierung: Lesezugriffe verlängern die Spurfrist nie. */
+export const SPUR_LESEN_VERLAENGERT_NICHT = true;
 
 /**
  * Der bisherige Weg aus der Betreiber-Lage, unverändert im Verhalten: mit 10 % Wahrscheinlichkeit je Aufruf die
@@ -64,7 +84,7 @@ const TAG_MS = 86400000;
 export async function herkunftKuerzen(store, { jetzt, trocken, abbruch = () => false }) {
   const erg = { faellig: 0, entfernt: 0, ohneDatum: 0, fehler: /** @type {string|null} */ (null) };
   if (abbruch()) return { ...erg, abgebrochen: true };
-  const grenze = jetzt.getTime() - SPUR_TAGE * TAG_MS;
+  const grenze = jetzt.getTime() - SPUR_FRIST_TAGE * TAG_MS;
   try {
     let abgebrochen = false;
     await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
@@ -99,10 +119,12 @@ export async function herkunftKuerzen(store, { jetzt, trocken, abbruch = () => f
 /**
  * Der tägliche Lauf. Wirft nie; Fehler stehen im Ergebnis und im Vermerk.
  * @param {any} store  Ablage „centric“ (für Nachfassliste und Vermerk)
- * @param {{ jetzt?: Date, regeln?: Record<string, any>, register?: any, anker?: any, abbruch?: () => boolean }} [o]  regeln nur für Prüfungen
+ * @param {{ jetzt?: Date, regeln?: Record<string, any>, register?: any, anker?: any, untersuchungAktiv?: boolean, abbruch?: () => boolean }} [o]  regeln nur für Prüfungen; untersuchungAktiv hält Einträge während einer Sicherheitsuntersuchung zurück
+ * @returns {Promise<{ abgebrochen?: boolean, untersuchungAktiv?: boolean, zeit: string, tage: number, spur: { faellig: number, geloescht: number, fehler: any, loescht: boolean, abgebrochen?: boolean }, herkunft: { faellig: number, entfernt: number, ohneDatum: number, fehler: any, loescht: boolean, abgebrochen?: boolean } }>}
  */
-export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, register = null, anker = null, abbruch = () => false } = {}) {
+export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCHREGELN, register = null, anker = null, untersuchungAktiv = false, abbruch = () => false } = {}) {
   const heute = heuteBerlin(jetzt);
+  const untersuchungSperrt = Boolean(untersuchungAktiv);
   let aktiveRegeln = regeln;
   try {
     const rrWirksam = regelregisterWirksam();
@@ -117,31 +139,35 @@ export async function spurFristLauf(store, { jetzt = new Date(), regeln = LOESCH
     aktiveRegeln = wirksameRegeln(regeln, registerStand, heute, { wirksam: rrWirksam, anker: ankerStand });
   } catch (e) {
     const fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160);
-    const vermerkFehler = { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+    const vermerkFehler = { zeit: jetzt.toISOString(), tage: SPUR_FRIST_TAGE,
       spur: { faellig: 0, geloescht: 0, fehler, loescht: false },
-      herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler, loescht: false } };
+      herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler, loescht: false },
+      ...(untersuchungSperrt ? { untersuchungAktiv: true } : {}) };
     try { await store.setJSON(VERMERK, vermerkFehler); } catch { /* der Lauf darf daran nicht scheitern */ }
     return vermerkFehler;
   }
-  const loeschtSpur = loeschtRegel(aktiveRegeln, "spur", heute);
-  const loeschtHerkunft = loeschtRegel(aktiveRegeln, "selbststartHerkunft", heute);
+  const loeschtSpur = !untersuchungSperrt && loeschtRegel(aktiveRegeln, "spur", heute);
+  const loeschtHerkunft = !untersuchungSperrt && loeschtRegel(aktiveRegeln, "selbststartHerkunft", heute);
   if (abbruch()) {
-    return { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+    return { zeit: jetzt.toISOString(), tage: SPUR_FRIST_TAGE,
       spur: { faellig: 0, geloescht: 0, fehler: null, loescht: loeschtSpur },
       herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler: null, loescht: loeschtHerkunft },
+      ...(untersuchungSperrt ? { untersuchungAktiv: true } : {}),
       abgebrochen: true };
   }
   const spur = await spurAufraeumen({ jetzt, trocken: !loeschtSpur, abbruch });
   if (spur.abgebrochen || abbruch()) {
-    return { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+    return { zeit: jetzt.toISOString(), tage: SPUR_FRIST_TAGE,
       spur: { ...spur, loescht: loeschtSpur },
       herkunft: { faellig: 0, entfernt: 0, ohneDatum: 0, fehler: null, loescht: loeschtHerkunft },
+      ...(untersuchungSperrt ? { untersuchungAktiv: true } : {}),
       abgebrochen: true };
   }
   const herkunft = await herkunftKuerzen(store, { jetzt, trocken: !loeschtHerkunft, abbruch });
-  const vermerk = { zeit: jetzt.toISOString(), tage: SPUR_TAGE,
+  const vermerk = { zeit: jetzt.toISOString(), tage: SPUR_FRIST_TAGE,
     spur: { ...spur, loescht: loeschtSpur },
     herkunft: { ...herkunft, loescht: loeschtHerkunft },
+    ...(untersuchungSperrt ? { untersuchungAktiv: true } : {}),
     ...(herkunft.abgebrochen ? { abgebrochen: true } : {}) };
   if (!herkunft.abgebrochen) {
     try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }

@@ -272,7 +272,15 @@ export function aktionenPlanung(k) {
            beim Speichern (Commit 4) — auch für Beschäftigte, deren Notruf
            vorher ohne E-Mail und Push blieb. */
         melde("Hilferuf erfasst. Er ist für die zuständigen Rollen in CENTRIC sichtbar.");
-        return { ...m, notrufe: [n, ...(m.notrufe || [])].slice(0, 200) };
+        /* S-9 Block 3: Die bisherige 200er-Grenze darf offene, unbestätigte oder
+           gesperrte Notrufmeldungen niemals verdrängen (nur abgeschlossene Einträge kürzen). */
+        const alleNotrufe = [n, ...(m.notrufe || [])];
+        const offenOderGeschuetzt = (x) => !x || !x.bestaetigt || x.loeschsperre === true || x.beweissicherung === true;
+        const geschuetzt = alleNotrufe.filter(offenOderGeschuetzt);
+        const abgeschlossen = alleNotrufe.filter((x) => !offenOderGeschuetzt(x));
+        const maxAbgeschlossen = Math.max(0, 200 - geschuetzt.length);
+        const behaltenSet = new Set([...geschuetzt, ...abgeschlossen.slice(0, maxAbgeschlossen)]);
+        return { ...m, notrufe: alleNotrufe.filter((x) => behaltenSet.has(x)) };
       }, "Notruf abgesetzt"),
 
       notrufBestaetigen: (id) => mUpd((m) => ({ ...m,

@@ -56,6 +56,7 @@
    ========================================================================== */
 
 import { demoFriststatus } from "./demo-friststatus.mjs";
+import { erstelleErstfreigabeHinweis } from "./s9-erstfreigabe-vorlage.mjs";
 import { createHash } from "node:crypto";
 import { planhistorieNachfuehren } from "./planhistorie.mjs";
 import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
@@ -110,6 +111,13 @@ export const modusAusUmgebung = datenschutzModus;
 
 /** Der feste Plan für In-App-Sicherungen. */
 export const SICHERUNGS_PLAN = Object.freeze({ neuesteBehalten: 20, taeglichTage: 14, woechentlichTage: 90, hoechstalterTage: 90 });
+/** Variante 1 (Betreiberentscheidung 01.01.2027): auch die 20 neuesten dürfen 30 Tage nicht überschreiten — außer der letzten prüfbar verwendbaren Sicherung. */
+export const SICHERUNGS_PLAN_VARIANTE_1 = Object.freeze({ neuesteBehalten: 20, taeglichTage: 14, woechentlichTage: 18, hoechstalterTage: 30, neuesteDeckeltHoechstalter: true });
+
+const sicherungExplizitUnbrauchbar = (meta) => !!meta && typeof meta === "object"
+  && (meta.verwendbar === false || meta.beschaedigt === true || meta.pruefstatus === "defekt" || meta.integritaet === "fehler");
+const sicherungNachweislichVerwendbar = (meta) => !!meta && typeof meta === "object"
+  && (meta.verwendbar === true || meta.integritaet === "ok" || meta.pruefstatus === "verified" || meta.pruefstatus === "geprueft");
 
 /** Wann entstand eine Sicherung? Metadaten zuerst, sonst die Marke (JJJJ-MM-TT-…). Ungültige Kalendertage (z. B. 2025-02-29) gelten als unbekannt. */
 function zeitVon(e) {
@@ -137,7 +145,10 @@ function zeitVon(e) {
  * ihres Kontingents behält (`behaltenTrotzAlter`). Nur zur Anzeige: In der
  * Vorschau wird gezählt und berichtet, gelöscht wird weiter nur `weg` und nur
  * im Modus „an“.
- * @returns {{ weg: string[], ohneAlter: string[], aelterAlsHoechstalter: string[], behaltenTrotzAlter: string[] }}
+ * @param {any} eintraege
+ * @param {Date} [jetzt]
+ * @param {any} [plan]
+ * @returns {{ weg: string[], ohneAlter: string[], aelterAlsHoechstalter: string[], behaltenTrotzAlter: string[], letzteVerwendbareGeschuetzt: string[], alterWarnung: boolean }}
  */
 export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_PLAN) {
   const t = jetzt.getTime();
@@ -145,6 +156,10 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
   const ohneAlter = [];
   const aelterAlsHoechstalter = [];
   const behaltenTrotzAlter = [];
+  const letzteVerwendbareGeschuetzt = [];
+  let alterWarnung = false;
+  const deckeltHoechstalter = plan && plan.neuesteDeckeltHoechstalter === true;
+  const schuetzeLetzte = deckeltHoechstalter && plan.letzteVerwendbareSchuetzen !== false;
   const nachKontingent = new Map();
   for (const e of eintraege) {
     const zeit = zeitVon(e);
@@ -161,13 +176,37 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
   }
   for (const liste of nachKontingent.values()) {
     liste.sort((a, b) => b.zeit - a.zeit);
+    let geschuetztKey = null;
+    if (schuetzeLetzte) {
+      const nichtDefekt = liste.filter((e) => !sicherungExplizitUnbrauchbar(e.meta));
+      const ausdruecklich = nichtDefekt.find((e) => sicherungNachweislichVerwendbar(e.meta));
+      const gewaehlt = ausdruecklich || nichtDefekt[0] || null;
+      geschuetztKey = gewaehlt ? gewaehlt.key : null;
+      if (!geschuetztKey && liste.some((e) => (t - e.zeit) / TAG_MS > plan.hoechstalterTage)) {
+        alterWarnung = true;
+      }
+    }
     const tage = new Set();
     const wochen = new Set();
     liste.forEach((e, i) => {
       const alterTage = (t - e.zeit) / TAG_MS;
       if (alterTage > plan.hoechstalterTage) aelterAlsHoechstalter.push(e.key);
-      if (i < plan.neuesteBehalten) { if (alterTage > plan.hoechstalterTage) behaltenTrotzAlter.push(e.key); return; }
-      if (alterTage > plan.hoechstalterTage) { weg.push(e.key); return; }
+      if (deckeltHoechstalter) {
+        if (alterTage > plan.hoechstalterTage) {
+          if (schuetzeLetzte && e.key === geschuetztKey) {
+            behaltenTrotzAlter.push(e.key);
+            letzteVerwendbareGeschuetzt.push(e.key);
+            alterWarnung = true;
+            return;
+          }
+          weg.push(e.key);
+          return;
+        }
+        if (i < plan.neuesteBehalten) return;
+      } else {
+        if (i < plan.neuesteBehalten) { if (alterTage > plan.hoechstalterTage) behaltenTrotzAlter.push(e.key); return; }
+        if (alterTage > plan.hoechstalterTage) { weg.push(e.key); return; }
+      }
       if (alterTage <= plan.taeglichTage) {
         const tag = new Date(e.zeit).toISOString().slice(0, 10);
         if (tage.has(tag)) weg.push(e.key); else tage.add(tag);
@@ -181,7 +220,7 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
       weg.push(e.key);
     });
   }
-  return { weg, ohneAlter, aelterAlsHoechstalter, behaltenTrotzAlter };
+  return { weg, ohneAlter, aelterAlsHoechstalter, behaltenTrotzAlter, letzteVerwendbareGeschuetzt, alterWarnung };
 }
 
 let laeuft = false;
@@ -191,7 +230,7 @@ let laeuft = false;
  * @param {object} store  Ablage „centric"
  * S-8: Gelöscht wird nur, was an einer bestätigten Regel hängt (loeschregeln.mjs); Vorläufiges wird gezählt und als
  * zurückgehalten vermerkt (`zurueckgehalten`, `sicherungenZurueckgehalten`, `regelnVorlaeufig`). `regeln` nur für Prüfungen.
- * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, register?: any, anker?: any, registerWirksam?: boolean, loeschwirkungFreigegeben?: boolean, pfeffer?: string, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
+ * @param {{ jetzt?: Date, spur?: boolean, modus?: string, regeln?: Record<string, any>, register?: any, anker?: any, registerWirksam?: boolean, loeschwirkungFreigegeben?: boolean, pfeffer?: string, sicherungsplan?: any, abbruch?: () => boolean }} [o]  modus: aus | vorschau | an
  */
 export async function datenschutzLauf(store, {
   jetzt = new Date(),
@@ -203,6 +242,7 @@ export async function datenschutzLauf(store, {
   registerWirksam = undefined,
   loeschwirkungFreigegeben = undefined,
   pfeffer = undefined,
+  sicherungsplan = SICHERUNGS_PLAN,
   abbruch = () => false,
 } = {}) {
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
@@ -224,12 +264,14 @@ export async function datenschutzLauf(store, {
     /* W205 (A-8): Anspruchsvermerke der Testbetriebe nach 12 Monaten (provisionierung.mjs). */
     testanspruchGeloescht: 0, testanspruchFaellig: 0, testanspruchZurueckgehalten: 0,
     /* W23-08 (B-08 / Beschluss Nr. 83): 14-Tage-Vorschau individuell erzeugter Demodaten (strikt vorschau). */
-    demoAltDaten: null };
+    demoAltDaten: null,
+    /* S-9 (§11): Konsolidierte Erstfreigabe-Kurzfassung (nur Zähler und Flags, keine Personendaten). */
+    s9ErstfreigabeHinweis: null };
   if (modus === "aus") return { ...vermerk, uebersprungen: true };
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, registerWirksam, loeschwirkungFreigegeben, pfeffer, abbruch });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, registerWirksam, loeschwirkungFreigegeben, pfeffer, sicherungsplan, abbruch });
   } finally { laeuft = false; }
 }
 
@@ -244,8 +286,13 @@ async function lauf(store, {
   registerWirksam = undefined,
   loeschwirkungFreigegeben = undefined,
   pfeffer = undefined,
+  sicherungsplan = SICHERUNGS_PLAN,
   abbruch = () => false,
 }) {
+  let sicherungenGesamt = 0;
+  let sicherungenAelter30Tage = 0;
+  let sicherungenAlterWarnung = false;
+  let sicherungenLetzteOk = true;
   const heute = heuteBerlin(jetzt);
   const loeschen = modus === "an";
   const rrWirksam = registerWirksam !== undefined ? Boolean(registerWirksam) : regelregisterWirksam();
@@ -433,7 +480,16 @@ async function lauf(store, {
           const meta = await store.getMetadata(b.key).catch(() => null);
           eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: (meta && meta.metadata) || {} });
         }
-        const plan0 = sicherungsPlan(eintraege, jetzt);
+        const plan0 = sicherungsPlan(eintraege, jetzt, sicherungsplan);
+        const planV1 = /** @type {any} */ (sicherungsplan) === SICHERUNGS_PLAN_VARIANTE_1
+          ? plan0
+          : sicherungsPlan(eintraege, jetzt, SICHERUNGS_PLAN_VARIANTE_1);
+        sicherungenGesamt += eintraege.length;
+        sicherungenAelter30Tage += planV1.aelterAlsHoechstalter.length;
+        if (planV1.alterWarnung || plan0.alterWarnung) sicherungenAlterWarnung = true;
+        if (eintraege.length > 0 && planV1.aelterAlsHoechstalter.length === eintraege.length && planV1.letzteVerwendbareGeschuetzt.length === 0) {
+          sicherungenLetzteOk = false;
+        }
         /* S-8: Vorlaufkopien nach ihrer Regel (S-3), alle übrigen nach der Regel der In-App-Sicherungen. */
         const istVorlauf = new Set(eintraege.filter((e) => kontingent(e.meta) === "vorlauf").map((e) => e.key));
         const erlaubt = (/** @type {string} */ k) => darf(istVorlauf.has(k) ? "vorlauf" : "inAppSicherungen");
@@ -445,7 +501,7 @@ async function lauf(store, {
         vermerk.sicherungenAelterHoechstalterBehalten += plan.behaltenTrotzAlter.length;
         if (!loeschen && plan.aelterAlsHoechstalter.length)
           await protokoll("loeschlauf", "system", "vorschau",
-            `${raum}: ${plan.aelterAlsHoechstalter.length} In-App-Sicherung(en) älter als ${SICHERUNGS_PLAN.hoechstalterTage} Tage`
+            `${raum}: ${plan.aelterAlsHoechstalter.length} In-App-Sicherung(en) älter als ${sicherungsplan.hoechstalterTage} Tage`
             + ` (davon ${plan.behaltenTrotzAlter.length} als neueste ihres Kontingents behalten)`);
         if (!loeschen) { vermerk.sicherungenFaellig += plan.weg.length; return; }
         for (const key of plan.weg) {
@@ -499,7 +555,7 @@ async function lauf(store, {
   /* 3d. W23-08 (B-08 / Beschluss Nr. 83): 14-Tage-Prüfung individuell erzeugter Demoräume.
          Bleibt strikt in „vorschau“, solange demoLoeschungFreigegeben() false ist — auch bei
          CENTRIC_DATENSCHUTZLAUF=an. Geteilte Demoräume (demo-*) und Nicht-Demo-Räume bleiben immer unberührt. */
-  const demoAltDaten = await demoAltDatenPruefen(store, { jetzt, abbruch, modus });
+  const demoAltDaten = await demoAltDatenPruefen(store, { jetzt, abbruch, modus, regeln: aktiveRegeln });
   vermerk.demoAltDaten = demoAltDaten;
   if (demoAltDaten.abgebrochen) { vermerk.abgebrochen = true; return vermerk; }
   if (demoAltDaten.faellig > 0 || demoAltDaten.ausgenommen.unlesbar > 0 || demoAltDaten.ausgenommen.ohneDatum > 0) {
@@ -514,6 +570,27 @@ async function lauf(store, {
     const sp = await spurAufraeumen({ jetzt, abbruch });
     if (sp && sp.abgebrochen) { vermerk.abgebrochen = true; return vermerk; }
   }
+
+  /* 5. Konsolidierte S-9-Erstfreigabe-Kurzfassung (§11, nur Zähler und Flags, zero PII). */
+  vermerk.s9ErstfreigabeHinweis = erstelleErstfreigabeHinweis({
+    laufErgebnis: vermerk,
+    sicherungen: {
+      gesamt: sicherungenGesamt,
+      faellig: vermerk.sicherungenFaellig,
+      geloescht: vermerk.sicherungenGeloescht,
+      zurueckgehalten: vermerk.sicherungenZurueckgehalten,
+      ohneAlter: vermerk.sicherungenOhneAlter,
+      aelterAls30Tage: sicherungenAelter30Tage,
+      aelterAls90Tage: vermerk.sicherungenAelterHoechstalter,
+      behaltenTrotzAlter: vermerk.sicherungenAelterHoechstalterBehalten,
+      letzteVerwendbareGesichert: sicherungenGesamt > 0 ? sicherungenLetzteOk : null,
+      alterWarnung: sicherungenAlterWarnung,
+    },
+    loeschsperren: {
+      anzahlAktiv: vermerk.zurueckgehalten.length + vermerk.sicherungenZurueckgehalten,
+    },
+    jetztIso: jetzt.toISOString(),
+  });
 
   try { await store.setJSON(VERMERK, vermerkBereinigen(vermerk)); } catch { /* der Lauf darf daran nicht scheitern */ }   // I13: Fehlertexte ohne Inhaltsausschnitt
   return vermerk;
@@ -657,17 +734,29 @@ async function demoMitgliedschaftenPruefen(store, raum, mitgliederNachRaum) {
  * und gemischte Mitgliedschaften bleiben garantiert unberührt. Ergebnisse enthalten nur Zähler und maskierte Kennungen.
  *
  * @param {any} store  Ablage „centric“
- * @param {{ jetzt?: Date|number, modus?: string, aufbewahrungTage?: number, abbruch?: () => boolean }} [o]
+ * @param {{ jetzt?: Date|number, modus?: string, aufbewahrungTage?: number, regeln?: Record<string, any>, abbruch?: () => boolean }} [o]
  */
-export async function demoAltDatenPruefen(store, { jetzt = new Date(), modus = "vorschau", aufbewahrungTage = DEMO_AUFBEWAHRUNG_TAGE, abbruch = () => false } = {}) {
+export async function demoAltDatenPruefen(store, { jetzt = new Date(), modus = "vorschau", aufbewahrungTage = DEMO_AUFBEWAHRUNG_TAGE, regeln = LOESCHREGELN, abbruch = () => false } = {}) {
   const freigegeben = demoLoeschungFreigegeben();
+  const demoRegel = regeln && typeof regeln === "object" && Object.prototype.hasOwnProperty.call(regeln, "individuelleDemo")
+    ? regeln.individuelleDemo
+    : null;
+  const demoRegelTag = Number.isFinite(jetzt instanceof Date ? jetzt.getTime() : Number(jetzt))
+    ? heuteBerlin(new Date(jetzt instanceof Date ? jetzt.getTime() : Number(jetzt)))
+    : undefined;
+  const demoRegelStatus = demoRegel ? regelStatus(demoRegel, demoRegelTag) : "fehlend";
+  const regelErlaubtLoeschung = loeschtRegel(regeln, "individuelleDemo", demoRegelTag);
   const ergebnis = {
     tage: Number(aufbewahrungTage),
     /* Auch bei künftiger Freigabe bleibt dieser Prüfhelfer rein lesend („vorschau“). */
     modus: "vorschau",
     loeschwirkungFreigegeben: freigegeben,
+    regelId: demoRegel && demoRegel.regelId ? String(demoRegel.regelId) : null,
+    regelStatus: demoRegelStatus,
+    regelErlaubtLoeschung,
+    loeschungErlaubt: modus === "an" && freigegeben && regelErlaubtLoeschung,
     friststatus: { zuordnungOffen: 0, zeitpunktOffen: 0, fristLaeuft: 0, wirkungGesperrt: 0,
-      buchGesperrt: 0, klassenfreigabeOffen: 0, pruefungOffen: 0 },
+      buchGesperrt: 0, klassenfreigabeOffen: 0, bereitZurLoeschung: 0, pruefungOffen: 0 },
     stichtag: "",
     geprueft: 0,
     behalten: 0,

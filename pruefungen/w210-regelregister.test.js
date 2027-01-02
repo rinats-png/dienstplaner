@@ -74,7 +74,9 @@ describe("W210 Antrag: Pflichtangaben und Grenzen", () => {
     expect(ok(antrag({ name: "plandaten", monate: 23 })).code).toBe("FRIST");
     for (const monate of [0, 601, 1.5, "12", -1]) expect(ok(antrag({ name: "stammdaten", monate })).code).toBe("FRIST");
     expect(ok(antrag({ name: "stammdaten", monate: 600 })).ok).toBe(true);
-    expect(ok(antrag({ name: "uebergaben", monate: 24 })).code).toBe("FRIST");
+    expect(ok(antrag({ name: "uebergaben", monate: 24 })).ok).toBe(true);
+    expect(ok(antrag({ name: "uebergaben", monate: 23 })).code).toBe("FRIST");
+    expect(ok(antrag({ name: "vorlauf", status: "vorlaeufig", rechtsgrundlage: undefined, monate: 24 })).code).toBe("FRIST");
   });
   it("A8 eine Änderung ohne Änderung (gleicher Status und gleiche Frist wie die wirksame Fassung) wird abgewiesen", () => {
     expect(ok(antrag({ name: "plandaten", status: "bestaetigt" })).code).toBe("KEINE_AENDERUNG");   // die Tafel sagt schon „bestätigt“
@@ -242,7 +244,9 @@ describe("W210 Review G1/G2: Vorschau ehrlich, Register prüft die Regeln der Fa
     expect(RR.registerPruefen(bauen("uebergaben", {}))).toEqual({ ok: true });
     expect(RR.registerPruefen(bauen("plandaten", { monate: 24 }))).toEqual({ ok: true });
     expect(RR.registerPruefen(bauen("plandaten", { monate: 12 })).ok).toBe(false);           // unter PLANDATEN_MINDEST
-    expect(RR.registerPruefen(bauen("uebergaben", { monate: 24 })).ok).toBe(false);          // keine Betriebsfrist
+    expect(RR.registerPruefen(bauen("uebergaben", { monate: 24 })).ok).toBe(true);
+    expect(RR.registerPruefen(bauen("uebergaben", { monate: 23 })).ok).toBe(false);          // unter PLANDATEN_MINDEST
+    expect(RR.registerPruefen(bauen("vorlauf", { monate: 24 })).ok).toBe(false);             // keine Betriebsfrist
     expect(RR.registerPruefen(bauen("uebergaben", { gueltigAb: "2026-12-20" })).ok).toBe(false);   // weniger als 30 Tage nach dem Beschluss
     expect(RR.registerPruefen(bauen("uebergaben", { gueltigAb: "2027-01-05" })).ok).toBe(true);    // genau 30 Tage
     expect(RR.registerPruefen(bauen("uebergaben", { rechtsgrundlage: { ...RECHT, geprueftAm: "2026-12-07" } })).ok).toBe(false);   // Prüftag nach dem Beschluss

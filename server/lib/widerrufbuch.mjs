@@ -91,6 +91,13 @@ import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { widerrufstandZuFuer, TOR_GRUND, widerrufstandRuecksprungSperren, widerrufstandRuecksprung, RUECKSPRUNG_GRUND,
   widerrufstandBuchGeschrieben, widerrufstandHinweis, widerrufstandLaufend } from "./widerrufstand-tor.mjs";
+import {
+  sperrmerkerMindestTage,
+  VOLLZUGSNACHWEIS_JAHRE,
+  SICHERHEITSPUFFER_TAGE,
+  RESTORE_NEBENABLAGEN,
+} from "./sicherungs-staffel.mjs";
+export { RESTORE_NEBENABLAGEN, VOLLZUGSNACHWEIS_JAHRE };
 
 export const BUCH_DATEI = "zugang-widerrufe.json";
 export const ANKER_SCHLUESSEL = "widerrufbuch:anker";
@@ -964,3 +971,142 @@ export function widerrufbuchVergessen() { zwischen = null; gesehen = null; lage.
 
 /** Ein gescheiterter Bucheintrag eines Aufrufers (z. B. verwalterSperren), der die Ablage schon gesperrt hat. */
 export function nachtragVermerken() { lage.nachtrag = true; }
+
+/* --------------------------------------------------------------------------
+   S-9 Block 6.3 / 6.4 — Aufbewahrungsmetadaten & Marker-Bewertung
+
+   Widerrufe bleiben wirksam, solange irgendein betroffener Zugangscode,
+   Verwalterschlüssel oder Token noch nutzbar oder aus einer Sicherung
+   wiederherstellbar sein könnte. Das Buch selbst ist strikt append-only;
+   die folgende Funktion bewertet rein lesend und gibt niemals Kennungen
+   oder Geheimnisse aus.
+   -------------------------------------------------------------------------- */
+
+export const WIDERRUFBUCH_AUFBEWAHRUNG = Object.freeze({
+  widerrufGiltSolangeNutzbarOderWiederherstellbar: true,
+  sperrmerkerPufferTage: SICHERHEITSPUFFER_TAGE,
+  vollzugsnachweisJahre: VOLLZUGSNACHWEIS_JAHRE,
+  erforderlichkeitsPruefung: true,
+  hashkettenRegel: "nur-praefix-mit-checkpoint",
+  mitteEntfernenErlaubt: false,
+  automatischesKuerzenErlaubt: false,
+  nebenablagen: RESTORE_NEBENABLAGEN,
+});
+
+const WB_TAG_MS = 24 * 60 * 60 * 1000;
+
+function istNebenablageKey(schluessel) {
+  if (typeof schluessel !== "string") return false;
+  return RESTORE_NEBENABLAGEN.some((muster) => {
+    const praefix = muster.endsWith("*") ? muster.slice(0, -1) : muster;
+    return schluessel.startsWith(praefix);
+  });
+}
+
+function dreiJahresFristErreicht(iso, jetztMs) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  if (!m) return false;
+  const ablaufMs = Date.UTC(Number(m[1]) + VOLLZUGSNACHWEIS_JAHRE, Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(ablaufMs) && jetztMs >= ablaufMs;
+}
+
+/**
+ * Reine Bewertung der Widerrufbuch-Marker (verändert nichts, gibt keine Schlüsselwerte zurück).
+ * - Betriebs- und Regime-Marker (`betriebe`, `regime`) werden niemals zur Entfernung freigegeben.
+ * - Zugangs- und Verwalter-Widerrufe bleiben wirksam, solange der Zugang/Token nutzbar oder
+ *   wiederherstellbar sein könnte oder Sicherungsauslauf + 30 Tage Puffer nicht belegt sind.
+ * - OP-09-Nebenablagen (`RESTORE_NEBENABLAGEN`) bleiben immer geschützt.
+ *
+ * @param {any} buch
+ * @param {{
+ *   belegteAuslaufTage?: number|null,
+ *   acronisBestaetigt?: boolean,
+ *   zugangPotenziellNutzbar?: boolean,
+ *   aktiveZugaenge?: Iterable<string>,
+ *   aktiveTokens?: Iterable<string>,
+ *   jetzt?: Date|string,
+ *   nichtKettenMetadaten?: Array<{ schluessel: string, erstelltAm: string, istNachweis?: boolean }>,
+ * }} [optionen]
+ */
+export function widerrufbuchMarkerBewertung(buch, {
+  belegteAuslaufTage = null,
+  acronisBestaetigt = false,
+  zugangPotenziellNutzbar = true,
+  aktiveZugaenge = [],
+  aktiveTokens = [],
+  jetzt = new Date(),
+  nichtKettenMetadaten = [],
+} = {}) {
+  const jetztMs = jetzt instanceof Date ? jetzt.getTime() : Date.parse(String(jetzt || ""));
+  const blockiertDurch = [];
+  const sperrmerkerTage = acronisBestaetigt === true ? sperrmerkerMindestTage(belegteAuslaufTage) : null;
+
+  if (!istMap(buch) || !istMap(buch.eintraege)) blockiertDurch.push("buch_ungueltig");
+  if (!Number.isFinite(jetztMs)) blockiertDurch.push("zeitbasis_ungueltig");
+  if (acronisBestaetigt !== true || sperrmerkerTage === null) {
+    blockiertDurch.push("sicherung_auslauf_unbelegt");
+  }
+  if (zugangPotenziellNutzbar !== false) {
+    blockiertDurch.push("zugang_oder_token_potenziell_nutzbar");
+  }
+
+  const aktivSet = new Set([
+    ...[...(aktiveZugaenge || [])].filter((x) => typeof x === "string"),
+    ...[...(aktiveTokens || [])].filter((x) => typeof x === "string"),
+  ]);
+
+  let behaltenZugaenge = 0;
+  let pruefbarZugaenge = 0;
+  let behaltenVerwalter = 0;
+  let pruefbarVerwalter = 0;
+  const dauerhaftBetriebe = istMap(buch?.betriebe) ? Object.keys(buch.betriebe).length : 0;
+  const dauerhaftRegime = istMap(buch?.regime) ? Object.keys(buch.regime).length : 0;
+
+  const kannBewerten = istMap(buch) && Number.isFinite(jetztMs) && sperrmerkerTage !== null && zugangPotenziellNutzbar === false;
+  for (const [k, v] of Object.entries(istMap(buch?.eintraege) ? buch.eintraege : {})) {
+    const ms = Date.parse(String(v?.am || ""));
+    const abgelaufen = kannBewerten && !aktivSet.has(k) && Number.isFinite(ms) && ((jetztMs - ms) / WB_TAG_MS) >= sperrmerkerTage;
+    if (abgelaufen) pruefbarZugaenge += 1;
+    else behaltenZugaenge += 1;
+  }
+  for (const [k, v] of Object.entries(istMap(buch?.verwalter) ? buch.verwalter : {})) {
+    const ms = Date.parse(String(v?.am || ""));
+    const abgelaufen = kannBewerten && !aktivSet.has(k) && Number.isFinite(ms) && ((jetztMs - ms) / WB_TAG_MS) >= sperrmerkerTage;
+    if (abgelaufen) pruefbarVerwalter += 1;
+    else behaltenVerwalter += 1;
+  }
+
+  const geschuetzteNebenablagen = [];
+  const entfernbareMetadaten = [];
+  for (const m of Array.isArray(nichtKettenMetadaten) ? nichtKettenMetadaten : []) {
+    if (!istMap(m) || typeof m.schluessel !== "string") continue;
+    if (istNebenablageKey(m.schluessel)) {
+      geschuetzteNebenablagen.push(m.schluessel);
+      continue;
+    }
+    if (!Number.isFinite(jetztMs) || sperrmerkerTage === null) continue;
+    const ms = Date.parse(String(m.erstelltAm || ""));
+    if (!Number.isFinite(ms) || ((jetztMs - ms) / WB_TAG_MS) < sperrmerkerTage) continue;
+    if (m.istNachweis === true && !dreiJahresFristErreicht(m.erstelltAm, jetztMs)) continue;
+    entfernbareMetadaten.push({
+      schluessel: m.schluessel,
+      erforderlichkeitsPruefung: true,
+    });
+  }
+
+  return {
+    automatischAusfuehren: false,
+    darfEntfernen: false,
+    mitteGeloescht: 0,
+    erforderlichkeitsPruefung: true,
+    vollzugsnachweisJahre: VOLLZUGSNACHWEIS_JAHRE,
+    sperrmerkerMindestTage: sperrmerkerTage,
+    blockiertDurch: [...new Set(blockiertDurch)],
+    zugaenge: { behalten: behaltenZugaenge, pruefbarNachFreigabe: pruefbarZugaenge },
+    verwalter: { behalten: behaltenVerwalter, pruefbarNachFreigabe: pruefbarVerwalter },
+    dauerhaftGeschuetzt: { betriebe: dauerhaftBetriebe, regime: dauerhaftRegime },
+    geschuetzteNebenablagen,
+    entfernbareMetadaten,
+    nebenablagenPraefixe: RESTORE_NEBENABLAGEN,
+  };
+}

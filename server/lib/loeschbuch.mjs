@@ -76,6 +76,13 @@ import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { anwendungVermerken, angewandtSeit, leseFolgeVon } from "./anwendungsfolge.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import {
+  sperrmerkerMindestTage,
+  VOLLZUGSNACHWEIS_JAHRE,
+  SICHERHEITSPUFFER_TAGE,
+  RESTORE_NEBENABLAGEN,
+} from "./sicherungs-staffel.mjs";
+export { RESTORE_NEBENABLAGEN, VOLLZUGSNACHWEIS_JAHRE };
 
 export const LOESCHBUCH_DATEI = "loeschungen.json";
 export const AUSNAHME_DATEI = "loeschbuch-ausnahmen.json";
@@ -1160,4 +1167,155 @@ export async function markenErsteinschaltung(store) {
   if (r.ok !== true) return { grund: r.grund };
   await store.setJSON(LOESCHBUCH_MARKEN_NEU, { fassung: 1 });
   return { entfernt: r.entfernt };
+}
+
+/* --------------------------------------------------------------------------
+   S-9 Block 6.3 / 6.4 — Aufbewahrungsmetadaten & kettenfester Bereinigungsplan
+
+   Keine Löschung mitten aus einer Hashkette: Nur ein zusammenhängender,
+   über Checkpoint (n + MAC) verankerter Präfix oder abgelaufene
+   Nicht-Ketten-Metadaten dürfen zur Prüfung vorgeschlagen werden — erst
+   wenn Sicherungsauslauf + 30-Tage-Puffer belegt sind. Vollzugsnachweise
+   bleiben 3 Jahre mit Erforderlichkeitsprüfung erhalten. OP-09-Nebenablagen
+   werden niemals als Bereinigungskandidat ausgewiesen.
+   -------------------------------------------------------------------------- */
+
+export const LOESCHBUCH_AUFBEWAHRUNG = Object.freeze({
+  vollzugsnachweisJahre: VOLLZUGSNACHWEIS_JAHRE,
+  erforderlichkeitsPruefung: true,
+  sperrmerkerPufferTage: SICHERHEITSPUFFER_TAGE,
+  hashkettenRegel: "nur-praefix-mit-checkpoint",
+  mitteEntfernenErlaubt: false,
+  automatischesKuerzenErlaubt: false,
+  nebenablagen: RESTORE_NEBENABLAGEN,
+});
+
+const TAG_MS = 24 * 60 * 60 * 1000;
+
+function istNebenablageSchluessel(schluessel) {
+  if (typeof schluessel !== "string") return false;
+  return RESTORE_NEBENABLAGEN.some((muster) => {
+    const praefix = muster.endsWith("*") ? muster.slice(0, -1) : muster;
+    return schluessel.startsWith(praefix);
+  });
+}
+
+function nachweisFristErreicht(tagIso, jetztMs) {
+  if (!TAG.test(String(tagIso || ""))) return false;
+  const teile = String(tagIso).slice(0, 10).split("-").map(Number);
+  if (teile.length !== 3 || !teile.every(Number.isFinite)) return false;
+  const ablaufMs = Date.UTC(teile[0] + VOLLZUGSNACHWEIS_JAHRE, teile[1] - 1, teile[2]);
+  return Number.isFinite(ablaufMs) && jetztMs >= ablaufMs;
+}
+
+/**
+ * Reiner, kettenfester Bereinigungsplan für das Löschbuch (verändert nichts).
+ * Garantiert:
+ * - Es werden NIE mittlere Einträge einer Hashkette entfernt.
+ * - Ein Kettenpräfix kommt nur in Betracht, wenn ein gültiger Checkpoint (`checkpointBisN` + `checkpointMac`)
+ *   vorliegt, `acronisBestaetigt === true` und `belegteAuslaufTage` gesetzt sind (Puffer +30 d),
+ *   und jeder Eintrag im Präfix zusätzlich die 3-Jahres-Frist für Vollzugsnachweise erreicht hat.
+ * - OP-09-Nebenablagen (`RESTORE_NEBENABLAGEN`) bleiben immer geschützt.
+ *
+ * @param {any} buch
+ * @param {{
+ *   belegteAuslaufTage?: number|null,
+ *   acronisBestaetigt?: boolean,
+ *   checkpointBisN?: number,
+ *   checkpointMac?: string|null,
+ *   jetzt?: Date|string,
+ *   nichtKettenMetadaten?: Array<{ schluessel: string, erstelltAm: string, istNachweis?: boolean }>,
+ * }} [optionen]
+ */
+export function loeschbuchBereinigungsPlan(buch, {
+  belegteAuslaufTage = null,
+  acronisBestaetigt = false,
+  checkpointBisN = 0,
+  checkpointMac = null,
+  jetzt = new Date(),
+  nichtKettenMetadaten = [],
+} = {}) {
+  const jetztMs = jetzt instanceof Date ? jetzt.getTime() : Date.parse(String(jetzt || ""));
+  const eintraege = istMap(buch) && Array.isArray(buch.eintraege) ? buch.eintraege : null;
+  const blockiertDurch = [];
+  const sperrmerkerTage = acronisBestaetigt === true ? sperrmerkerMindestTage(belegteAuslaufTage) : null;
+
+  if (!eintraege) blockiertDurch.push("buch_ungueltig");
+  if (!Number.isFinite(jetztMs)) blockiertDurch.push("zeitbasis_ungueltig");
+  if (acronisBestaetigt !== true || sperrmerkerTage === null) {
+    blockiertDurch.push("sicherung_auslauf_unbelegt");
+  }
+
+  let checkpointGueltig = false;
+  if (eintraege && Number.isInteger(checkpointBisN) && checkpointBisN > 0) {
+    if (checkpointBisN > eintraege.length || typeof checkpointMac !== "string" || !HEX64.test(checkpointMac)) {
+      blockiertDurch.push("checkpoint_ungueltig");
+    } else {
+      const ankerEintrag = eintraege[checkpointBisN - 1];
+      if (!istMap(ankerEintrag) || ankerEintrag.n !== checkpointBisN || ankerEintrag.mac !== checkpointMac) {
+        blockiertDurch.push("checkpoint_mac_abweichung");
+      } else {
+        checkpointGueltig = true;
+      }
+    }
+  } else {
+    blockiertDurch.push("checkpoint_fehlt");
+  }
+
+  /* Zusammenhängender Präfix: bricht beim ersten nicht berechtigten Eintrag ab (nie Mitte entfernen). */
+  let praefixBisN = 0;
+  let praefixMac = null;
+  if (eintraege && Number.isFinite(jetztMs) && sperrmerkerTage !== null && checkpointGueltig) {
+    for (let i = 0; i < checkpointBisN; i += 1) {
+      const e = eintraege[i];
+      if (!istMap(e) || e.n !== i + 1 || !TAG.test(String(e.am || "")) || !HEX64.test(String(e.mac || ""))) break;
+      const eMs = Date.parse(`${String(e.am).slice(0, 10)}T00:00:00.000Z`);
+      if (!Number.isFinite(eMs)) break;
+      const alterTage = (jetztMs - eMs) / TAG_MS;
+      if (alterTage < sperrmerkerTage) break;
+      /* Alle Löschbuch-Einträge dokumentieren Löschvollzug (3 Jahre + Erforderlichkeitsprüfung). */
+      if (!nachweisFristErreicht(e.am, jetztMs)) break;
+      praefixBisN = e.n;
+      praefixMac = e.mac;
+    }
+  }
+
+  const geschuetzteNebenablagen = [];
+  const entfernbareMetadaten = [];
+  for (const m of Array.isArray(nichtKettenMetadaten) ? nichtKettenMetadaten : []) {
+    if (!istMap(m) || typeof m.schluessel !== "string") continue;
+    if (istNebenablageSchluessel(m.schluessel)) {
+      geschuetzteNebenablagen.push(m.schluessel);
+      continue;
+    }
+    if (!Number.isFinite(jetztMs) || sperrmerkerTage === null) continue;
+    const mMs = Date.parse(String(m.erstelltAm || ""));
+    if (!Number.isFinite(mMs)) continue;
+    const alterTage = (jetztMs - mMs) / TAG_MS;
+    if (alterTage < sperrmerkerTage) continue;
+    if (m.istNachweis === true && !nachweisFristErreicht(String(m.erstelltAm).slice(0, 10), jetztMs)) continue;
+    entfernbareMetadaten.push({
+      schluessel: m.schluessel,
+      erforderlichkeitsPruefung: true,
+    });
+  }
+
+  const gesamt = eintraege ? eintraege.length : 0;
+  return {
+    automatischAusfuehren: false,
+    darfKuerzen: praefixBisN > 0 && blockiertDurch.length === 0,
+    hashkettenRegel: "nur-praefix-mit-checkpoint",
+    mitteGeloescht: 0,
+    erforderlichkeitsPruefung: true,
+    vollzugsnachweisJahre: VOLLZUGSNACHWEIS_JAHRE,
+    sperrmerkerMindestTage: sperrmerkerTage,
+    blockiertDurch: [...new Set(blockiertDurch)],
+    praefixBisN,
+    praefixMac,
+    kandidatenAnzahl: praefixBisN,
+    behaltenAnzahl: Math.max(0, gesamt - praefixBisN),
+    geschuetzteNebenablagen,
+    entfernbareMetadaten,
+    nebenablagenPraefixe: RESTORE_NEBENABLAGEN,
+  };
 }
