@@ -139,8 +139,8 @@ export function geminiAktivierungsVorpruefung(env = {}) {
   } else if (!status.authentifiziert) {
     hinweise.push("API-Schlüssel ist formal hinterlegt, aber offline nicht authentifiziert (kein bezahlter Aufruf erfolgt).");
   }
-  if (status.globalPseudonymisiertFreigegeben) {
-    hinweise.push("gemini_generate läuft im Modus global_pseudonymisiert (0 Klarnamen; API-Call-Logging in Google AI Studio deaktivieren).");
+  if (status.globalFreigabe) {
+    hinweise.push("gemini_generate läuft im Modus global_klarnamen_ohne_gesundheit (Klarnamen-ID-Pfad np-kn-1 ohne Pseudonymisierung; Gesundheitsdaten gesperrt; Interactions-API-Speicherung aus; 55 Tage Missbrauchsüberwachung; API-Call-Logging in Google AI Studio deaktivieren).");
   } else if (!status.euDatenresidenz) {
     hinweise.push("Kein EU-regionaler Vertex-AI-Endpunkt konfiguriert (europe-west3 mit CDPA/AVV empfohlen).");
   }
@@ -182,6 +182,8 @@ function dispatcherAusLaufzeit(laufzeit, env, jetzt) {
       protokoll: basisStatus.protokoll,
       region: basisStatus.region,
       euDatenresidenz: basisStatus.euDatenresidenz,
+      namensModus: basisStatus.namensModus,
+      klarnamenAktiv: basisStatus.klarnamenAktiv,
       paritaetOk: paritaet.ok,
     });
   }

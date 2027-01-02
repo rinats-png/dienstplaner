@@ -77,8 +77,8 @@ const KEY_A = `${RAUM_A}|0`;
 const KEY_B = `${RAUM_B}|0`;
 
 const PII_A = Object.freeze({
-  vorname: "Synthvoralpha",
-  nachname: "Synthnachalpha",
+  vorname: "Erna",
+  nachname: "Musterone",
   kuerzel: "SYA",
   email: "alpha.synth@example.invalid",
   telefon: "03099911122",
@@ -88,13 +88,13 @@ const PII_A = Object.freeze({
   notiz: "Diagnose J11",
   anschrift: "MusterstrasseAlpha 12",
   betriebName: "Synthetikhaus Alpha",
-  einheitName: "Wohnbereich AlphaNord",
+  einheitName: "Wohnbereich Nord",
   sonderdienst: "ZEBRAALPHA",
 });
 
 const PII_B = Object.freeze({
-  vorname: "Synthvorbeta",
-  nachname: "Synthnachbeta",
+  vorname: "Otto",
+  nachname: "Mustertwo",
   kuerzel: "SYB",
   email: "beta.synth@example.invalid",
   telefon: "03088822233",
@@ -104,7 +104,7 @@ const PII_B = Object.freeze({
   notiz: "Diagnose K52",
   anschrift: "MusterstrasseBeta 34",
   betriebName: "Synthetikhaus Beta",
-  einheitName: "Wohnbereich BetaSued",
+  einheitName: "Wohnbereich Sued",
   sonderdienst: "ZEBRABETA",
 });
 
@@ -288,8 +288,16 @@ function nettoAusSenke(senkeEvents, key) {
 function erwarteKeinPiiLeak(bodyText, pii, praefix, { raum, mandantId, erlaubteAliasPruefung = true, personenbezug = false } = {}) {
   const tag = praefix === "a" ? "alpha" : "beta";
   const verboten = [
-    pii.vorname,
-    pii.nachname,
+    ...(personenbezug ? [] : [
+      pii.vorname,
+      pii.nachname,
+      `Leitung${praefix}`,
+      `Chef${praefix}`,
+      `Planer${praefix}`,
+      `Steuer${praefix}`,
+      `Zweit${praefix}`,
+      `Kraft${praefix}`,
+    ]),
     pii.kuerzel,
     pii.email,
     pii.telefon,
@@ -299,14 +307,7 @@ function erwarteKeinPiiLeak(bodyText, pii, praefix, { raum, mandantId, erlaubteA
     pii.notiz,
     pii.anschrift,
     pii.betriebName,
-    pii.einheitName,
     pii.sonderdienst,
-    `Leitung${praefix}`,
-    `Chef${praefix}`,
-    `Planer${praefix}`,
-    `Steuer${praefix}`,
-    `Zweit${praefix}`,
-    `Kraft${praefix}`,
     `pers-lt-${tag}`,
     `pers-pl-${tag}`,
     `pers-${praefix}-01`,
@@ -481,10 +482,10 @@ describe("P27-W15 18-Funktionen-Matrix: Mock-EU Vertex, PII, Credits & Draft-Bad
     expect(ctx.produkt.limits.stand(KEY_A).credits.verbraucht).toBe(0);
   });
 
-  it("PII-Injektion (Klarname, E-Mail, IBAN) wird fuer alle 18 Funktionen mit 0 Transportaufrufen verworfen", async () => {
+  it("PII-Injektion (Gesundheit, E-Mail, IBAN) wird fuer alle 18 Funktionen mit 0 Transportaufrufen verworfen", async () => {
     const ctx = erzeugeTestUmgebung({ personJeStunde: { leitung: 100 } });
     const piiProben = [
-      ["Klarname", `Rueckfrage zu ${PII_A.vorname} ${PII_A.nachname}`],
+      ["Gesundheit", `Rueckfrage wegen ${PII_A.notiz}`],
       ["EMail", `Kontakt ueber ${PII_A.email}`],
       ["IBAN", `Auszahlung an ${PII_A.iban}`],
     ];

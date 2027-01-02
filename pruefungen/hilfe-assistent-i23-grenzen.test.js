@@ -132,6 +132,7 @@ describe("S10 Quelltext des Ordners", () => {
       "../../ablage.mjs",
       "../../bestand.mjs",
       "../../raumsperre.mjs",
+      "../../ki-loeschkontrolle.mjs",
       "../../schutz.mjs",
       "../../schalter.mjs",
       "../../ki-steuerung.mjs",

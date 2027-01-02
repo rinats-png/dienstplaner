@@ -30,7 +30,11 @@ import { erzeugeGeminiLaufzeit } from "./gemini-laufzeit.mjs";
 import { erzeugeSchluesselbund } from "../gateway/schluessel.mjs";
 import { erzeugeAudit } from "../gateway/audit.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
-import { NAMENSPOLITIK_WERTE } from "../gateway/namenspolitik.mjs";
+import {
+  NAMENSPOLITIK_WERTE,
+  KLARNAMEN_POLITIK_STANDARD,
+  GOOGLE_MISSBRAUCH_AUSNAHME,
+} from "../gateway/namenspolitik.mjs";
 import { parallelJeBetriebAufloesen } from "../gateway/limits.mjs";
 import { getStore } from "../../ablage.mjs";
 import {
@@ -52,6 +56,19 @@ const STANDARD_VERSIONEN = Object.freeze({ engine: "1.0", regelstand: "2026-12",
 export const GEMINI_NAMENSPOLITIK_STANDARD = Object.freeze({
   version: "np-1",
   ...NAMENSPOLITIK_WERTE,
+});
+
+export const GEMINI_KLARNAMEN_POLITIK_STANDARD = KLARNAMEN_POLITIK_STANDARD;
+
+export const GEMINI_KLARNAMEN_UEBERMITTLUNG_STANDARD = Object.freeze({
+  anbieter: GOOGLE_MISSBRAUCH_AUSNAHME.anbieter,
+  zeroTraining: true,
+  loeschfristTage: 7,
+  optionaleLogsAus: true,
+  optionaleFristTage: 7,
+  missbrauchsUeberwachungTage: GOOGLE_MISSBRAUCH_AUSNAHME.maxTage,
+  missbrauchsUeberwachungZweck: GOOGLE_MISSBRAUCH_AUSNAHME.zweck,
+  gesundheitEnthalten: false,
 });
 
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
@@ -222,6 +239,13 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     ? optionen.namenspolitik
     : GEMINI_NAMENSPOLITIK_STANDARD;
 
+  const klarnamenPolitik = Object.hasOwn(optionen, "klarnamenPolitik")
+    ? optionen.klarnamenPolitik
+    : GEMINI_KLARNAMEN_POLITIK_STANDARD;
+  const klarnamenUebermittlung = Object.hasOwn(optionen, "klarnamenUebermittlung")
+    ? optionen.klarnamenUebermittlung
+    : (klarnamenPolitik ? GEMINI_KLARNAMEN_UEBERMITTLUNG_STANDARD : undefined);
+
   const pilotBudgetSteuerung = Object.hasOwn(optionen, "pilotBudgetSteuerung")
     ? optionen.pilotBudgetSteuerung
     : erzeugeStandardPilotBudgetSteuerung({
@@ -241,6 +265,10 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     schalter,
     betriebAktiv,
     namenspolitik,
+    ...(klarnamenPolitik !== null && klarnamenPolitik !== undefined ? { klarnamenPolitik } : {}),
+    ...(klarnamenUebermittlung !== null && klarnamenUebermittlung !== undefined ? { klarnamenUebermittlung } : {}),
+    ...(optionen.klarnamenGate !== undefined ? { klarnamenGate: optionen.klarnamenGate } : {}),
+    ...(optionen.anbieterKlarnamenGate !== undefined ? { anbieterKlarnamenGate: optionen.anbieterKlarnamenGate } : {}),
     senke: optionen.senke,
     startStand: optionen.startStand,
     gesamtTagesCredits: optionen.gesamtTagesCredits,
@@ -287,6 +315,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     status: gate.status,
     gate,
     laufzeit,
+    namensModus: laufzeit.namensModus,
     gateway: laufzeit.gateway,
     hilfeGateway: laufzeit.hilfeGateway,
     limits: laufzeit.limits,

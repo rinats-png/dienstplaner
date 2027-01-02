@@ -669,7 +669,10 @@ describe("P21 — 5. EU-KI-VO: menschliche Aufsicht, Pseudonymisierung & Transpa
     expect(() => namenspolitikPruefen({ version: "np-1", sperrliste: "offen" })).toThrow();
 
     expect(GEMINI_DEV_API_DATENSCHUTZ).toMatchObject({
-      klarnamenZulaessig: false,
+      klarnamenZulaessig: true,
+      gesundheitsdatenZulaessig: false,
+      pseudonymisierungStandard: false,
+      interactionsApiSpeicherungAus: true,
       trainingMitDatenBeiPaidServices: false,
       kostenloseStufeFuerEwrZulaessig: false,
       anwendungSendetStoreFalse: false,

@@ -300,6 +300,11 @@ export function erzeugeGeminiLaufzeit(deps) {
     });
   }
 
+  const klarnamenAktiv = Boolean(deps.klarnamenPolitik && deps.klarnamenUebermittlung);
+  const anbieterKlarnamenGate = deps.anbieterKlarnamenGate !== undefined
+    ? deps.anbieterKlarnamenGate
+    : (klarnamenAktiv ? deps.klarnamenUebermittlung : undefined);
+
   const anbieter = erzeugeLiveAnbieter({
     env,
     konfig: {
@@ -307,6 +312,7 @@ export function erzeugeGeminiLaufzeit(deps) {
       monatsbudget: e.effektivesMonatsBudgetEuro,
       avv: e.avvOk ? { status: "bestaetigt", datum: e.avvDatum } : undefined,
     },
+    ...(anbieterKlarnamenGate !== undefined ? { klarnamenGate: anbieterKlarnamenGate } : {}),
     transport: transport || undefined,
     jetzt: deps.jetzt,
   });
@@ -343,6 +349,9 @@ export function erzeugeGeminiLaufzeit(deps) {
     betriebAktiv: deps.betriebAktiv,
     funktionenFreigegeben: deps.funktionenFreigegeben,
     namenspolitik: deps.namenspolitik,
+    ...(deps.klarnamenPolitik !== undefined ? { klarnamenPolitik: deps.klarnamenPolitik } : {}),
+    ...(deps.klarnamenUebermittlung !== undefined ? { klarnamenUebermittlung: deps.klarnamenUebermittlung } : {}),
+    ...(deps.klarnamenGate !== undefined ? { klarnamenGate: deps.klarnamenGate } : {}),
     ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     ...(deps.alarmHaken !== undefined ? { alarmHaken: deps.alarmHaken } : {}),
@@ -374,6 +383,9 @@ export function erzeugeGeminiLaufzeit(deps) {
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,
     namenspolitik: deps.namenspolitik,
+    ...(deps.klarnamenPolitik !== undefined ? { klarnamenPolitik: deps.klarnamenPolitik } : {}),
+    ...(deps.klarnamenUebermittlung !== undefined ? { klarnamenUebermittlung: deps.klarnamenUebermittlung } : {}),
+    ...(deps.klarnamenGate !== undefined ? { klarnamenGate: deps.klarnamenGate } : {}),
     ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     ...(typeof deps.aufrufProtokollSenke === "function" ? { aufrufProtokollSenke: deps.aufrufProtokollSenke } : {}),
@@ -391,6 +403,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     status,
     euResidenzOk,
     gateOffen,
+    namensModus: klarnamenAktiv ? "klarnamen" : "alias",
     registry,
     kostenrechner,
     kostenfenster,

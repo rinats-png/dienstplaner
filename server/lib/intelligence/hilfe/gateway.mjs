@@ -22,6 +22,7 @@ import { getStore } from "../../ablage.mjs";
 import { bestandLesen } from "../../bestand.mjs";
 import { betriebstag } from "../../betriebszeit.mjs";
 import { unterRaumsperre } from "../../raumsperre.mjs";
+import { erzeugeKiLoeschkontrolle, erzeugeKlarnamenGateAdapter } from "../../ki-loeschkontrolle.mjs";
 import { protokoll } from "../../schutz.mjs";
 import { kiNotschalterGreift } from "../../schalter.mjs";
 import { intelligenceErlaubt } from "../../ki-steuerung.mjs";
@@ -511,10 +512,21 @@ async function ladeProduktFuerProzess(env, optionen = undefined) {
     });
 
     const { faktenquelle, gegenrechnung } = erzeugeProzessFaktenUndGegenrechnung();
+    let klarnamenGate;
+    try {
+      const loeschkontrolle = erzeugeKiLoeschkontrolle({
+        store: kiLaufStore,
+        unterSperre: unterRaumsperre,
+      });
+      klarnamenGate = erzeugeKlarnamenGateAdapter(loeschkontrolle);
+    } catch {
+      klarnamenGate = () => ({ erlaubt: false, grund: "loeschkontrolle_nicht_verfuegbar" });
+    }
     const produkt = erzeugeProduktivesGeminiGateway({
       env,
       schluesselbund: bund,
       audit,
+      klarnamenGate,
       funktionenFreigegeben: BE02_FUNKTIONS_CODES,
       faktenquelle,
       gegenrechnung,

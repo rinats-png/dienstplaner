@@ -50,7 +50,8 @@ export const F13_TRANSPARENZ = tief({
   rechtlichGeprueft: false,
   personenScoring: false,
   autoUebernahme: false,
-  klarnamenZulaessig: false,
+  klarnamenZulaessig: true,
+  gesundheitsdatenZulaessig: false,
   hinweis: "Erfüllungsbericht und Variantenvergleich beruhen ausschließlich auf Zählwerten des Rechenkerns. Rechtlich nicht geprüft; keine Personenbewertung; keine automatische Übernahme.",
 });
 

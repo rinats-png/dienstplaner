@@ -109,6 +109,16 @@ const KLARNAMEN_FACHWOERTER = new Set([
   "änderung", "aenderung", "änderungen", "aenderungen", "konflikt", "konflikte", "befund", "befunde", "stufe", "stufen",
   "kennzahl", "kennzahlen", "stand", "grundlage", "liste", "übersicht", "uebersicht", "auswertung", "prüfung", "pruefung", "prüfliste", "pruefliste", "abschluss",
   "betroffen", "statt", "durch",
+  "neue", "neuer", "neues", "neuen", "geprüft", "geprueft", "geprüfte", "gepruefte", "geprüften", "geprueften", "geprüfter",
+  "aktuell", "aktuelle", "aktuellen", "aktueller", "bereit", "bereite", "bereitet", "berechnete", "berechneten",
+  "fehlend", "fehlende", "fehlenden", "zusätzliche", "zusaetzliche", "erhöht", "erhoeht", "erhöhte", "erhoehte",
+  "vergleich", "varianten", "einteilung", "einteilungen", "abschlussliste", "regelvorschlag", "regelzusammenfassung",
+  "zuschlagszuordnung", "vormonatsabweichung", "zeiterfassung", "pilot", "schichtfolge", "überlast", "ueberlast",
+  "besetzungsregel", "mitteilung", "status", "begründung", "begruendung", "warnung", "warnungen", "hinweise",
+  "dokument", "unterlagen", "monatsabschluss", "diensttausch", "wochenende", "feiertag", "ruhetage", "datenlage",
+  "einsatz", "planstand", "rahmen", "freigabe", "freigaben", "sperre", "sperren", "prüfbericht", "pruefbericht", "sachstand",
+  "ansicht", "heute", "morgen", "gestern", "stempeln", "einstempeln", "nutzen",
+  "diese", "dieser", "dieses", "diesen", "diesem", "planabschnitt", "planbild",
 ]);
 const PERSON_KONTEXT_WOERTER = new Set([
   "person", "mitarbeiter", "mitarbeiterin", "kandidat", "kandidatin", "ersatz", "ersatzperson",
@@ -138,6 +148,12 @@ export function unbekannteNamenVorhanden(text, erlaubt) {
       if (nk && !nk.includes(" ")) fach.add(nk);
     }
   }
+  const istFachToken = (klein) => {
+    if (fach.has(klein)) return true;
+    if (!klein.includes("-")) return false;
+    const teile = klein.split("-").filter(Boolean);
+    return teile.length >= 2 && teile.some((t) => fach.has(t));
+  };
   const tokens = [];
   for (const m of text.matchAll(WORT_TOKEN_RE)) {
     const wort = m[0];
@@ -176,7 +192,7 @@ export function unbekannteNamenVorhanden(text, erlaubt) {
       if (nach && naechster && (nach.klein === "und" || nach.klein === "oder")
         && naechster.gross && nurHorizontal(tokens[i + matchedLen - 1], nach) && nurHorizontal(nach, naechster)) {
         const len2 = spanPasst(i + matchedLen + 1);
-        if (len2 === 0 && !fach.has(naechster.klein)) return true;
+        if (len2 === 0 && !istFachToken(naechster.klein)) return true;
       }
       i += matchedLen;
       continue;
@@ -186,15 +202,15 @@ export function unbekannteNamenVorhanden(text, erlaubt) {
     if (nachTok && PERSON_KONTEXT_WOERTER.has(tok.klein) && nachTok.gross
       && /^[ \t:=-]+$/.test(text.slice(tok.ende, nachTok.start))) {
       const len = spanPasst(i + 1);
-      if (len === 0 && !fach.has(nachTok.klein) && !labels.has(nachTok.klein)) return true;
+      if (len === 0 && !istFachToken(nachTok.klein) && !labels.has(nachTok.klein)) return true;
     }
     if (tok.klein === "betroffen" && nachTok && nachTok.klein === "ist" && tokens[i + 2] && tokens[i + 2].gross
       && nurHorizontal(tok, nachTok) && nurHorizontal(nachTok, tokens[i + 2])) {
       const len = spanPasst(i + 2);
-      if (len === 0 && !fach.has(tokens[i + 2].klein) && !labels.has(tokens[i + 2].klein)) return true;
+      if (len === 0 && !istFachToken(tokens[i + 2].klein) && !labels.has(tokens[i + 2].klein)) return true;
     }
     if (tok.gross && nachTok && nachTok.gross && nurHorizontal(tok, nachTok)) {
-      if (!fach.has(tok.klein) && !fach.has(nachTok.klein)) return true;
+      if (!istFachToken(tok.klein) && !istFachToken(nachTok.klein)) return true;
     }
     i += 1;
   }

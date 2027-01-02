@@ -48,12 +48,17 @@ export const GEMINI_DEV_API_DATENSCHUTZ = tief({
   trainingMitDatenBeiPaidServices: false,
   kostenloseStufeFuerEwrZulaessig: false,
   anwendungSendetStoreFalse: false,
-  klarnamenZulaessig: false,
+  klarnamenZulaessig: true,
+  gesundheitsdatenZulaessig: false,
+  pseudonymisierungStandard: false,
+  interactionsApiSpeicherungAus: true,
+  namensModus: "klarnamen",
+  namensPolitikVersion: "np-kn-1",
   voraussetzungen: [
     "Paid Services über verknüpftes Cloud-Billing-Konto aktiv (Free Tier für EWR/CH/UK-Endnutzeranwendungen unzulässig).",
     "API-Call-Logging (Logs and Datasets) im Google-AI-Studio-Projekt deaktiviert und keine Datensatz-Spende aktiviert.",
     "Google Cloud Data Processing Addendum (CDPA/AVV) angenommen und über CENTRIC_KI_AVV_DATUM hinterlegt.",
-    "Ausschließlich pseudonymisierte Faktenpakete (0 Klarnamen, 0 personenbezogene Daten; fail-closed Alias- und Leckprüfung sowie explizite CENTRIC_GEMINI_GLOBAL_FREIGABE=ja).",
+    "Klarnamen-ID-Pfad (np-kn-1) für funktionsnotwendige Betriebsdaten ohne vorgeschaltete Pseudonymisierung; Krankheits- und Gesundheitsdaten sowie Kontakt-/Zugangsdaten ausnahmslos fail-closed gesperrt; Interactions-API-Speicherung aus; explizite CENTRIC_GEMINI_GLOBAL_FREIGABE=ja.",
     "Drittlandtransfer-Grundlage (EU-US Data Privacy Framework / SCCs, TIA) und Datenschutzinformation für Betriebe dokumentiert.",
     "Projekt-Ausgabenobergrenze, deaktivierte automatische Aufladung, getrennte Entwicklungsreserve und 10-Minuten-Kostenfenster eingerichtet.",
     "Für strenge EU-Datenresidenz oder Zero Data Retention (ZDR): Wechsel auf Vertex AI (vertex_gemini, Region europe-west3).",
@@ -123,13 +128,13 @@ export function geminiDeveloperApiBereitschaft(env = {}, jetzt = Date.now) {
       "GLOBAL_PSEUDONYM_FREIGABE",
       e.globalFreigabe ? "PASS" : "FAIL",
       e.globalFreigabe
-        ? "Explizite Freigabe global_pseudonymisiert aktiv (0 Klarnamen)."
+        ? "Explizite Freigabe CENTRIC_GEMINI_GLOBAL_FREIGABE=ja aktiv (Klarnamen-ID-Pfad np-kn-1 ohne Gesundheitsdaten, 55 Tage Missbrauchsüberwachung, kein ZDR)."
         : "CENTRIC_GEMINI_GLOBAL_FREIGABE=ja fehlt (Gate bleibt fail-closed zu).",
     ),
     punkt(
-      "KLARNAMEN_GESPERRT",
-      status.klarnamenGesperrt === true ? "PASS" : "FAIL",
-      "Pseudonymisierte Nutzlast-Schranke (0 Klarnamen) bleibt verbindlich aktiv.",
+      "KLARNAMEN_GESUNDHEITSSCHUTZ",
+      status.gesundheitsdatenGesperrt === true && status.interactionsSpeicherungAus === true ? "PASS" : "FAIL",
+      "Klarnamen-ID-Pfad (np-kn-1) ohne Pseudonymisierung; Krankheits- und Gesundheitsdaten ausnahmslos gesperrt; Interactions-API-Speicherung aus (55 Tage Missbrauchsüberwachung berücksichtigt).",
     ),
     punkt(
       "ANWENDUNG_STORE_FALSE",
