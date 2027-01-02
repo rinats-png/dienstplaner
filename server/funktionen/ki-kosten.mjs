@@ -1936,7 +1936,7 @@ export async function kiKostenPilotExportHandler(req, deps = {}) {
       });
     }
     const dateiname = sichererExportDateiname(
-      exportErg.dateiname || `ki-pilotbudget-${datumMarke}.json`,
+      ("dateiname" in exportErg && typeof exportErg.dateiname === "string" && exportErg.dateiname) || `ki-pilotbudget-${datumMarke}.json`,
       `ki-pilotbudget-${datumMarke}.json`,
     );
     const nutzlast = qa
