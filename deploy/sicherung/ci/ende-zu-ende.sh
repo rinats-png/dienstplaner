@@ -334,6 +334,8 @@ konfig "$T/konfig-fake.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
   "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
   "ZEITGRENZE_RESTIC=60" "ZEITGRENZE_CONTAINER=60"
 fehlerlauf t15-pruefen pruefen "$T/status" "$T/konfig-fake.env" FAKE_DOCKER=pruefen-fehler
+# T8 hat probe-status.json absichtlich auf fehler gesetzt; für t15-forget muss die Probe wieder bestanden sein.
+lauf t15-probe 0 "$SICH/wiederherstellung-probe.sh" "$KONFIG"
 for befehl in backup forget check; do
   fehlerlauf "t15-$befehl" "restic-$befehl" "$T/status" "$T/konfig-fake.env" FAKE_RESTIC=fehler "FAKE_BEFEHL=$befehl"
 done

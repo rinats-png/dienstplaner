@@ -1572,7 +1572,7 @@ export function AltplanUploadPanel({
 
   return (
     <section aria-labelledby={titelId} data-altplan-upload-panel>
-      <Card className="kachel-karte" style={{ padding: "var(--v4-abstand-5, 20px)", display: "grid", gap: "var(--v4-abstand-4, 16px)", color: "var(--v4-text)", borderRadius: "var(--v4-r-kachel, 24px)", minWidth: 0, maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere" }}>
+      <Card className="kachel-karte" style={{ padding: "var(--v4-abstand-5, 20px)", display: "grid", gap: "var(--v4-abstand-4, 16px)", color: "var(--v4-text)", minWidth: 0, maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere" }}>
         {/* Kopfzeile mit Status-Pille */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--v4-abstand-3, 12px)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)" }}>
