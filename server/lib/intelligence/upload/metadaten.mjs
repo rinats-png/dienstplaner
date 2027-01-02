@@ -548,6 +548,7 @@ export function pngMetadatenEntfernen(bytes) {
 /**
  * Erkennt JPEG oder PNG anhand der Magic Bytes und bereinigt Metadaten (fail-closed).
  * @param {unknown} bytes
+ * @returns {{ ok: boolean, format: any, bytes?: Uint8Array, entfernt?: any, entferntBytes?: number, originalGroesse?: number, ergebnisGroesse?: number, grund?: string }}
  */
 export function bildMetadatenBereinigen(bytes) {
   const schnapp = eingabeSchnappschuss(bytes);

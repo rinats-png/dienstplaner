@@ -147,6 +147,7 @@ function normalisiereGrenze(wert, standard, max) {
  * Fehlerhafte Grenzen (z. B. Kopfzeile oder Einzelzeile > maxBytes) werden
  * niemals still abgeschnitten, sondern explizit als `{ ok: false, code, ... }`
  * geliefert (fail closed).
+ * @param {{ kopfzeile?: any, zeilen?: any, maxBytes?: number, maxZeilen?: number, maxZellenProChunk?: number|null, format?: string, quelle?: string|null, startZeile?: number, zeilenNummern?: number[]|null, mandantId?: string|number|null }} [opts]
  */
 export function* erzeugeTabellenChunks({
   kopfzeile,
@@ -513,6 +514,7 @@ function zaehleDienstSpalten(kopf, aufbau, jahr) {
  * - Globale Duplikaterkennung (`personId|datum`) über Chunkgrenzen hinweg.
  * - Personenfreie Fehlerberichte je Chunk (`chunkFehler`).
  * - Idempotenz über optionales `idempotenzRegister` (`Set` / `{ has, add }`).
+ * @param {{ tabelle?: any, mandant?: any, sitzung?: any, heute?: any, jahr?: number|null, sperrliste?: any, maxBytes?: number, maxZeilen?: number, idempotenzRegister?: any, beiFehler?: string, onChunk?: any, sammleDetails?: boolean, format?: string, quelle?: string|null }} [opts]
  */
 export async function altplanTabelleInChunksVerarbeiten({
   tabelle,
@@ -1022,6 +1024,7 @@ export async function altplanTabelleInChunksVerarbeiten({
  * `personen.mjs#analysieren` mit globaler dateiinterner Dublettenprüfung
  * über Chunkgrenzen hinweg, exakten 1-basierten Datensatznummern, Idempotenz
  * und personenfreien Fehlerberichten je Chunk.
+ * @param {{ mandant?: any, kopfzeile?: any, zeilen?: any, heute?: any, zuordnung?: any, maxBytes?: number, maxZeilen?: number, idempotenzRegister?: any, beiFehler?: string, onChunk?: any }} [opts]
  */
 export function personalImportInChunks({
   mandant,

@@ -23,7 +23,7 @@ import { betreiberFaktorFrisch } from "../lib/betreiber-zweifaktor.mjs";
 import { bremse, herkunftErlaubt, kennungPerson, protokoll, zuVielAntwort } from "../lib/schutz.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
-import { leseSidecarKonfig, pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
+import { geladeneDailyZeit, leseSidecarKonfig, pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
 import {
   MANDANT_HASH_MUSTER,
   mandantHash24,
@@ -210,6 +210,7 @@ export async function betreiberDokBehandeln(req, optionen = {}) {
     const signatur = await pruefeClamAvSignaturFrische({
       dbDir: optionen.clamavDbDir,
       jetztMs,
+      geladeneDailyZeitFn: geladeneDailyZeit,
     });
 
     let globalNot;

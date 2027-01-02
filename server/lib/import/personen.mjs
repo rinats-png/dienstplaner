@@ -376,6 +376,7 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
 
     /* Dubletten: Personalnummer (mandantenintern) vor Name; Name und gleichwertige Nummer nur als Vorschlag.
        Gleicher Name führt bei abweichender oder fehlender Nummer NIE zu „neu", sondern zu „klären". */
+    /** @type {{ art: string, personId?: string, personIds?: string[], datensatz?: number } | null} */
     let dublette = null;
     let nummerKonflikt = false;
     const nrNorm = vergleich(werte.personalnummer);

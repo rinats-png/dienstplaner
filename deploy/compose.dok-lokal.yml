@@ -34,7 +34,6 @@ services:
     environment:
       CENTRIC_ALTPLAN_CLAMAV_HOST: "clamav"
       CENTRIC_ALTPLAN_CLAMAV_PORT: "3310"
-      CENTRIC_DOK_FAIL_CLOSED_SCANNER: "true"
       CENTRIC_ALTPLAN_OCR_URL: "http://ocr-lokal:8080/ocr"
 
   clamav:

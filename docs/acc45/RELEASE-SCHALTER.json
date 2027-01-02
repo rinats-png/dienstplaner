@@ -528,6 +528,10 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/individual-staffeln.mjs (P27-1: optionaler geschützter Server-Dateipfad für interne Individual-Staffeln, Default [] fail-closed)"
     },
+    "CENTRIC_RESTIC_STAFFEL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/datenschutzlauf.mjs, deploy/sicherung/gemeinsam.sh, deploy/sicherung/sicherung-ausser-haus.sh, deploy/sicherung/restic-loeschvorschau.sh (S-9 Block 6.1: leer = Standard 90d/20 bzw. RESTIC_AUFBEWAHRUNG=ist; variante1 = 30d gedeckelt / --keep-daily 14 --keep-within-weekly 18d als Opt-in nach S-2-Erstfreigabe; unbekannte Werte fail-closed auf Standard)"
+    },
     "CENTRIC_GESUND_CACHE_MS": {
       "klasse": "konfiguration"
     },

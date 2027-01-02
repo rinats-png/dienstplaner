@@ -46,7 +46,11 @@ aktuellen Sollwert und ihrer Zeichenzahl stehen in Abschnitt 3.
 > - `&&` sind zwei Zeichen. Ein `&` oder ein `;` statt `&&` startet das Skript **ohne** Prüfung.
 > - Erscheint `[1] …` (eine Zahl in Klammern) oder fehlt `&&`: **STOPP.** Befehl 3, Foto an Claude.
 > - Sollwert: genau 32 Zeichen tippen. Ein kürzerer Sollwert schwächt das Tor. Zählhilfe: 4 Blöcke zu 8 Zeichen,
->   `edad5e2b 0c6a9258 bee57851 2b366796` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
+<<<<<<< HEAD
+>   `4481f008 5d4d5310 d952a19e dace6121` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
+=======
+>   `93309614 85424e44 2ac3c2f4 c7700383` (ohne Leerzeichen tippen; Werte aus Abschnitt 3).
+>>>>>>> c1d6a98a6 (fix(release-a): bundle all round-1 CI fixes (TS, SC2119, NUL-regex, datenschutzlauf, dok-freigabe, compose, docs))
 > - Vor `Enter` zählen: Befehl 2 hat genau 88 Zeichen. V1 hat 110 Zeichen, V2 hat 124 Zeichen (Abschnitt 3).
 > - Empfohlen: zuerst **K1** tippen. K1 muss `1` zeigen. Zeigt K1 `0`: Befehl 2 nicht tippen.
 >   K1 erkennt einen verkürzten Sollwert nicht. Deshalb immer auch die Zeichen zählen.
@@ -79,10 +83,10 @@ sicher, dass sie zum Skript passen. Vergleichen Sie zusätzlich mit den Werten i
 
 | Wert | Soll |
 |---|---|
-| 32-Hex im Tor (Befehl 2, Kontrolle K1) | `edad5e2b0c6a9258bee578512b366796` |
-| Zeilen: `1254` | Kontrolle K2, erste Zahl |
-| Bytes: `47568` | Kontrolle K2, zweite Zahl |
-| SHA-256 (voll) | `edad5e2b0c6a9258bee578512b366796d4b85f52fb91bde0b4c51df147a1a4e7` |
+| 32-Hex im Tor (Befehl 2, Kontrolle K1) | `4481f0085d4d5310d952a19edace6121` |
+| Zeilen: `1255` | Kontrolle K2, erste Zahl |
+| Bytes: `47591` | Kontrolle K2, zweite Zahl |
+| SHA-256 (voll) | `4481f0085d4d5310d952a19edace6121c0e4f83bc15471c0a9319d06dcd79556` |
 | eingebettete inventur.sh | `d99207298c12` (Kopfzeile des Kurzprotokolls) |
 
 Befehle (Zeichenzahl bei 12-stelligem `<ref>`; in der Tabelle steht `\|` nur wegen der Tabellenschreibweise, tippen Sie `|`):
@@ -90,11 +94,11 @@ Befehle (Zeichenzahl bei 12-stelligem `<ref>`; in der Tabelle steht `\|` nur weg
 | Nr | Zeichen | Befehl | Wirkung |
 |---|---|---|---|
 | 1 | 113 | `s=$(curl -fsSL https://raw.githubusercontent.com/rinats-png/dienstplaner/<ref>/deploy/inventur-konsole.sh)` | lädt das Skript in die Variable `s` (keine Datei) |
-| K1 | 72 | `printf %s "$s" \| sha256sum \| grep -c '^edad5e2b0c6a9258bee578512b366796'` | optional: zeigt `1` (Treffer) oder `0` |
+| K1 | 72 | `printf %s "$s" \| sha256sum \| grep -c '^4481f0085d4d5310d952a19edace6121'` | optional: zeigt `1` (Treffer) oder `0` |
 | K2 | 23 | `printf %s "$s" \| wc -lc` | optional: zeigt Zeilen und Bytes |
-| 2 | 88 | `printf %s "$s" \| sha256sum \| grep -q '^edad5e2b0c6a9258bee578512b366796' && bash -c "$s"` | Tor + Ausführung: nur bei passender Prüfsumme läuft das Skript (Kurzprotokoll) |
-| V1 | 110 | `printf %s "$s" \| sha256sum \| grep -q '^edad5e2b0c6a9258bee578512b366796' && bash -c "$s" x --voll \| head -n 60` | nur auf Bitte: ausführlich, Zeilen 1–60 |
-| V2 | 124 | `printf %s "$s" \| sha256sum \| grep -q '^edad5e2b0c6a9258bee578512b366796' && bash -c "$s" x --voll \| tail -n +61 \| head -n 60` | nur auf Bitte: Zeilen 61–120 (weiter mit +121 usw.) |
+| 2 | 88 | `printf %s "$s" \| sha256sum \| grep -q '^4481f0085d4d5310d952a19edace6121' && bash -c "$s"` | Tor + Ausführung: nur bei passender Prüfsumme läuft das Skript (Kurzprotokoll) |
+| V1 | 110 | `printf %s "$s" \| sha256sum \| grep -q '^4481f0085d4d5310d952a19edace6121' && bash -c "$s" x --voll \| head -n 60` | nur auf Bitte: ausführlich, Zeilen 1–60 |
+| V2 | 124 | `printf %s "$s" \| sha256sum \| grep -q '^4481f0085d4d5310d952a19edace6121' && bash -c "$s" x --voll \| tail -n +61 \| head -n 60` | nur auf Bitte: Zeilen 61–120 (weiter mit +121 usw.) |
 | 3 | 7 | `unset s` | entfernt die Variable |
 
 <!-- KONSOLE-WERTE-ENDE -->

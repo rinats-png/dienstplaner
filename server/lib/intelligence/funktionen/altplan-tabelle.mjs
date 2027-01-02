@@ -247,7 +247,11 @@ function tagVon(zelle, jahr) {
   return w.wert ? { datum: w.wert, wtTxt } : null;
 }
 
-/** Kopfzeile prüfen: `{ aufbau, felder, tage }`, `{ grund }` (erkannt, aber nicht eindeutig) oder null (kein Kopf). */
+/** Kopfzeile prüfen: `{ aufbau, felder, tage }`, `{ grund }` (erkannt, aber nicht eindeutig) oder null (kein Kopf).
+ * @param {any[]} zeile
+ * @param {number|null} jahr
+ * @returns {{ grund?: string, aufbau?: string, transponiert?: boolean, felder?: Record<string, number>, tage?: any[], wtSp?: number, datumSpalte?: number, wochentagSpalte?: number, personenSpalten?: any[], ab?: number, kopfIdx?: number } | null}
+ */
 function kopfLesen(zeile, jahr) {
   const felder = {}, tage = [];
   let doppelt = false, ohneJahr = false, wtKonflikt = false;
@@ -413,6 +417,7 @@ function zeitSpanneLesen(roh) {
 /**
  * Analysiert ein einzelnes Schichtsegment strikt verankert auf Kürzel, Zeitspanne und optionale Pausenangabe.
  * Nachsätze wie `"F (06:00-14:00) Zusatz"` oder `"F (06:00-14:00)?"` werden NICHT still abgeschnitten (`verankert: false`).
+ * @returns {{ kuerzel: string, verankert: boolean, nurZeitbereich?: boolean, beginn?: string|null, ende?: string|null, ueberMitternacht?: boolean, endTagOffset?: number, dauerMinuten?: number|null, pauseMin?: number|null, zeitUngueltig?: boolean, pauseUngueltig?: boolean, pauseWiderspruch?: boolean } | null}
  */
 export function analysiereSchichtSegment(teilRoh) {
   const teil = zellBereinigen(teilRoh);
@@ -538,7 +543,8 @@ export function analysiereSchichtSegment(teilRoh) {
 
 /**
  * @param {unknown} tabelle Zeilen mit Zellen (erste gefundene Kopfzeile zählt)
- * @param {{ jahr?: number }} [o] Jahr für Tagesspalten ohne Jahreszahl — nur ausdrücklich genannt, nie aus der Uhr
+ * @param {{ jahr?: number|null, mitKopfIdx?: boolean }} [o] Jahr für Tagesspalten ohne Jahreszahl — nur ausdrücklich genannt, nie aus der Uhr
+ * @returns {{ status: string, grund?: string, aufbau?: string, kopfIdx?: number, zeilen?: any[], herkunft?: any[], uebersprungen?: any[], hinweise?: any[] }}
  */
 export function altplanZeilenAusTabelle(tabelle, o = {}) {
   if (!Array.isArray(tabelle)) return nichtErkannt("kopf");
@@ -550,6 +556,7 @@ export function altplanZeilenAusTabelle(tabelle, o = {}) {
     }
     return null;
   };
+  /** @type {{ grund?: string, aufbau?: string, transponiert?: boolean, felder?: Record<string, number>, tage?: any[], wtSp?: number, datumSpalte?: number, wochentagSpalte?: number, personenSpalten?: any[], ab?: number, kopfIdx?: number } | null} */
   let kopf = null, ab = 0, kopfIdx = -1;
   for (let i = 0; i < Math.min(tabelle.length, KOPF_SUCHE); i++) {
     const k = Array.isArray(tabelle[i]) ? kopfLesen(tabelle[i], jahr) : null;
@@ -1387,7 +1394,9 @@ export function legendeAusTabelle(tabelle, o = {}) {
 
 const scopeWertOk = (v) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= 128;
 
-/** Fail-closed Scopeschlüssel: ohne mandantId, standortId UND vorlageId gibt es KEINEN Schlüssel (kein globales Lernen!). */
+/** Fail-closed Scopeschlüssel: ohne mandantId, standortId UND vorlageId gibt es KEINEN Schlüssel (kein globales Lernen!).
+ * @param {{ mandantId?: any, standortId?: any, vorlageId?: any }} [o]
+ */
 export function zuordnungScopeSchluessel({ mandantId, standortId, vorlageId } = {}) {
   if (!scopeWertOk(mandantId) || !scopeWertOk(standortId) || !scopeWertOk(vorlageId)) return null;
   return JSON.stringify([mandantId.trim(), standortId.trim(), vorlageId.trim()]);
@@ -1521,6 +1530,7 @@ function blockBannerLesen(zeileInfos) {
   const texte = zeileInfos.map((x) => x.text).filter(Boolean);
   if (!texte.length) return null;
   const gesamt = texte.join(" | ").normalize("NFC");
+  /** @type {Record<string, any>} */
   const meta = {};
   const zr = zeitraumAusKontext([gesamt]);
   if (zr.jahr) meta.jahr = zr.jahr;
@@ -1583,6 +1593,9 @@ function ocrMehrdeutigGrund(rawCode, dIdx) {
   return null;
 }
 
+/**
+ * @returns {{ typ: string, datum?: string, wtTxt?: string|null, tag?: number, monat?: number, wt?: number, text?: string, tagHint?: string|null } | null}
+ */
 function spaltenDatumKandidat(info, kontext, tagHint = null) {
   if (info.datumObj) return { typ: "datum", datum: info.datumObj, ...(tagHint ? { wtTxt: tagHint } : {}) };
   const t = zellBereinigen(info.text);
@@ -1658,17 +1671,6 @@ function dienstartenIndex(dienstarten) {
   return map;
 }
 
-/**
- * Mehrblock-fähige, deterministische Analyse einer Tabelle (Listen, Personen×Tage-Matrizen,
- * transponierte Tage×Personen-Matrizen, Wochenpläne, mehrzeilige/versetzte Köpfe, Legenden,
- * Wochentags-Gegenprüfung, Nacht-/Teildienste, Mehrfachschichten, Personenabgleich & Scoped Mappings).
- * @param {unknown} tabelle
- * @param {{
- *   jahr?: number, monat?: number, kw?: number, dateiname?: string, format?: string, blatt?: string, seite?: number,
- *   dienstarten?: any[], personen?: any[], mappings?: any, mandantId?: string, standortId?: string, vorlageId?: string,
- *   maxKopfSuche?: number,
- * }} [o]
- */
 function spaltenBuchstaben(index0) {
   let n = index0 + 1;
   let out = "";
@@ -1719,6 +1721,17 @@ function tabelleMitZellFarben(tabelle, zellFarben, opt = {}) {
   });
 }
 
+/**
+ * Mehrblock-fähige, deterministische Analyse einer Tabelle (Listen, Personen×Tage-Matrizen,
+ * transponierte Tage×Personen-Matrizen, Wochenpläne, mehrzeilige/versetzte Köpfe, Legenden,
+ * Wochentags-Gegenprüfung, Nacht-/Teildienste, Mehrfachschichten, Personenabgleich & Scoped Mappings).
+ * @param {unknown} tabelle
+ * @param {{
+ *   jahr?: number, monat?: number, kw?: number, dateiname?: string, format?: string, blatt?: string, seite?: number,
+ *   dienstarten?: any[], personen?: any[], mappings?: any, mandantId?: string, standortId?: string, vorlageId?: string,
+ *   maxKopfSuche?: number,
+ * }} [o]
+ */
 export function altplanStrukturAusTabelle(tabelle, o = {}) {
   const format = o.format || "tabelle";
   if (!Array.isArray(tabelle) || !tabelle.length) {
@@ -1965,6 +1978,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
   /* Kopfzeile einer Sektion ab Zeile `startIdx` erkennen (Liste, Matrix oder transponierte Matrix). */
   const erkenneKopfAb = (startIdx, laufenderKontext) => {
     const kontext = { ...laufenderKontext };
+    /** @type {Record<string, any>} */
     let bannerMeta = {};
     const bannerZeilen = [];
     for (let i = startIdx; i < Math.min(tabelle.length, startIdx === 0 ? maxKopf : startIdx + 5); i++) {
@@ -1973,6 +1987,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
       if (!infos || infos.every((x) => !x.text && !x.farbe)) continue;
 
       /* Offset: erste nicht-leere Spalte bestimmen. */
+      /** @type {Record<string, number>} */
       const felder = {};
       let doppelt = false;
       const ersteNichtLeer = infos.findIndex((x) => x.text);
@@ -2206,6 +2221,7 @@ export function altplanStrukturAusTabelle(tabelle, o = {}) {
           kwKonflikt: bannerEigen.kwKonflikt || (!bannerEigen.kw && kopf.kontext.kwKonflikt),
         }
         : { ...kopf.kontext };
+      /** @type {Record<string, any>} */
       const bannerMeta = bannerTexte.length ? (blockBannerLesen(bannerTexte.map((text) => ({ text })))?.meta || {}) : {};
       const blockMeta = {
         id: blockId,

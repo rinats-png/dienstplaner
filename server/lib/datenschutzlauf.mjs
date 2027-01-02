@@ -609,8 +609,8 @@ async function lauf(store, {
         const istVorlauf = new Set(eintraege.filter((e) => kontingent(e.meta) === "vorlauf").map((e) => e.key));
         const erlaubt = (/** @type {string} */ k) => darf(istVorlauf.has(k) ? "vorlauf" : "inAppSicherungen");
         const zurueck = plan0.weg.filter((k) => !erlaubt(k));
-        vermerk.sicherungenZurueckgehalten += zurueck.length;
-        const plan = { ...plan0, weg: plan0.weg.filter(erlaubt) };
+        if (loeschen) vermerk.sicherungenZurueckgehalten += zurueck.length;
+        const plan = loeschen ? { ...plan0, weg: plan0.weg.filter(erlaubt) } : plan0;
         vermerk.sicherungenOhneAlter += plan.ohneAlter.length;
         vermerk.sicherungenAelterHoechstalter += plan.aelterAlsHoechstalter.length;
         vermerk.sicherungenAelterHoechstalterBehalten += plan.behaltenTrotzAlter.length;

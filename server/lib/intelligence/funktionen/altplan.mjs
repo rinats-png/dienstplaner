@@ -465,6 +465,13 @@ function istGetrennteMehrfachschicht(gruppe, daById) {
  *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  *   maskiertesPaket?: string | null,
  *   sperrliste?: any,
+ *   doppeltePersonenZeilen?: Set<number>,
+ *   mappings?: any,
+ *   mandantId?: string,
+ *   standortId?: string,
+ *   vorlageId?: string,
+ *   legendeHash?: string | null,
+ *   legendeStatus?: { vorhanden?: boolean, konflikteAnzahl?: number } | null,
  * }} o
  */
 export async function altplanVorschau(o) {

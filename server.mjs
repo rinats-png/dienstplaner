@@ -179,7 +179,7 @@ const INHALT = {
  *             lesen: ((pfad: string) => boolean)|null,
  *             aktiv: ((pfad?: string) => boolean)|null,
  *             kiDispatcher: boolean,
- *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
+ *             handler: ((req: Request, context: object) => Promise<Response>|Response) & { aufraeumenStarten?: () => void, aufraeumenStoppen?: () => Promise<void>|void } }} Route
  */
 
 /** @type {null | (() => any)} */

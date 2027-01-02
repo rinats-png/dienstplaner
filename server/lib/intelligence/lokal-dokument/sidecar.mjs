@@ -473,13 +473,14 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal, bytesMax = 
 
     socket.on("data", (teil) => {
       if (abgeschlossen) return;
-      gesamtBytes += teil.length;
+      const buf = Buffer.isBuffer(teil) ? teil : Buffer.from(teil);
+      gesamtBytes += buf.length;
       if (gesamtBytes > CLAM_MAX_ANTWORT_BYTES) {
         beendeMitFehler(SIDECAR_CODES.FEHLER);
         return;
       }
-      chunks.push(teil);
-      if (teil.includes(0x00)) {
+      chunks.push(buf);
+      if (buf.includes(0x00)) {
         beendeMitErgebnis(Buffer.concat(chunks));
       }
     });
@@ -505,8 +506,8 @@ function werteClamPingAus(rawBuf) {
 // Das Overlay setzt TZ=UTC0. Nur die geladene Daily-Zeit des internen
 // clamd auswerten. Kein Versionsbanner und keine Zielangaben weitergeben.
 function dailyZeit(raw) {
-  if (raw.some((b) => b > 127)) return null;
-  const m = /^ClamAV [0-9A-Za-z._+-]+\/[1-9]\d{0,9}\/([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ([ 0-3]\d) (\d\d:\d\d:\d\d) (20\d\d)\x00$/.exec(raw.toString("ascii"));
+  if (raw.length < 2 || raw[raw.length - 1] !== 0 || raw.some((b, i) => b > 127 || (b === 0 && i < raw.length - 1))) return null;
+  const m = /^ClamAV [0-9A-Za-z._+-]+\/[1-9]\d{0,9}\/([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ([ 0-3]\d) (\d\d:\d\d:\d\d) (20\d\d)$/.exec(raw.subarray(0, -1).toString("ascii"));
   if (!m) return null;
   const zeit = Date.parse(m[3].trim() + " " + m[2] + " " + m[5] + " " + m[4] + " GMT");
   if (!Number.isFinite(zeit)) return null;
@@ -523,7 +524,9 @@ export async function geladeneDailyZeit() {
   return antwort.daily ?? null;
 }
 
-/** Rein lesender PING bzw. VERSION mit gemeinsamer Frist und Antwortgrenze. */
+/** Rein lesender PING bzw. VERSION mit gemeinsamer Frist und Antwortgrenze.
+ * @param {{ host: string, port: number, fristMs: number, signal?: AbortSignal, version?: boolean }} o
+ */
 function clamavPingPruefen({ host, port, fristMs, signal, version = false }) {
   return new Promise((resolve) => {
     if (signal && signal.aborted) {
@@ -585,7 +588,9 @@ function clamavPingPruefen({ host, port, fristMs, signal, version = false }) {
   });
 }
 
-/** Rein lesender HTTP-`GET /health`-Healthcheck für den internen OCR-Sidecar (ohne Redirects). */
+/** Rein lesender HTTP-`GET /health`-Healthcheck für den internen OCR-Sidecar (ohne Redirects).
+ * @param {{ url?: string|null, fristMs?: number, signal?: AbortSignal }} [o]
+ */
 export async function ocrGesundHttpPruefen({ url, fristMs, signal } = {}) {
   const ziel = ocrZielPruefen(url);
   if (!ziel.url || ziel.fehler) {

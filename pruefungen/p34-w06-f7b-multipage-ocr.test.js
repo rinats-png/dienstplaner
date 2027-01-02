@@ -311,11 +311,14 @@ describe("P34-W06 — Lagebild onZuordnungBestaetigen (strikt Vorschau-only)", (
     expect(src).toContain("Vorschau ausdrücklich bestätigt (nur Vorschau, kein Produktivplan geändert)");
 
     const fnStart = src.indexOf("const bestaetigeAltplanVorschau =");
-    const fnEnde = src.indexOf("useEffect(() => {", fnStart);
+    const fnEnde = src.indexOf("const uebernimmAltplanEntwurf =", fnStart);
     expect(fnStart).toBeGreaterThan(-1);
     expect(fnEnde).toBeGreaterThan(fnStart);
     const block = src.slice(fnStart, fnEnde);
     expect(block).not.toMatch(/\b(akt|bestand|sitz\.mandant)\b/);
+    const ueberEnde = src.indexOf("const verwerfeAltplanVorschau =", fnEnde);
+    expect(ueberEnde).toBeGreaterThan(fnEnde);
+    expect(src.slice(fnEnde, ueberEnde)).not.toMatch(/\b(bestand|sitz\.mandant)\b/);
 
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(src).not.toMatch(/\brgba?\s*\(/i);

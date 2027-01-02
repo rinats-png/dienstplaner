@@ -18,7 +18,6 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { lstat, open, readdir } from "node:fs/promises";
-import { geladeneDailyZeit } from "./intelligence/lokal-dokument/sidecar.mjs";
 import path from "node:path";
 
 export const DOK_BETRIEB_PRAEFIX = "dok:betrieb:";
@@ -606,7 +605,9 @@ export async function pruefeClamAvSignaturFrische(optionen = {}) {
   // Overlay: kein dritter Host-Mount der App. Der aktuelle clamd kann
   // nach einer atomaren Rotation noch eine ältere Daily geladen haben.
   const scanner = nutzeScannerZeit();
-  const geladen = scanner ? await geladeneDailyZeit() : null;
+  const geladen = scanner && typeof optionen.geladeneDailyZeitFn === "function"
+    ? await optionen.geladeneDailyZeitFn()
+    : null;
   if (scanner && !Number.isSafeInteger(geladen)) return unbekannt;
   const jetzt = Number.isFinite(optionen.jetztMs) ? optionen.jetztMs : Date.now();
   if (scanner && (rohDir === undefined || rohDir === "")) {

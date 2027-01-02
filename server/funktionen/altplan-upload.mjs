@@ -99,7 +99,7 @@ import {
   pruefeAltplanPlausibilitaet,
   LokaleVerarbeitungFehler,
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
-import { pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
+import { geladeneDailyZeit, pruefeSidecarGesundheit } from "../lib/intelligence/lokal-dokument/sidecar.mjs";
 import { neutralisiereFormel } from "../lib/intelligence/lokal-dokument/tabellen.mjs";
 import { SCHLUESSEL_PRAEFIX } from "../lib/intelligence/quarantaene/speicher.mjs";
 import { HAELT_INHALT } from "../lib/intelligence/quarantaene/zustand.mjs";
@@ -1425,7 +1425,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const [globalNot, betriebNot, signatur] = await Promise.all([
           leseGlobalNotschalter(store),
           leseBetriebNotschalter(store, mHash),
-          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs }),
+          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs, geladeneDailyZeitFn: geladeneDailyZeit }),
         ]);
         const lokalModus = istLokalAktiv();
         const schalterAn = istSchalterAn();
@@ -1468,7 +1468,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           leseBetriebEinstellung(store, mHash),
           leseGlobalNotschalter(store),
           leseBetriebNotschalter(store, mHash),
-          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs }),
+          pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs, geladeneDailyZeitFn: geladeneDailyZeit }),
         ]);
         const aktiviert = dienstSt.schalterAn
           && !notschalterAktiv
@@ -1659,7 +1659,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         }
         if (failClosedOhneScanner) {
           const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
-          const signatur = await pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs });
+          const signatur = await pruefeClamAvSignaturFrische({ dbDir: o.clamavDbDir, jetztMs, geladeneDailyZeitFn: geladeneDailyZeit });
           if (signaturUngeklaert(signatur.signaturStatus)) {
             await fehlerZaehlen(store, "scanner_fehler", new Date(jetztMs).toISOString());
             return antwort({

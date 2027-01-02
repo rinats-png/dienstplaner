@@ -81,6 +81,8 @@ status_schreiben() {
 }
 
 konfig_pruefen
+# $1 dieses Skripts ist KONFIG; aufbewahrung_optionen wird hier bewusst ohne Argumente gerufen.
+# shellcheck disable=SC2119
 aufbewahrung_optionen
 # S-9 Block 6.1 (Betreiberentscheidung 01.01.2027): opt-in Sicherungsstaffel Variante 1.
 # Die Altregel aus gemeinsam.sh bleibt unverändert Vorgabe, bis S-2 ausdrücklich freigegeben ist.
