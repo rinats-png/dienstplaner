@@ -37,9 +37,13 @@ import {
 } from "../gateway/namenspolitik.mjs";
 import { parallelJeBetriebAufloesen } from "../gateway/limits.mjs";
 import { getStore } from "../../ablage.mjs";
+import { kalendertagEcht } from "../../betriebszeit.mjs";
+import { PILOT_FREITAGE } from "../../testbetrieb.mjs";
 import {
   pilotBudgetAktivPruefen,
+  pilotBudgetEinmaligInitialisieren,
   pilotBudgetReservieren,
+  pilotBudgetAnheben,
   pilotBudgetAbrechnen,
 } from "../monitoring/pilot-budget.mjs";
 
@@ -73,10 +77,89 @@ export const GEMINI_KLARNAMEN_UEBERMITTLUNG_STANDARD = Object.freeze({
 
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
 
+const textPilotOk = (w) => typeof w === "string" && w.trim() !== "" && w.length <= 500;
+const pilotEintragValide = (p) => Boolean(p && typeof p === "object" && !Array.isArray(p)
+  && kalendertagEcht(p.seit) && textPilotOk(p.von) && textPilotOk(p.grund));
+
+function pilotEndeAusTagen(startTag, tage) {
+  const d = new Date(`${startTag}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Math.max(0, tage - 1));
+  return d.toISOString().slice(0, 10);
+}
+
+function pilotStatusAusMandant(mandant, mandantId) {
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) {
+    return { status: "ungueltig", grund: "mandant_ungueltig", initDaten: null };
+  }
+  if (mandant.demo === true) return { status: "kein_pilot", grund: null, initDaten: null };
+  const pg = mandant.preisgestaltung;
+  if (pg === undefined || pg === null) return { status: "kein_pilot", grund: null, initDaten: null };
+  if (typeof pg !== "object" || Array.isArray(pg)) {
+    return { status: "ungueltig", grund: "preisgestaltung_ungueltig", initDaten: null };
+  }
+  const pilotNummer = pg.pilotrabatt && typeof pg.pilotrabatt === "object"
+    && Number.isSafeInteger(pg.pilotrabatt.nummer) && pg.pilotrabatt.nummer > 0
+    ? pg.pilotrabatt.nummer : null;
+  if (Object.hasOwn(pg, "pilot") && pg.pilot !== undefined && pg.pilot !== null) {
+    if (!pilotEintragValide(pg.pilot)) {
+      return { status: "ungueltig", grund: "pilot_eintrag_ungueltig", initDaten: null };
+    }
+    let pilotTage = PILOT_FREITAGE;
+    if (Object.hasOwn(pg.pilot, "pilotTage") && pg.pilot.pilotTage !== undefined && pg.pilot.pilotTage !== null) {
+      if (!Number.isInteger(pg.pilot.pilotTage) || pg.pilot.pilotTage < 1 || pg.pilot.pilotTage > 365) {
+        return { status: "ungueltig", grund: "pilot_tage_ungueltig", initDaten: null };
+      }
+      pilotTage = pg.pilot.pilotTage;
+    }
+    return {
+      status: "pilot",
+      grund: null,
+      initDaten: {
+        mandantId: String(mandantId || mandant.id || "").trim(),
+        unternehmensName: typeof mandant.name === "string" ? mandant.name : "",
+        pilotNummer,
+        pilotBeginn: pg.pilot.seit,
+        pilotEnde: pilotEndeAusTagen(pg.pilot.seit, pilotTage),
+        kategorie: "pilot",
+        demo: false,
+        durch: pg.pilot.von.trim(),
+      },
+    };
+  }
+  if (Object.hasOwn(pg, "pilotHistorie") && pg.pilotHistorie !== undefined && pg.pilotHistorie !== null) {
+    if (!Array.isArray(pg.pilotHistorie)) {
+      return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null };
+    }
+    if (pg.pilotHistorie.length > 0) {
+      const alleOk = pg.pilotHistorie.every((h) => pilotEintragValide(h) && kalendertagEcht(h.bis) && h.seit <= h.bis);
+      if (!alleOk) {
+        return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null };
+      }
+      const letzter = [...pg.pilotHistorie].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1);
+      return {
+        status: "pilot",
+        grund: null,
+        initDaten: {
+          mandantId: String(mandantId || mandant.id || "").trim(),
+          unternehmensName: typeof mandant.name === "string" ? mandant.name : "",
+          pilotNummer,
+          pilotBeginn: letzter.seit,
+          pilotEnde: letzter.bis,
+          kategorie: "pilot",
+          demo: false,
+          durch: letzter.von.trim(),
+        },
+      };
+    }
+  }
+  return { status: "kein_pilot", grund: null, initDaten: null };
+}
+
 /**
  * Standard-Anbindung der BE-24-Pilotbudget-Steuerung über den Hauptstore `centric`.
- * Löst den Store erst beim tatsächlichen Aufruf auf; ist Store/Umgebung in Unit-Tests
- * nicht konfiguriert, wird sauber durchgereicht (kein Abbruch beim Factory-Aufbau).
+ * Löst den Store erst beim tatsächlichen Aufruf auf; ist Store/Umgebung nicht
+ * verfügbar oder sind Pilotdaten unlesbar/ungültig/offen, wird strikt fail-closed
+ * abgelehnt (niemals als Nicht-Pilot durchgereicht!).
  * @param {{ storeHolen?: () => any, warnungHaken?: (warnungenNeu: any[]) => void | Promise<void> }} [opt]
  */
 export function erzeugeStandardPilotBudgetSteuerung({ storeHolen, warnungHaken } = {}) {
@@ -84,22 +167,125 @@ export function erzeugeStandardPilotBudgetSteuerung({ storeHolen, warnungHaken }
     ? storeHolen()
     : getStore({ name: "centric", consistency: "strong" }));
   const steuerung = {
-    istPilot: async ({ raum, mandantId, jetzt } = {}) => {
+    statusPruefen: async ({ raum, mandantId, mandant, jetzt } = {}) => {
       let s;
-      try { s = holeStore(); } catch { return false; }
-      if (!s || typeof s.get !== "function") return false;
+      try { s = holeStore(); } catch {
+        return { ok: false, status: "store_nicht_verfuegbar", istPilot: null, grund: "store_nicht_verfuegbar" };
+      }
+      if (!s || typeof s.get !== "function") {
+        return { ok: false, status: "store_nicht_verfuegbar", istPilot: null, grund: "store_nicht_verfuegbar" };
+      }
+      if (typeof raum !== "string" || !raum.trim() || typeof mandantId !== "string" || !mandantId.trim()) {
+        return { ok: false, status: "ungueltig", istPilot: null, grund: "betrieb_ungueltig" };
+      }
+      const mStatus = mandant !== undefined
+        ? pilotStatusAusMandant(mandant, mandantId)
+        : { status: "fehlt", grund: "mandant_fehlt", initDaten: null };
+      if (mStatus.status === "ungueltig") {
+        return { ok: false, status: "ungueltig", istPilot: null, grund: mStatus.grund };
+      }
+      const istDemo = Boolean(raum.startsWith("demo-") || (mandant && mandant.demo === true));
+      if (!istDemo && typeof s.list === "function") {
+        let faelle;
+        try { faelle = await s.list({ prefix: "dublette-fall:" }); }
+        catch {
+          return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
+        }
+        if (!faelle || !Array.isArray(faelle.blobs)) {
+          return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
+        }
+        for (const bl of faelle.blobs) {
+          if (!bl || typeof bl.key !== "string" || !bl.key.startsWith("dublette-fall:")) continue;
+          let fall;
+          try { fall = await s.get(bl.key, { type: "json" }); }
+          catch {
+            return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
+          }
+          if (!fall || typeof fall !== "object" || Array.isArray(fall)) {
+            return { ok: false, status: "ungueltig", istPilot: null, grund: "prueffall_ungueltig" };
+          }
+          if (fall.raum === raum && String(fall.mandantId) === String(mandantId) && fall.status === "offen") {
+            return { ok: true, status: "pruefung_offen", istPilot: null, grund: "dublette_pruefung_offen" };
+          }
+        }
+      }
+      let pr;
+      try {
+        pr = await pilotBudgetAktivPruefen(s, { raum, mandantId, jetzt });
+      } catch {
+        return { ok: false, status: "lesefehler", istPilot: null, grund: "pilot_status_lesefehler" };
+      }
+      if (!pr || typeof pr !== "object" || pr.ok === false || (pr.istPilot !== true && pr.istPilot !== false)) {
+        return {
+          ok: false,
+          status: pr && typeof pr.status === "string" ? pr.status : "lesefehler",
+          istPilot: null,
+          grund: pr && typeof pr.fehler === "string" ? pr.fehler : "pilot_status_unlesbar",
+        };
+      }
+      if (pr.istPilot === true) {
+        return { ok: true, status: pr.status || (pr.aktiv ? "aktiv" : "gesperrt"), istPilot: true, grund: null };
+      }
+      if (pr.status !== "kein_pilot") {
+        return { ok: false, status: pr.status || "lesefehler", istPilot: null, grund: "pilot_status_unklar" };
+      }
+      if (mStatus.status === "pilot" && !istDemo) {
+        return {
+          ok: true,
+          status: "init_fehlt",
+          istPilot: true,
+          grund: "pilot_budget_nicht_initialisiert",
+          initDaten: { raum, ...mStatus.initDaten },
+        };
+      }
+      if (mStatus.status === "fehlt") {
+        return { ok: false, status: "ungueltig", istPilot: null, grund: "mandant_fehlt" };
+      }
+      return { ok: true, status: "kein_pilot", istPilot: false, grund: null };
+    },
+    istPilot: async ({ raum, mandantId, jetzt } = {}) => {
+      const s = holeStore();
+      if (!s || typeof s.get !== "function") {
+        throw new Error("pilot_store_nicht_verfuegbar");
+      }
       const pr = await pilotBudgetAktivPruefen(s, { raum, mandantId, jetzt });
+      if (!pr || typeof pr !== "object" || pr.ok === false || (pr.istPilot !== true && pr.istPilot !== false)) {
+        throw new Error("pilot_status_unlesbar");
+      }
+      if (pr.istPilot === false && pr.status !== "kein_pilot") {
+        throw new Error("pilot_status_unklar");
+      }
       return pr.istPilot === true;
+    },
+    initialisieren: async (eingabe = {}) => {
+      let s;
+      try { s = holeStore(); } catch {
+        return { ok: false, grund: "store_nicht_verfuegbar" };
+      }
+      if (!s || typeof s.get !== "function" || typeof s.setJSON !== "function") {
+        return { ok: false, grund: "store_nicht_verfuegbar" };
+      }
+      return pilotBudgetEinmaligInitialisieren(s, eingabe);
     },
     reservieren: async (eingabe = {}) => {
       let s;
       try { s = holeStore(); } catch {
-        return { ok: false, code: "kein_pilot", grund: "store_nicht_verfuegbar", kundenHinweis: null };
+        return { ok: false, code: "store_nicht_verfuegbar", grund: "store_nicht_verfuegbar", kundenHinweis: null };
       }
       if (!s || typeof s.get !== "function" || typeof s.setJSON !== "function") {
-        return { ok: false, code: "kein_pilot", grund: "store_nicht_verfuegbar", kundenHinweis: null };
+        return { ok: false, code: "store_nicht_verfuegbar", grund: "store_nicht_verfuegbar", kundenHinweis: null };
       }
       return pilotBudgetReservieren(s, eingabe);
+    },
+    anheben: async (eingabe = {}) => {
+      let s;
+      try { s = holeStore(); } catch {
+        return { ok: false, code: "store_nicht_verfuegbar", grund: "store_nicht_verfuegbar", kundenHinweis: null };
+      }
+      if (!s || typeof s.get !== "function" || typeof s.setJSON !== "function") {
+        return { ok: false, code: "store_nicht_verfuegbar", grund: "store_nicht_verfuegbar", kundenHinweis: null };
+      }
+      return pilotBudgetAnheben(s, eingabe);
     },
     abrechnen: async (eingabe = {}) => {
       let s;

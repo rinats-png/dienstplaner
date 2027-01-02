@@ -64,6 +64,7 @@ const basisOptionen = (overrides = {}) => {
       tarifFuer: () => "intelligence",
       betriebAktiv: () => true,
       schalter: AN,
+      pilotBudgetStore: { get: async () => null, setJSON: async () => {}, list: async () => ({ blobs: [] }) },
       senke: async (e) => { senkeEvents.push(e); },
       startStand: { betriebe: {}, gesamt: { tag: "2026-12-25", credits: 0, kostenTag: 0 } },
       jetzt: () => Date.parse("2026-12-25T10:00:00.000Z"),

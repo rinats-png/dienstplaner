@@ -264,6 +264,7 @@ function baueW112PilotStack(opts = {}) {
     funktionenFreigegeben: ALLE_18_CODES,
     betriebAktiv: (s) => !(s && (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true)),
     mandantIdFuer: (s) => (s && s.bestand === "raum-beta" ? "m-beta" : "m-alpha"),
+    pilotBudgetStore: { get: async () => null, setJSON: async () => {}, list: async () => ({ blobs: [] }) },
     senke: async () => {},
     startStand: { betriebe: {}, gesamt: { tag: HEUTE, credits: 0, kostenTag: 0 } },
     personJeStunde: { leitung: 500, planer: 500, mitarbeiter: 500 },

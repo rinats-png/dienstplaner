@@ -649,6 +649,7 @@ describe("KN-1 Punkt 6: Produktive Laufzeit-Verdrahtung (OP-11, ki-loeschkontrol
       betriebAktiv: () => true,
       funktionenFreigegeben: ["F3"],
       faktenquelle: vollQuelle,
+      pilotBudgetStore: { get: async () => null, setJSON: async () => {}, list: async () => ({ blobs: [] }) },
       senke: async () => {},
       startStand: { betriebe: {}, gesamt: { tag: "2026-12-28", credits: 0, kostenTag: 0 } },
       zeiten: { stufeMs: 3000, deadlineMs: 10000, maxWiederholungen: 0, minRestMs: 0 },

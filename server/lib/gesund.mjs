@@ -67,6 +67,7 @@ import { widerrufstandTorZu, widerrufstandRaeumeZahl, widerrufstandRuecksprung }
 import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
 import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
+import { op09Uebernahme, op09Zustelllage } from "./op09-zustellreferenz.mjs";
 import { loeschbuchGesund } from "./loeschbuch.mjs";
 import { retryAfterSekunden } from "./post.mjs";
 import { randomBytes } from "node:crypto";
@@ -82,7 +83,7 @@ import { pushBetrieb } from "./push-betrieb.mjs";
 import { raeumeUeberSchwelle, groessterBestand } from "./bestandgroesse.mjs";
 import { kapazitaetPruefen } from "./kapazitaet.mjs";
 import { verwalterAblaufPruefen } from "./verwalter.mjs";
-import { historieAendern, historieFuehrer, eskalationen, tagesuebersicht } from "./alarm-historie.mjs";
+import { historieAendern, historieFuehrer, historieLesen, eskalationen, tagesuebersicht } from "./alarm-historie.mjs";
 import { kanaeleSender, kundenAdressenAusStore } from "./alarm-kanaele.mjs";
 import { emailKonfig } from "./email-design/konfig.mjs";
 import {
@@ -376,6 +377,7 @@ async function pruefenAlle(g, jetzt) {
     ...(anmeldebremseAlarmAn() ? { anmeldebremse: anmeldebremsePruefen(jetzt) } : {}),
     planer: planerLage(),
     zustellung: zustellungPruefen(g, jetzt),
+    ...op09Zustelllage(),
     /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */
     bestandgroesse: bestandGroessePruefen(),
     /* Nr. 50: Warnschwellen aus den Lasttests (lib/kapazitaet.mjs) — nur Zahlen, nie eine Sperre. */
@@ -888,6 +890,7 @@ export function ausfallAlarmBeobachter({ store = undefined, senden = undefined, 
  * bleiben Konsole (Historie) und Logzeile.
  */
 export function ueberwachungStarten() {
+  op09Uebernahme();
   const store = getStore({ name: "centric", consistency: "strong" });
   const { einstellungen: a, kanalAn, senden } = alarmSenderErstellen({ store, warnen: true });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
@@ -896,6 +899,8 @@ export function ueberwachungStarten() {
   let gestoppt = false;
   /** @type {Promise<void> | null} */
   let laufend = null;
+  /** @type {Promise<void> | null} */
+  let warnlauf = null;
   const takt = () => {
     if (laeuft || gestoppt) return laufend || Promise.resolve();
     laeuft = true;
@@ -906,7 +911,32 @@ export function ueberwachungStarten() {
         /* Die Historie darf den Alarm nicht aufhalten — auch dann nicht, wenn die Ablage gerade nicht schreibt. */
         await geber.beobachten(e);
         if (gestoppt) return;
-        await historie(e);
+        /* Offene, unbestätigte BE-24-Warnungen im Ereignissatz aktiv halten, damit
+           historieFuehrer sie nicht nach entprellungMs schließt und die 30-Minuten-Eskalation greift. */
+        let eHistorie = e;
+        const hStand = await historieLesen(store).catch(() => null);
+        const offenPilot = hStand && Array.isArray(hStand.ereignisse)
+          ? hStand.ereignisse.filter((ev) => ev && !ev.ende && !ev.quittiert
+            && typeof ev.kennung === "string" && ev.kennung.startsWith("ki-pilotbudget:"))
+          : [];
+        if (offenPilot.length) {
+          const ursachen = offenPilot.map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
+          const stufe = offenPilot.some((ev) => ev.stufe === "kritisch") ? "kritisch" : "warnung";
+          eHistorie = {
+            ...e,
+            pruefungen: {
+              ...(e.pruefungen || {}),
+              "ki-pilotbudget": { stufe, ursachen },
+            },
+          };
+        }
+        await historie(eHistorie);
+        if (!gestoppt && !warnlauf) {
+          warnlauf = import("../funktionen/ki-kosten.mjs")
+            .then(({ pilotWarnTakt }) => pilotWarnTakt(store, () => gestoppt))
+            .catch(() => { console.error("[BE24] Übernahme der Budgetwarnungen zurückgestellt."); })
+            .finally(() => { warnlauf = null; });
+        }
       } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
       finally {
         laeuft = false;
@@ -919,5 +949,9 @@ export function ueberwachungStarten() {
   const t = setInterval(takt, a.taktMs);
   t.unref();
   console.log(`Überwachung: Prüfung alle ${a.taktMs / 1000} s, Alarmkanal ${kanalAn ? "Webhook" : "aus"}`);
-  return () => { gestoppt = true; clearInterval(t); return laufend || Promise.resolve(); };
+  return async () => {
+    gestoppt = true;
+    clearInterval(t);
+    await Promise.all([laufend, warnlauf]);
+  };
 }

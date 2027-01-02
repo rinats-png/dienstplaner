@@ -1,3 +1,4 @@
+import { einmalZustellen, zustellreferenzBereit } from "./op09-zustellreferenz.mjs";
 import { qaModusAktiv } from "./qa-raum.mjs";
 import { vertragsdatenAn } from "./schalter.mjs";
 import { vertragLesen, vertragSchluessel } from "./vertragsstatus-ablage.mjs";
@@ -94,7 +95,7 @@ async function zustellen(store, stand, bis) {
     if (jetzt >= bis) return;
     if (erinnern(e, jetzt)) await store.setJSON(key, buch);
     const p = e.post.find((x) => !x.ersetzt && !x.erledigt);
-    if (!p || p.laeuft || jetzt < (p.naechster ?? 0)) continue;
+    if (!p || p.laeuft || p.unklar || jetzt < (p.naechster ?? 0)) continue;
     if (p.grund === "Erinnerung" && (jetzt >= e.von || e.beginn || !angezeigt(e))) {
       p.ersetzt = true;
       await store.setJSON(key, buch);
@@ -107,13 +108,17 @@ async function zustellen(store, stand, bis) {
     if (paar) {
       // Vor dem externen Seiteneffekt reservieren. Ein Absturz verlangt
       // Klärung statt eines doppelten Versands auf Verdacht.
+      await zustellreferenzBereit();
       p.laeuft = true;
       await store.setJSON(key, buch);
       const [betreff, text] = nachricht(e, p);
       await Promise.all(paar.map(async ({ email: an }, i) => {
         if (p.gesendet[i]) return;
-        try { const r = await sendeMail(an, betreff, text); p.gesendet[i] = r.ok === true && !r.trocken; }
-        catch { p.gesendet[i] = false; }
+        // Dieselbe Erinnerung kann nach einem Rücksprung zu anderer Uhrzeit entstehen.
+        const r = await einmalZustellen(["sla", key, buch.anker, e.id, e.post.indexOf(p), p.grund, i],
+          () => sendeMail(an, betreff, text));
+        p.gesendet[i] = r.ok === true && !r.trocken;
+        if (!p.gesendet[i]) p.unklar = true;
       }));
       p.laeuft = false;
       if (p.gesendet.every(Boolean)) {

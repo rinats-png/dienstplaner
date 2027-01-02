@@ -39,10 +39,17 @@ import {
 } from "../server/lib/intelligence/credits-vorgaben.mjs";
 import {
   PILOT_KONFIG_KEY,
+  PILOT_INDEX_KEY,
+  pilotGlobalKey,
+  pilotBetriebKey,
+  pilotWarnungenBearbeiten,
+  pilotBudgetKonfigLesen,
   pilotBudgetKonfigAktualisieren,
   pilotBudgetEinmaligInitialisieren,
   pilotBudgetAktivPruefen,
   pilotBudgetReservieren,
+  pilotBudgetAnheben,
+  pilotBudgetAbgleichen,
   pilotBudgetAbrechnen,
   pilotBudgetBetreiberAktion,
   pilotNachbewilligungAnfragen,
@@ -52,6 +59,9 @@ import {
   pilotBudgetKundenSicht,
   pilotBudgetExportDaten,
 } from "../server/lib/intelligence/monitoring/pilot-budget.mjs";
+import { pilotBudgetBewerten } from "../server/lib/intelligence/monitoring/budget-ueberwachung.mjs";
+import { erzeugeStandardPilotBudgetSteuerung } from "../server/lib/intelligence/transport/gemini-server.mjs";
+import { pilotStartVerknuepfen } from "../server/lib/pilot-start.mjs";
 import {
   pilotKontingentAnzeige,
   pilotAktionKostenVorschau,
@@ -761,5 +771,207 @@ describe("BE-24: Kunden-UI, Betreiber-UI (SSR) & statische Hygiene", () => {
       body: "{}",
     }), false);
     expect(res.status).toBe(404);
+  });
+});
+
+describe("BE-24 § 9: Fail-Closed-Status, Auto-Heal, Anhebung, Rollover & Teilabschluss-Abstimmung", () => {
+  it("trennt fehlenden Erstwert von Lesefehler und beschädigtem Datensatz (niemals 0 Finanzierung vortäuschen)", async () => {
+    const leer = memStore();
+    expect(await pilotBudgetAktivPruefen(leer, {
+      raum: "kunde-reg", mandantId: "m-reg", jetzt: "2027-01-05T10:00:00.000Z",
+    })).toMatchObject({ ok: true, status: "kein_pilot", istPilot: false, aktiv: false });
+
+    const kaputt = memStore();
+    kaputt.map.set(pilotBetriebKey("pilot-err", "m1"), { raum: "pilot-err", mandantId: "m1", verbrauchtCredits: -5, pilotBeginn: "2027-01-01", pilotEnde: "2027-03-01" });
+    expect(await pilotBudgetAktivPruefen(kaputt, {
+      raum: "pilot-err", mandantId: "m1", jetzt: "2027-01-05T10:00:00.000Z",
+    })).toMatchObject({ ok: false, status: "ungueltig", istPilot: null, aktiv: false });
+
+    const leseErr = {
+      async get() { throw new Error("io_error"); },
+      async setJSON() {},
+      async list() { throw new Error("io_error"); },
+    };
+    expect(await pilotBudgetAktivPruefen(leseErr, {
+      raum: "pilot-err", mandantId: "m1", jetzt: "2027-01-05T10:00:00.000Z",
+    })).toMatchObject({ ok: false, status: "lesefehler", istPilot: null, aktiv: false });
+
+    const kErr = await pilotBudgetKonfigLesen(leseErr);
+    expect(kErr.ok).toBe(false);
+    expect(kErr.zugewiesenePilotFinanzierungMikroEuro).toBeNull();
+    expect(kErr.finanzierungFehlt).toBeNull();
+    expect(kErr.globalPausiert).toBe(true);
+
+    const ueErr = await pilotBudgetUebersicht(leseErr, { jetzt: "2027-01-05T10:00:00.000Z" });
+    expect(ueErr.ok).toBe(false);
+    expect(ueErr.zugewiesenePilotFinanzierungMikroEuro).toBeNull();
+    expect(ueErr.finanzierungFehlt).toBeNull();
+    const bew = pilotBudgetBewerten(ueErr);
+    expect(bew).toMatchObject({
+      datenFehler: true,
+      zugewiesenePilotFinanzierungMikroEuro: null,
+      finanzierungFehlt: null,
+      status: "kritisch",
+    });
+
+    const ksErr = await pilotBudgetKundenSicht(leseErr, { raum: "pilot-err", mandantId: "m1" });
+    expect(ksErr).toMatchObject({ ok: false, status: "lesefehler", istPilot: null });
+    expect(typeof pilotWarnungenBearbeiten).toBe("function");
+  });
+
+  it("pilotBudgetAnheben deckt Folgeversuche über alle Grenzen ab und stoppt bei fehlender Deckung", async () => {
+    const store = memStore();
+    await initMitFinanzierung(store, { globalesMonatsLimitMikroEuro: 1_500_000 });
+    const r = await pilotBudgetReservieren(store, {
+      raum: "pilot-a", mandantId: "m1", funktion: "F2", credits: 1, kostenMaxMikroEuro: 600_000,
+      jetzt: "2027-01-05T10:00:00.000Z",
+    });
+    expect(r.ok).toBe(true);
+
+    const anhOk = await pilotBudgetAnheben(store, {
+      raum: "pilot-a", mandantId: "m1", reservierungId: r.reservierungId,
+      credits: 8, kostenMaxMikroEuro: 1_200_000,
+      jetzt: "2027-01-05T10:00:05.000Z",
+    });
+    expect(anhOk).toMatchObject({ ok: true, credits: 8, kostenMaxMikroEuro: 1_200_000, deltaCredits: 7, deltaMikro: 600_000 });
+
+    const anhFail = await pilotBudgetAnheben(store, {
+      raum: "pilot-a", mandantId: "m1", reservierungId: r.reservierungId,
+      credits: 40, kostenMaxMikroEuro: 1_800_000,
+      jetzt: "2027-01-05T10:00:10.000Z",
+    });
+    expect(anhFail).toMatchObject({ ok: false, code: "globales_monatslimit_erreicht" });
+
+    // Unbekannte Kosten halten den gesamten gedeckten Höchstbetrag (1.200.000 µ€), erstattete Credits getrennt!
+    const abr = await pilotBudgetAbrechnen(store, {
+      raum: "pilot-a", mandantId: "m1", reservierungId: r.reservierungId,
+      status: "fehler", tatsaechlichCredits: 0, erstatteteCredits: 8,
+      bekannteKostenMikroEuro: 150_000, gedecktMikroEuro: 1_200_000,
+      kostenUnbekannt: true, versuchAnzahl: 2,
+      jetzt: "2027-01-05T10:00:20.000Z",
+    });
+    expect(abr).toMatchObject({
+      ok: true,
+      chargeCredits: 0,
+      chargeMikroEuro: 1_200_000,
+      freigegebenMikroEuro: 0,
+      erstatteteCredits: 8,
+      kostenUnbekannt: true,
+    });
+    const d = await pilotBudgetDetail(store, { raum: "pilot-a", mandantId: "m1", jetzt: "2027-01-05T10:01:00.000Z" });
+    expect(d.verbrauchtCredits).toBe(0);
+    expect(d.verbrauchtMikroEuro).toBe(1_200_000);
+  });
+
+  it("stimmt Teilabschlüsse über Jahreswechsel (Europe/Berlin) ohne Doppelbelastung ab und sperrt ungeklärte Differenzen", async () => {
+    const base = memStore();
+    await initMitFinanzierung(base, { pilotBeginn: "2026-12-01", pilotEnde: "2027-01-29" });
+    // 2026-12-31T22:55:00Z == 2026-12-31 23:55 CET (Monat 2026-12)
+    const r = await pilotBudgetReservieren(base, {
+      raum: "pilot-a", mandantId: "m1", credits: 8, kostenMaxMikroEuro: 500_000,
+      jetzt: "2026-12-31T22:55:00.000Z",
+    });
+    expect(r).toMatchObject({ ok: true, monat: "2026-12" });
+
+    // Einmaligen Fehler beim zweiten Schreibschritt (gKey) während Abrechnung simulieren
+    let failGlobalOnce = true;
+    const flakyStore = {
+      map: base.map,
+      get: (k) => base.get(k),
+      list: (o) => base.list(o),
+      async setJSON(k, v) {
+        if (failGlobalOnce && k === pilotGlobalKey("2026-12")) {
+          failGlobalOnce = false;
+          throw new Error("split_write_abort");
+        }
+        return base.setJSON(k, v);
+      },
+    };
+    // 2026-12-31T23:05:00Z == 2027-01-01 00:05 CET (Monat 2027-01!)
+    await expect(pilotBudgetAbrechnen(flakyStore, {
+      raum: "pilot-a", mandantId: "m1", reservierungId: r.reservierungId,
+      status: "ok", tatsaechlichCredits: 8, tatsaechlichMikroEuro: 200_000,
+      jetzt: "2026-12-31T23:05:00.000Z",
+    })).rejects.toThrow("split_write_abort");
+
+    // Im Folgemonat blockiert der offene Teilabschluss aus 2026-12 neue kostenpflichtige Aufrufe
+    const blocked = await pilotBudgetReservieren(base, {
+      raum: "pilot-a", mandantId: "m1", credits: 1, kostenMaxMikroEuro: 100_000,
+      jetzt: "2027-01-01T10:00:00.000Z",
+    });
+    expect(blocked).toMatchObject({ ok: false, code: "abgleich_offen" });
+
+    // Wiederholung der Abrechnung / expliziter Abgleich beendet NUR die globale Hälfte in 2026-12 ohne Doppelbelastung
+    const abg = await pilotBudgetAbgleichen(base, {
+      raum: "pilot-a", mandantId: "m1", monat: "2026-12", jetzt: "2027-01-01T10:05:00.000Z",
+    });
+    expect(abg).toMatchObject({ ok: true, monat: "2026-12", abgeglichen: true, offenDifferenzen: [] });
+    const gDez = await base.get(pilotGlobalKey("2026-12"));
+    const gJan = await base.get(pilotGlobalKey("2027-01"));
+    expect(gDez.verbrauchtMikroEuro).toBe(200_000);
+    expect(gDez.reserviertMikroEuro).toBe(0);
+    expect(gJan).toBeNull();
+    const d = await pilotBudgetDetail(base, { raum: "pilot-a", mandantId: "m1", jetzt: "2027-01-01T10:06:00.000Z" });
+    expect(d.verbrauchtCredits).toBe(8);
+    expect(d.verbrauchtMikroEuro).toBe(200_000);
+    expect(d.abgleichOffen).toBe(false);
+    expect(base.map.has(PILOT_INDEX_KEY)).toBe(true);
+  });
+
+  it("pilotStartVerknuepfen wertet pilotBudgetInit aus und heilt fehlende Initialisierung ohne Fristverlängerung", async () => {
+    const base = memStore();
+    const store = {
+      ...base,
+      async getMetadata(key) {
+        return base.map.has(key) ? { metadata: { stand: "s1" } } : null;
+      },
+      async getWithMetadata(key) {
+        return base.map.has(key) ? { data: structuredClone(base.map.get(key)), metadata: { stand: "s1" }, etag: "e1" } : null;
+      },
+    };
+    await store.setJSON("kern:pilot-heal", {
+      version: 9,
+      mandanten: [{
+        id: "m-heal",
+        name: "Heal GmbH",
+        preisgestaltung: {
+          pilot: { seit: "2027-01-01", von: "Betreiber", grund: "Pilotstart", pilotTage: 60 },
+        },
+      }],
+    });
+    const failErg = await pilotStartVerknuepfen(store, {
+      raum: "pilot-heal", mandantId: "m-heal", seit: "2027-01-10",
+      von: "Betreiber", grund: "Nachholen", dubletteGeklaert: true, einrichtungAbgeschlossen: true,
+      pilotBudgetInit: async () => ({ ok: false, grund: "lesefehler" }),
+    });
+    expect(failErg).toMatchObject({ ok: false, grund: "pilotbudget-init:lesefehler", pilotBudgetInitialisiert: false });
+
+    const healErg = await pilotStartVerknuepfen(store, {
+      raum: "pilot-heal", mandantId: "m-heal", seit: "2027-01-20",
+      von: "Betreiber", grund: "Nachholen", dubletteGeklaert: true, einrichtungAbgeschlossen: true,
+      pilotBudgetInit: pilotBudgetEinmaligInitialisieren,
+    });
+    expect(healErg).toMatchObject({ ok: true, bereitsGestartet: true, seit: "2027-01-01", pilotBudgetInitialisiert: true, pilotBudgetBereitsInitialisiert: false });
+    const d = await pilotBudgetDetail(store, { raum: "pilot-heal", mandantId: "m-heal", jetzt: "2027-01-20T10:00:00.000Z" });
+    expect(d.pilotBeginn).toBe("2027-01-01");
+    expect(d.pilotEnde).toBe("2027-03-01");
+  });
+
+  it("erzeugeStandardPilotBudgetSteuerung blockiert bei fehlendem Store, ungültigen Pilotdaten und offenem Prüffall", async () => {
+    const ohneStore = erzeugeStandardPilotBudgetSteuerung({ storeHolen: () => { throw new Error("kein_store"); } });
+    expect(await ohneStore.statusPruefen({ raum: "raum-x", mandantId: "m1", mandant: { id: "m1" } }))
+      .toMatchObject({ ok: false, status: "store_nicht_verfuegbar", istPilot: null });
+    expect((await ohneStore.reservieren({ raum: "raum-x", mandantId: "m1", credits: 1, kostenMaxMikroEuro: 1 })).code)
+      .toBe("store_nicht_verfuegbar");
+
+    const store = memStore();
+    await store.setJSON("dublette-fall:df-0000000000000001", {
+      fallId: "df-0000000000000001", raum: "raum-offen", mandantId: "m1", status: "offen",
+    });
+    const st = erzeugeStandardPilotBudgetSteuerung({ storeHolen: () => store });
+    expect(await st.statusPruefen({ raum: "raum-offen", mandantId: "m1", mandant: { id: "m1" } }))
+      .toMatchObject({ ok: true, status: "pruefung_offen", istPilot: null });
+    expect(await st.statusPruefen({ raum: "raum-bad", mandantId: "m1", mandant: { id: "m1", preisgestaltung: { pilot: { seit: "kaputt" } } } }))
+      .toMatchObject({ ok: false, status: "ungueltig", istPilot: null });
   });
 });

@@ -48,6 +48,7 @@ import {
   kapazitaetsSimulation,
   buchungsDeckungPruefen,
   alarmNachrichtenErzeugen,
+  pilotBudgetBewerten,
 } from "./budget-ueberwachung.mjs";
 import {
   ladePraxistestStatus,
@@ -273,12 +274,15 @@ async function mandantenUndRechnungenLaden({ kiStore, hauptStore, qaRaum = null 
   let rechnungen = [];
   let zaehlerStand = null;
   let grosskunden = [];
+  let lesefehlerRaeume = 0;
+  let zaehlerStandFehler = false;
+  let rechnungenFehler = false;
 
   if (!qaRaum && kiStore && typeof kiStore.get === "function") {
     try {
       const z = await kiStore.get(KI_ZAEHLER_ROLL_KEY, { type: "json" });
       if (istObjekt(z)) zaehlerStand = z;
-    } catch { /* optional */ }
+    } catch { zaehlerStandFehler = true; }
   }
 
   const hStore = await hauptStoreOptional(hauptStore);
@@ -294,7 +298,7 @@ async function mandantenUndRechnungenLaden({ kiStore, hauptStore, qaRaum = null 
           if (bereinigt) mandanten.push(bereinigt);
         }
       } catch {
-        return { mandanten: [], rechnungen: [], zaehlerStand: null, grosskunden: [] };
+        return { mandanten: [], rechnungen: [], zaehlerStand: null, grosskunden: [], lesefehlerRaeume: 1, zaehlerStandFehler, rechnungenFehler };
       }
       const allowedIds = new Set(mandanten.map((m) => m.id));
       try {
@@ -302,8 +306,8 @@ async function mandantenUndRechnungenLaden({ kiStore, hauptStore, qaRaum = null 
         if (istObjekt(abr) && Array.isArray(abr.rechnungen)) {
           rechnungen = abr.rechnungen.filter((r) => istObjekt(r) && allowedIds.has(String(r.mandantId || "")) && eintragPasstZuRaum(r, qaRaum, String(r.mandantId), false));
         }
-      } catch { /* optional */ }
-      return { mandanten, rechnungen, zaehlerStand, grosskunden };
+      } catch { rechnungenFehler = true; }
+      return { mandanten, rechnungen, zaehlerStand, grosskunden, lesefehlerRaeume, zaehlerStandFehler, rechnungenFehler };
     }
 
     if (typeof hStore.list === "function") {
@@ -323,20 +327,19 @@ async function mandantenUndRechnungenLaden({ kiStore, hauptStore, qaRaum = null 
               if (bereinigt) mandanten.push(bereinigt);
             }
           } catch {
-            // Einzelner unlesbarer Raum darf das gesamte Monitoring nicht blockieren;
-            // fehlende Mandanten werden im Abgleich über das Ledger sichtbar.
+            lesefehlerRaeume += 1;
           }
         }
-      } catch { /* optional */ }
+      } catch { lesefehlerRaeume += 1; }
 
       try {
         const abr = await hStore.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
         if (istObjekt(abr) && Array.isArray(abr.rechnungen)) rechnungen = abr.rechnungen;
-      } catch { /* optional */ }
+      } catch { rechnungenFehler = true; }
     }
   }
 
-  return { mandanten, rechnungen, zaehlerStand, grosskunden };
+  return { mandanten, rechnungen, zaehlerStand, grosskunden, lesefehlerRaeume, zaehlerStandFehler, rechnungenFehler };
 }
 
 async function raumBindungAufloesen({ hauptStore, qaRaum = null, mandantId = null }) {
@@ -520,24 +523,27 @@ function rollupAusVerbrauchBauen(verbrauch, monat) {
   return Object.keys(betriebe).length > 0 ? { monat, betriebe } : null;
 }
 
-async function ereignisseFuerMonatLesen(store, monat, mandantId = null, bindung = null) {
-  if (!store || typeof store.list !== "function" || typeof store.get !== "function") return [];
+async function ereignisseFuerMonatLesenStreng(store, monat, mandantId = null, bindung = null) {
+  if (!store || typeof store.list !== "function" || typeof store.get !== "function") {
+    return { verfuegbar: false, ereignisse: [], lesefehlerAnzahl: 1 };
+  }
   const praefix = monat && MONAT_RE.test(monat) ? `ki:kosten:ev:${monat}:` : "ki:kosten:ev:";
   let blobs = [];
   try {
     const res = await store.list({ prefix: praefix });
     blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
   } catch {
-    return [];
+    return { verfuegbar: false, ereignisse: [], lesefehlerAnzahl: 1 };
   }
   const eintraege = [];
   const gesehen = new Set();
+  let lesefehlerAnzahl = 0;
   for (const b of blobs) {
     if (!b || typeof b.key !== "string") continue;
     try {
       const rohEv = await store.get(b.key, { type: "json" });
       const geprueft = aufrufEreignisPruefen(rohEv);
-      if (!geprueft.ok) continue;
+      if (!geprueft.ok) { lesefehlerAnzahl += 1; continue; }
       const ev = geprueft.ereignis;
       if (gesehen.has(ev.aufrufId)) continue;
       gesehen.add(ev.aufrufId);
@@ -547,14 +553,19 @@ async function ereignisseFuerMonatLesen(store, monat, mandantId = null, bindung 
         continue;
       }
       eintraege.push(ev);
-    } catch { /* kaputtes Ereignis ignorieren; Rollup zählt Lücken */ }
+    } catch { lesefehlerAnzahl += 1; }
   }
-  return eintraege;
+  return { verfuegbar: true, ereignisse: eintraege, lesefehlerAnzahl };
+}
+
+async function ereignisseFuerMonatLesen(store, monat, mandantId = null, bindung = null) {
+  const res = await ereignisseFuerMonatLesenStreng(store, monat, mandantId, bindung);
+  return res.ereignisse;
 }
 
 async function monitoringEreignisseLaden(store, ms, bindung = null) {
   if (!store || typeof store.list !== "function" || typeof store.get !== "function") {
-    return { verfuegbar: false, ereignisse: [] };
+    return { verfuegbar: false, ereignisse: [], lesefehlerAnzahl: 1 };
   }
   const aktuellerMonat = berlinMonatAusMs(ms);
   const monate = new Set([
@@ -564,6 +575,7 @@ async function monitoringEreignisseLaden(store, ms, bindung = null) {
   ]);
   const gesehen = new Set();
   const ereignisse = [];
+  let lesefehlerAnzahl = 0;
   for (const monat of monate) {
     if (!MONAT_RE.test(monat)) continue;
     let blobs = [];
@@ -571,23 +583,23 @@ async function monitoringEreignisseLaden(store, ms, bindung = null) {
       const res = await store.list({ prefix: `ki:kosten:ev:${monat}:` });
       blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
     } catch {
-      return { verfuegbar: false, ereignisse: [] };
+      return { verfuegbar: false, ereignisse: [], lesefehlerAnzahl: lesefehlerAnzahl + 1 };
     }
     for (const b of blobs) {
       if (!b || typeof b.key !== "string") continue;
       try {
         const rohEv = await store.get(b.key, { type: "json" });
         const geprueft = aufrufEreignisPruefen(rohEv);
-        if (!geprueft.ok) continue;
+        if (!geprueft.ok) { lesefehlerAnzahl += 1; continue; }
         const ev = geprueft.ereignis;
         if (gesehen.has(ev.aufrufId)) continue;
         gesehen.add(ev.aufrufId);
         if (bindung && !ereignisPasstBindung(ev, bindung, null)) continue;
         ereignisse.push(ev);
-      } catch { /* Einzelnes beschädigtes Ereignis überspringen; Rollup weist Lücken aus */ }
+      } catch { lesefehlerAnzahl += 1; }
     }
   }
-  return { verfuegbar: true, ereignisse };
+  return { verfuegbar: true, ereignisse, lesefehlerAnzahl };
 }
 
 function kostenMikroAusEreignis(ev) {
@@ -1316,14 +1328,15 @@ function erzeugeAdapter(standardOpts = {}) {
       const bindung = qaRaum
         ? await raumBindungAufloesen({ hauptStore: hauptStore || standardOpts.hauptStore || null, qaRaum })
         : null;
-      const rohEreignisse = await ereignisseFuerMonatLesen(
+      const evErgebnis = await ereignisseFuerMonatLesenStreng(
         store,
         zr.von && zr.bis && zr.von.slice(0, 7) === zr.bis.slice(0, 7) ? zr.von.slice(0, 7) : null,
         null,
         bindung,
       );
-      const gefiltert = rohEreignisse.filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
+      const gefiltert = evErgebnis.ereignisse.filter((ev) => ereignisInZeitraum(ev, zr, kategorie));
       const detail = summenAusEreignissen(gefiltert);
+      const datenVerfuegbar = evErgebnis.verfuegbar || Boolean(auswertung.summen);
       const aufrufeGesamt = qaRaum ? detail.aufrufe : Math.max(auswertung.summen?.aufrufe || 0, detail.aufrufe);
       const kostenIstMikro = qaRaum ? detail.kostenIstMikro : Math.max(auswertung.summen?.kostenIstMikro || 0, detail.kostenIstMikro);
       const kostenReserviertMikro = qaRaum ? detail.kostenReserviertMikro : Math.max(auswertung.summen?.kostenReserviertMikro || 0, detail.kostenReserviertMikro);
@@ -1333,7 +1346,7 @@ function erzeugeAdapter(standardOpts = {}) {
       const kostenReserviertBeiUnbekanntMikro = qaRaum
         ? detail.kostenReserviertBeiUnbekanntMikro
         : Math.max(auswertung.summen?.kostenReserviertBeiUnbekanntMikro || 0, detail.kostenReserviertBeiUnbekanntMikro);
-      const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0;
+      const kostenUnvollstaendig = kostenUnbekanntAnzahl > 0 || !datenVerfuegbar || evErgebnis.lesefehlerAnzahl > 0;
       const creditsGesamt = qaRaum ? detail.creditsVerbraucht : Math.max(auswertung.summen?.creditsVerbraucht || 0, detail.creditsVerbraucht);
       const auswNachStatus = (!qaRaum && istObjekt(auswertung.nachStatus)) ? auswertung.nachStatus : null;
       const statusKeys = new Set([
@@ -1380,7 +1393,9 @@ function erzeugeAdapter(standardOpts = {}) {
         kostenUnbekanntAnzahl,
         kostenReserviertBeiUnbekanntMikro,
         kostenUnvollstaendig,
-        kostenGesamtEuro: kostenUnvollstaendig && kostenIstMikro === 0 ? null : mikroZuEuro(kostenIstMikro),
+        kostenGesamtEuro: (!datenVerfuegbar || (kostenUnvollstaendig && kostenIstMikro === 0)) ? null : mikroZuEuro(kostenIstMikro),
+        datenVerfuegbar,
+        lesefehlerAnzahl: evErgebnis.lesefehlerAnzahl,
         durchschnittLatenzMs: detail.durchschnittLatenzMs,
         tokens: detail.tokens,
         nachMonat: detail.nachMonat,
@@ -2235,6 +2250,7 @@ function erzeugeAdapter(standardOpts = {}) {
       googleAbgleich = null,
       wirtschaftlichkeit = null,
       p1Warnung = null,
+      pilotBudget = null,
       qaRaum = null,
       hauptStore = null,
       jetzt,
@@ -2440,6 +2456,7 @@ function erzeugeAdapter(standardOpts = {}) {
         }
       }
 
+      const pilotBewertung = istObjekt(pilotBudget) ? pilotBudgetBewerten(pilotBudget) : null;
       return {
         ebenenBewertung: bewertung,
         budgetEbenen: budgetEbenenZuUi(bewertung, budgetStatus),
@@ -2450,6 +2467,7 @@ function erzeugeAdapter(standardOpts = {}) {
         warnungen,
         alarmNachrichten,
         praxistest,
+        ...(pilotBewertung ? { pilotBudget: pilotBewertung } : {}),
       };
     },
   };

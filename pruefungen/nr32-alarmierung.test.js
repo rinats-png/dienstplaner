@@ -9,6 +9,8 @@ import { kanaeleSender, meldungsText, alarmMailAdresse } from "../server/lib/ala
 import { historienTakt } from "../server/lib/gesund.mjs";
 import { kapazitaetBewerten, containerGrenze, BESTAND_WARNUNG_BYTES, BESTAND_KRITISCH_BYTES } from "../server/lib/kapazitaet.mjs";
 import { MeldungenInhalt, meldungName } from "../src/ansichten/betreibermeldungen.jsx";
+import { pruefName } from "../src/komponenten/betreiber-lage.jsx";
+import { baueKostenTrennung, pilotSchwellenAlarmSenden } from "../server/funktionen/ki-kosten.mjs";
 
 const T0 = Date.parse("2026-12-14T03:00:00Z"), MIN = 60000, STD = 60 * MIN;
 const schlecht = (stufe = "kritisch", ursachen) => ({ stufe, pruefungen: { ablage: { stufe, ...(ursachen ? { ursachen } : {}) }, platz: { stufe: "ok" } } });
@@ -211,5 +213,81 @@ describe("Konsole", () => {
       m: { ereignisse: [], vorfaelle: [], kapazitaet: null, kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null, allowlistAktiv: false, nurAndroidPush: false } } }));
     expect(bildAllowlistAus).toContain("Betreiber-Allowlist: nicht aktiv");
     expect(bildAllowlistAus).toContain("Push-Ziel: nicht auf Android beschränkt");
+  });
+
+  it("OP-09 und BE-24 § 10: Kennungen, getrennte Kanalannahme vs. Quittung, Betreiber-only-Push, Einzel-Takt & Kostentrennung", async () => {
+    expect(meldungName("op09zustellung")).toBe("OP-09 · Zustellreferenz und Versandstatus prüfen");
+    expect(pruefName("op09zustellung")).toBe("OP-09 · Zustellreferenz und Versandstatus prüfen");
+    expect(meldungName("ki-pilotbudget:betrieb:100")).toBe("KI-Pilotbudget (betrieb · 100 %)");
+    expect(pruefName("ki-pilotbudget")).toBe("KI-Pilotbudget");
+
+    const bildKanal = renderToStaticMarkup(React.createElement(MeldungenInhalt, { handeln: () => {}, pushAn: () => {}, laeuft: false,
+      m: {
+        ereignisse: [{
+          id: "e-pb",
+          kennung: "ki-pilotbudget:global-monat:100",
+          stufe: "kritisch",
+          beginn: new Date(T0).toISOString(),
+          ende: null,
+          quittiert: null,
+          anzahl: 1,
+          kanalAnnahme: { mail: "angenommen", push: "unklar" },
+          persoenlicherEmpfang: false,
+        }],
+        vorfaelle: [],
+        kapazitaet: null,
+        kanaele: { mail: null, webhook: false, pushGeraete: 0, vapid: null },
+      } }));
+    expect(bildKanal).toContain("Kanalannahme: E-Mail angenommen, Android-Push ungeklärt (kein automatischer Zweitversand)");
+    expect(bildKanal).toContain("Persönlicher Empfang: offen");
+
+    const altEnv = process.env.CENTRIC_ALARM_EMPFAENGER;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      process.env.CENTRIC_ALARM_EMPFAENGER = "ops@example.invalid";
+      const store = speicher();
+      await store.setJSON(SCHLUESSEL, {
+        mail: "ops@example.invalid",
+        push: [
+          { endpoint: "https://web.push.apple.com/synth" },
+          { endpoint: "https://fcm.googleapis.com/fcm/send/synth-1" },
+          { endpoint: "https://fcm.googleapis.com/fcm/send/synth-2" },
+        ],
+      });
+      const webhook = vi.fn(async () => ({ ok: true }));
+      const mail = vi.fn(async () => ({ ok: true, trocken: true }));
+      const pushBatch = vi.fn(async (geraete) => ({ ok: true, anzahl: geraete.length }));
+      const erg = await kanaeleSender({ store, webhook, mail, pushBatch })({
+        dienst: "CENTRIC",
+        art: "ki-pilot-budget-100",
+        stufe: "kritisch",
+        betroffen: ["ki-pilotbudget:betrieb:100"],
+        zeit: new Date(T0).toISOString(),
+      });
+      expect(webhook).not.toHaveBeenCalled();
+      expect(pushBatch).toHaveBeenCalledTimes(1);
+      expect(pushBatch.mock.calls[0][0]).toHaveLength(2);
+      expect(erg).toMatchObject({
+        kanalAnnahme: { webhook: "abgelehnt", mail: "trocken", push: "angenommen" },
+        persoenlicherEmpfang: false,
+      });
+    } finally {
+      errSpy.mockRestore();
+      if (altEnv === undefined) delete process.env.CENTRIC_ALARM_EMPFAENGER;
+      else process.env.CENTRIC_ALARM_EMPFAENGER = altEnv;
+    }
+
+    const del = await pilotSchwellenAlarmSenden(speicher(), [{ bereich: "betrieb", stufe: 90 }], { protokollFn: async () => {} });
+    expect(del).toEqual({ gesendet: 0, delegiertAnTakt: true, grund: "einzel_ueberwachungstakt" });
+
+    const trennung = baueKostenTrennung({
+      pilotUebersicht: { gesamtBetriebsLimitMikroEuro: 400_000_000, globalesMonatsLimitMikroEuro: 100_000_000 },
+      verbrauch: {},
+      kunden: {},
+    });
+    expect(trennung.allgemeineBetriebskosten).toMatchObject({ erfasst: false, status: "nicht_gemessen", betragMikroEuro: null });
+    expect(trennung.tarifkosten.status).toBe("getrennt_von_api_kosten");
+    expect(trennung.gesamtdeckelVollstaendigUeberwacht).toBe(false);
+    expect(trennung.gesamtdeckelHinweis).toContain("400-€-Gesamtgrenze");
   });
 });

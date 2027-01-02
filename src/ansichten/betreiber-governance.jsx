@@ -19,7 +19,7 @@ import { BetreiberDokStatus } from "../komponenten/betreiber-dok-status.jsx";
 import { S9BetreiberUebersicht } from "../komponenten/s9-betreiber-uebersicht.jsx";
 import "../crystal15/betreiber-governance.css";
 
-const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "ablage", "zustand", "schluessel"]);
+const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "op09zustellung", "ablage", "zustand", "schluessel"]);
 const LOESCHBUCH_PRUEFUNGEN = new Set(["loeschbuch", "loeschlauf", "widerrufbuch", "kontowiderrufbuch", "sperre"]);
 
 const VORFALL_STAND = {

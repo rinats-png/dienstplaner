@@ -290,6 +290,7 @@ function baueStack(fetchFn, opts = {}) {
     funktionenFreigegeben: ZIEL_FUNKTIONEN,
     betriebAktiv: () => true,
     mandantIdFuer: () => "m-p03",
+    pilotBudgetStore: { get: async () => null, setJSON: async () => {}, list: async () => ({ blobs: [] }) },
     senke: async () => {},
     startStand: { betriebe: {}, gesamt: { tag: HEUTE, credits: 0, kostenTag: 0 } },
     personJeStunde: { leitung: 500, planer: 500, mitarbeiter: 500 },

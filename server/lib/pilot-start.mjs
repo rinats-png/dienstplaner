@@ -67,8 +67,14 @@ export async function pilotStartVerknuepfen(store, opt) {
     return { ok: false, grund: "pilotnummer-ungueltig" };
   }
 
+  const berechnePilotEnde = (startTag, tage) => {
+    const endeDatum = new Date(`${startTag}T00:00:00Z`);
+    endeDatum.setUTCDate(endeDatum.getUTCDate() + Math.max(0, tage - 1));
+    return endeDatum.toISOString().slice(0, 10);
+  };
   /** @type {any} */
   let pilotBudgetInitDaten = null;
+  let pilotBudgetEndeUngueltig = false;
   const ausfuehren = () => unterRaumsperre(raum, async () => {
     const gelesen = await bestandLesenStreng(store, raum);
     if (!gelesen || !gelesen.bestand || !Array.isArray(gelesen.bestand.mandanten)) {
@@ -84,16 +90,41 @@ export async function pilotStartVerknuepfen(store, opt) {
       ? pgAlt.pilotHistorie.filter((h) => h && typeof h === "object" && datumGueltig(h.seit))
       : [];
     if (pilotAktiv(m) || histAlt.length > 0) {
-      const bestehendSeit = pilotAktiv(m) ? pgAlt.pilot.seit : [...histAlt].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1).seit;
-      const bestehendTage = pilotAktiv(m) && Number.isInteger(pgAlt.pilot.pilotTage)
+      const istAktiv = pilotAktiv(m);
+      const letzterHist = istAktiv ? null : [...histAlt].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1);
+      const bestehendSeit = istAktiv ? pgAlt.pilot.seit : letzterHist.seit;
+      const bestehendTage = istAktiv && Number.isInteger(pgAlt.pilot.pilotTage)
+        && pgAlt.pilot.pilotTage >= 1 && pgAlt.pilot.pilotTage <= 365
         ? pgAlt.pilot.pilotTage : PILOT_FREITAGE;
+      const bestehendNummer = pgAlt.pilotrabatt && Number.isInteger(pgAlt.pilotrabatt.nummer) ? pgAlt.pilotrabatt.nummer : null;
+      let bestehendEnde = null;
+      if (istAktiv) {
+        bestehendEnde = berechnePilotEnde(bestehendSeit, bestehendTage);
+      } else if (letzterHist && datumGueltig(letzterHist.bis) && letzterHist.bis >= letzterHist.seit) {
+        bestehendEnde = letzterHist.bis;
+      } else {
+        pilotBudgetEndeUngueltig = true;
+      }
+      if (bestehendEnde) {
+        pilotBudgetInitDaten = {
+          raum,
+          mandantId: String(mandantId),
+          unternehmensName: typeof m.name === "string" ? m.name : "",
+          pilotNummer: bestehendNummer,
+          pilotBeginn: bestehendSeit,
+          pilotEnde: bestehendEnde,
+          durch: istAktiv && typeof pgAlt.pilot.von === "string" && pgAlt.pilot.von.trim()
+            ? pgAlt.pilot.von.trim()
+            : (letzterHist && typeof letzterHist.von === "string" && letzterHist.von.trim() ? letzterHist.von.trim() : von.trim()),
+        };
+      }
       return {
         ok: true,
         bereitsGestartet: true,
         seit: bestehendSeit,
         pilotTage: bestehendTage,
         vertragsbeginn: berechneVertragsbeginn(bestehendSeit, bestehendTage),
-        pilotNummer: pgAlt.pilotrabatt && Number.isInteger(pgAlt.pilotrabatt.nummer) ? pgAlt.pilotrabatt.nummer : null,
+        pilotNummer: bestehendNummer,
         zahlungsdatenPflicht: false,
         automatischeUmwandlung: false,
         doppelteRabattierung: false,
@@ -141,13 +172,16 @@ export async function pilotStartVerknuepfen(store, opt) {
     neuMandanten[idx] = { ...m, preisgestaltung: pgMitPilot };
     const neuBestand = { ...gelesen.bestand, mandanten: neuMandanten };
     await bestandSchreiben(store, raum, neuBestand, { durch });
-    const endeDatum = new Date(`${seit}T00:00:00Z`);
-    endeDatum.setUTCDate(endeDatum.getUTCDate() + Math.max(0, effPilotTage - 1));
+    const endeStr = berechnePilotEnde(seit, effPilotTage);
+    const vergebeneNr = pgMitPilot.pilotrabatt && Number.isInteger(pgMitPilot.pilotrabatt.nummer) ? pgMitPilot.pilotrabatt.nummer : null;
     pilotBudgetInitDaten = {
       raum,
       mandantId: String(mandantId),
       unternehmensName: typeof m.name === "string" ? m.name : "",
-      pilotEnde: endeDatum.toISOString().slice(0, 10),
+      pilotNummer: vergebeneNr,
+      pilotBeginn: seit,
+      pilotEnde: endeStr,
+      durch: von.trim(),
     };
     return {
       ok: true,
@@ -155,7 +189,7 @@ export async function pilotStartVerknuepfen(store, opt) {
       seit,
       pilotTage: effPilotTage,
       vertragsbeginn: vb,
-      pilotNummer: pgMitPilot.pilotrabatt && Number.isInteger(pgMitPilot.pilotrabatt.nummer) ? pgMitPilot.pilotrabatt.nummer : null,
+      pilotNummer: vergebeneNr,
       zahlungsdatenPflicht: false,
       automatischeUmwandlung: false,
       doppelteRabattierung: false,
@@ -164,24 +198,67 @@ export async function pilotStartVerknuepfen(store, opt) {
 
   /** @type {any} */
   const ergebnis = await (mitNummer ? unterRaumsperre("@pilotnummern", ausfuehren) : ausfuehren());
-  if (ergebnis && ergebnis.ok === true && ergebnis.bereitsGestartet === false && pilotBudgetInitDaten && typeof pilotBudgetInit === "function") {
+  if (ergebnis && ergebnis.ok === true && typeof pilotBudgetInit === "function") {
+    if (pilotBudgetEndeUngueltig || !pilotBudgetInitDaten) {
+      return {
+        ok: false,
+        grund: "pilotbudget-init:pilotende-ungueltig",
+        pilotStartGespeichert: true,
+        pilotBudgetInitialisiert: false,
+        bereitsGestartet: ergebnis.bereitsGestartet,
+        seit: ergebnis.seit,
+        pilotTage: ergebnis.pilotTage,
+        vertragsbeginn: ergebnis.vertragsbeginn,
+        pilotNummer: ergebnis.pilotNummer,
+        zahlungsdatenPflicht: false,
+        automatischeUmwandlung: false,
+        doppelteRabattierung: false,
+      };
+    }
+    let initErg = null;
+    let initFehler = null;
     try {
-      await pilotBudgetInit(store, {
+      initErg = await pilotBudgetInit(store, {
         raum: pilotBudgetInitDaten.raum,
         mandantId: pilotBudgetInitDaten.mandantId,
         unternehmensName: pilotBudgetInitDaten.unternehmensName,
-        pilotNummer: ergebnis.pilotNummer,
-        pilotBeginn: ergebnis.seit,
+        pilotNummer: pilotBudgetInitDaten.pilotNummer ?? ergebnis.pilotNummer,
+        pilotBeginn: pilotBudgetInitDaten.pilotBeginn ?? ergebnis.seit,
         pilotEnde: pilotBudgetInitDaten.pilotEnde,
         preisversion: versionId,
         vertragsfassung: null,
         kategorie: "pilot",
         demo: false,
-        durch: von.trim(),
+        durch: pilotBudgetInitDaten.durch || von.trim(),
       });
     } catch {
-      /* Nicht-fataler Schutz: Pilotstart bleibt erhalten; Budget-Initialisierung ist idempotent nachholbar. */
+      initFehler = "pilotbudget-init-fehler";
     }
+    if (initFehler || !initErg || typeof initErg !== "object" || initErg.ok !== true) {
+      const detail = initFehler
+        || (initErg && typeof initErg.grund === "string" && initErg.grund.trim()
+          ? initErg.grund.trim()
+          : "pilotbudget-init-fehlgeschlagen");
+      return {
+        ok: false,
+        grund: `pilotbudget-init:${detail}`,
+        pilotStartGespeichert: true,
+        pilotBudgetInitialisiert: false,
+        bereitsGestartet: ergebnis.bereitsGestartet,
+        seit: ergebnis.seit,
+        pilotTage: ergebnis.pilotTage,
+        vertragsbeginn: ergebnis.vertragsbeginn,
+        pilotNummer: ergebnis.pilotNummer,
+        zahlungsdatenPflicht: false,
+        automatischeUmwandlung: false,
+        doppelteRabattierung: false,
+      };
+    }
+    return {
+      ...ergebnis,
+      pilotBudgetInitialisiert: true,
+      pilotBudgetBereitsInitialisiert: initErg.bereitsInitialisiert === true,
+    };
   }
   return ergebnis;
 }

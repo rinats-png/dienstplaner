@@ -14,6 +14,7 @@
    ausdrücklich die Freigabe aktiviert und eine Versandfunktion übergibt.
    ========================================================================== */
 
+import { einmalZustellen, zustellreferenzBereit } from "./op09-zustellreferenz.mjs";
 import { createHash } from "node:crypto";
 import { mitnahmeTermine } from "./vertragsfristen.mjs";
 import {
@@ -382,13 +383,15 @@ export async function vertragsBenachrichtigungZustellen(store, a) {
     if (typeof sender !== "function") {
       return { ok: false, gesendet: false, code: "KEIN_SENDER", grund: "Kein Versandweg übergeben." };
     }
+    await zustellreferenzBereit();
     const reserviert = [...bestand.eintraege];
     reserviert[idx] = {...eintrag,status:"versand_offen"};
     await store.setJSON(vertragsBenachrSchluessel(a.raum,a.mandantId), {...bestand,eintraege:reserviert});
-    const ergebnis = await sender(eintrag).catch(() => ({ ok: false, grund: "versandfehler" }));
+    const ergebnis = await einmalZustellen(
+      ["vertrag", a.raum, a.mandantId, eintrag.schluessel], () => sender(eintrag));
     const kopie = [...bestand.eintraege];
     const meldungen = [...bestand.betreiberMeldungen];
-    if (ergebnis && ergebnis.ok === true) {
+    if (ergebnis && ergebnis.ok === true && !ergebnis.trocken) {
       kopie[idx] = { ...eintrag, status: "zugestellt", zugestelltAm: a.heute };
       await store.setJSON(vertragsBenachrSchluessel(a.raum, a.mandantId), { ...bestand, eintraege: kopie, betreiberMeldungen: meldungen, aktualisiertAm: a.heute });
       return { ok: true, gesendet: true, status: "zugestellt" };

@@ -15,6 +15,8 @@ const PRUEFUNG = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz"
   fehler: "Fehlerhäufung", anmeldebremse: "Anmeldeflut", planer: "Planungsrechnung", zustellung: "Zustellung",
   bestandgroesse: "Bestandsgröße", kapazitaet: "Kapazität", schluessel: "Schlüsselepoche", zustand: "Zustandsverzeichnis",
   widerrufbuch: "Widerrufbuch", kontowiderrufbuch: "Konto-Widerrufbuch", widerrufbuchsicherung: "Sicherung der Widerrufbücher",
+  op09zustellung: "OP-09 · Zustellreferenz und Versandstatus prüfen",
+  "ki-pilotbudget": "KI-Pilotbudget",
   umgebung: "Umgebung", verwalter: "Verwalterzugang", zugangseintraege: "Zugangseinträge" };
 const STAND = { erfasst: "erfasst", bewertet: "bewertet", gemeldet: "gemeldet", "nicht-meldepflichtig": "nicht meldepflichtig",
   abgeschlossen: "abgeschlossen" };
@@ -22,8 +24,25 @@ const SCHRITTE = { erfasst: ["bewertet"], bewertet: ["gemeldet", "nicht-meldepfl
   "nicht-meldepflichtig": ["abgeschlossen"], abgeschlossen: [] };
 
 export const meldungName = (kennung) => {
-  const [p, ursache] = String(kennung).split(":");
-  return ursache ? `${PRUEFUNG[p] || p} (${ursache})` : PRUEFUNG[p] || p;
+  const [p, ...rest] = String(kennung).split(":");
+  const basis = PRUEFUNG[p] || p;
+  if (!rest.length) return basis;
+  if (p === "ki-pilotbudget" && rest.length === 2) {
+    return `${basis} (${rest[0]} · ${rest[1]} %)`;
+  }
+  return `${basis} (${rest.join(":")})`;
+};
+const KANAL_LABEL = {
+  angenommen: "angenommen",
+  trocken: "Trockenlauf (nicht gesendet)",
+  offen: "offen",
+  unklar: "ungeklärt (kein automatischer Zweitversand)",
+  abgelehnt: "abgewiesen",
+  konfiguration: "nicht konfiguriert",
+  gesperrt: "gesperrt",
+  erloschen: "erloschen",
+  nicht_eingerichtet: "nicht eingerichtet",
+  alt: "Altmarker ohne Zustellbeleg",
 };
 const zeit = (iso) => {
   const d = new Date(iso);
@@ -49,6 +68,11 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
       <span style={{ color: C.dim }}>
         {`seit ${zeit(e.beginn)}${e.ende ? `, beendet ${zeit(e.ende)}` : ""}${e.anzahl > 1 ? `, ${e.anzahl}-mal` : ""}`}
       </span>
+      {e.kanalAnnahme && typeof e.kanalAnnahme === "object" && (
+        <span style={{ color: C.dim }}>
+          {`Kanalannahme: E-Mail ${KANAL_LABEL[e.kanalAnnahme.mail] || e.kanalAnnahme.mail || "offen"}, Android-Push ${KANAL_LABEL[e.kanalAnnahme.push] || e.kanalAnnahme.push || "offen"} · Persönlicher Empfang: ${e.quittiert ? "bestätigt" : "offen"}`}
+        </span>
+      )}
       {e.quittiert
         ? <span style={{ color: C.dim }}>{`bestätigt ${zeit(e.quittiert)}`}</span>
         : <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "quittieren", id: e.id })}>Bestätigen</Btn>}
