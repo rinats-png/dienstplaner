@@ -20,6 +20,8 @@ import { AltplanVergleich } from "../komponenten/altplan-vergleich.jsx";
 import { abwesend, norm } from "../../server/lib/bezeichnungen.mjs";
 import {
   altplanBetriebEinstellungSetzen,
+  altplanUploadEntwurfUebernehmen,
+  altplanUploadEntwurfVorschau,
   altplanUploadFreigeben,
   altplanUploadUebernommen,
   sitzungsToken,
@@ -102,6 +104,7 @@ const TOR_TEXTE = Object.freeze({
   scanner_daemon: "Externer Scanner-Daemon nicht aktiv",
   scanner_fehlt: "Schadsoftware-Scanner nicht verfügbar",
   scanner_nicht_erreichbar: "Schadsoftware-Scanner nicht erreichbar",
+  scanner_signatur_unbekannt: "Der geladene Stand der Virensignaturen ist unbekannt.",
   scanner_signatur_veraltet: "Virensignaturen abgelaufen (> 7 Tage)",
   signatur_abgelaufen: "Virensignaturen abgelaufen (> 7 Tage)",
   signatur_warnung: "Virensignaturen veraltet (> 4 Tage)",
@@ -335,6 +338,14 @@ export function standardDateiFreigeben(id, status = null) {
 
 export function standardDateiUebernommen(id, status = null) {
   return altplanUploadUebernommen(id, status);
+}
+
+export function standardEntwurfVorschauLaden(id, status = null, optionen = {}) {
+  return altplanUploadEntwurfVorschau(id, status, optionen);
+}
+
+export function standardEntwurfUebernehmen(id, status = null, payload = {}) {
+  return altplanUploadEntwurfUebernehmen(id, status, payload);
 }
 
 export function standardBetriebEinstellungSetzen(aktiv) {
@@ -646,6 +657,19 @@ const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung
   };
 };
 
+const ENTWURF_MODUS_LABEL = Object.freeze({
+  ergaenzen: "Schützen / ergänzen",
+  ueberspringen: "Überspringen",
+  ersetzen: "Offenen Entwurf ersetzen",
+});
+const KONFLIKT_GRUND_LABEL = Object.freeze({
+  geschuetzte_abwesenheit: "Aktive Abwesenheit (geschützt)",
+  geschuetzter_tausch: "Genehmigter Tausch (geschützt)",
+  offener_entwurf: "Offene Entwurfszelle",
+  veroeffentlichter_dienst: "Veröffentlichter Dienst (kein offener Entwurf)",
+});
+const modusFuerServer = (wert) => (wert === "schuetzen" ? "ergaenzen" : wert);
+
 /**
  * Eigenständiges Panel für den lokalen 0-€-Altplan-Upload.
  * @param {{
@@ -663,8 +687,11 @@ const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
  *   dateiFreigeben?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   dateiUebernommen?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
+ *   entwurfVorschauLaden?: ((id: string, status: Record<string, any> | null, opt?: Record<string, any>) => Promise<Record<string, any>>) | null,
+ *   entwurfUebernehmen?: ((id: string, status: Record<string, any> | null, payload?: Record<string, any>) => Promise<Record<string, any>>) | null,
  *   betriebEinstellungSetzen?: ((aktiv: boolean) => Promise<Record<string, any>>) | null,
  *   onZuordnungBestaetigen?: ((payload: { id: string, vorschauHash: string | null, bestaetigt: true, ueberschneidungModus: string }) => unknown) | null,
+ *   onEntwurfGespeichert?: ((payload: Record<string, any>) => unknown) | null,
  *   onSammelkorrektur?: ((payload: Record<string, any>) => unknown) | null,
  *   onVerworfen?: ((id: string) => unknown) | null,
  * }} props
@@ -684,8 +711,11 @@ export function AltplanUploadPanel({
   dateiVerwerfen = null,
   dateiFreigeben = null,
   dateiUebernommen = null,
+  entwurfVorschauLaden = null,
+  entwurfUebernehmen = null,
   betriebEinstellungSetzen = null,
   onZuordnungBestaetigen = null,
+  onEntwurfGespeichert = null,
   onSammelkorrektur = null,
   onVerworfen = null,
 }) {
@@ -695,6 +725,7 @@ export function AltplanUploadPanel({
   const monatId = useId();
   const bestaetigId = useId();
   const hinweisBestaetigId = useId();
+  const entwurfHinweisId = useId();
   const ueberschneidungId = useId();
 
   const [status, setStatus] = useState(istObjekt(initialStatus) ? initialStatus : STANDARD_STATUS);
@@ -717,6 +748,13 @@ export function AltplanUploadPanel({
   const [uploadAbgelaufen, setUploadAbgelaufen] = useState(false);
   const [sammelZuordnung, setSammelZuordnung] = useState({});
   const [markierteZeile, setMarkierteZeile] = useState(null);
+  const [entwurfVorschau, setEntwurfVorschau] = useState(null);
+  const [entwurfPersonen, setEntwurfPersonen] = useState({});
+  const [entwurfZellen, setEntwurfZellen] = useState({});
+  const [entwurfHinweiseBestaetigt, setEntwurfHinweiseBestaetigt] = useState(false);
+  const [entwurfVorschauVeraltet, setEntwurfVorschauVeraltet] = useState(false);
+  const [entwurfBereinigungOffen, setEntwurfBereinigungOffen] = useState(null);
+  const [entwurfStatusUnklar, setEntwurfStatusUnklar] = useState(false);
 
   const effektiverMandant = (sitz && sitz.mandant && sitz.mandant.id) || mandantId || "";
   const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
@@ -802,6 +840,13 @@ export function AltplanUploadPanel({
     setLaeuft(false);
     setSammelZuordnung({});
     setMarkierteZeile(null);
+    setEntwurfVorschau(null);
+    setEntwurfPersonen({});
+    setEntwurfZellen({});
+    setEntwurfHinweiseBestaetigt(false);
+    setEntwurfVorschauVeraltet(false);
+    setEntwurfBereinigungOffen(null);
+    setEntwurfStatusUnklar(false);
     setSitzungAbgelaufen(false);
     setUploadAbgelaufen(false);
     setStatus(STANDARD_STATUS);
@@ -829,6 +874,13 @@ export function AltplanUploadPanel({
       setLaeuft(false);
       setSammelZuordnung({});
       setMarkierteZeile(null);
+      setEntwurfVorschau(null);
+      setEntwurfPersonen({});
+      setEntwurfZellen({});
+      setEntwurfHinweiseBestaetigt(false);
+      setEntwurfVorschauVeraltet(false);
+      setEntwurfBereinigungOffen(null);
+      setEntwurfStatusUnklar(false);
       setStatus(STANDARD_STATUS);
       setFehler("Sitzung abgelaufen — Zugriff gesperrt.");
     };
@@ -854,6 +906,13 @@ export function AltplanUploadPanel({
       setLaeuft(false);
       setSammelZuordnung({});
       setMarkierteZeile(null);
+      setEntwurfVorschau(null);
+      setEntwurfPersonen({});
+      setEntwurfZellen({});
+      setEntwurfHinweiseBestaetigt(false);
+      setEntwurfVorschauVeraltet(false);
+      setEntwurfBereinigungOffen(null);
+      setEntwurfStatusUnklar(false);
       setFehler("Entwurf abgelaufen — bitte bei Bedarf eine neue Datei hochladen.");
     };
     if (rest <= 0) {
@@ -931,6 +990,13 @@ export function AltplanUploadPanel({
     setBestaetigt(false);
     setSammelZuordnung({});
     setMarkierteZeile(null);
+    setEntwurfVorschau(null);
+    setEntwurfPersonen({});
+    setEntwurfZellen({});
+    setEntwurfHinweiseBestaetigt(false);
+    setEntwurfVorschauVeraltet(false);
+    setEntwurfBereinigungOffen(null);
+    setEntwurfStatusUnklar(false);
     const mime = mimeFuerDatei(datei);
     if (!mime) {
       setFehler(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
@@ -992,6 +1058,13 @@ export function AltplanUploadPanel({
       setBestaetigt(false);
       setSammelZuordnung({});
       setMarkierteZeile(null);
+      setEntwurfVorschau(null);
+      setEntwurfPersonen({});
+      setEntwurfZellen({});
+      setEntwurfHinweiseBestaetigt(false);
+      setEntwurfVorschauVeraltet(false);
+      setEntwurfBereinigungOffen(null);
+      setEntwurfStatusUnklar(false);
       if (typeof onVerworfen === "function") onVerworfen(verworfeneId);
     } catch {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
@@ -1083,22 +1156,170 @@ export function AltplanUploadPanel({
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && antwort.id === ergebnisObj.id && (antwort.zustand === "verworfen" || antwort.zustand === "uebernommen")) {
         const uebernommeneId = ergebnisObj.id;
+        const warBereinigungNachEntwurf = !!(entwurfBereinigungOffen && entwurfBereinigungOffen.id === uebernommeneId);
+        const geretteterStand = warBereinigungNachEntwurf ? entwurfBereinigungOffen : null;
         setErgebnis(null);
         setZuordnungGeprueft(false);
         setHinweiseGeprueft(false);
         setBestaetigt(false);
         setSammelZuordnung({});
         setMarkierteZeile(null);
-        setUebernommenHinweis("Übernahme bestätigt — Originaldatei wurde sofort gelöscht (kein Produktivplan ungeprüft geändert).");
+        setEntwurfVorschau(null);
+        setEntwurfPersonen({});
+        setEntwurfZellen({});
+        setEntwurfHinweiseBestaetigt(false);
+        setEntwurfVorschauVeraltet(false);
+        setEntwurfBereinigungOffen(null);
+        setEntwurfStatusUnklar(false);
+        setUebernommenHinweis(warBereinigungNachEntwurf
+          ? `Originaldatei gelöscht. Der zuvor gespeicherte Tagesplan-Entwurf (Stand ${geretteterStand.stand ?? "—"}, ${geretteterStand.zellen ?? 0} Zellen, nicht veröffentlicht) bleibt erhalten.`
+          : "Vorschau abgeschlossen. Die Originaldatei wurde gelöscht. Es wurden keine Dienste übernommen.");
+        if (warBereinigungNachEntwurf && typeof onEntwurfGespeichert === "function") {
+          onEntwurfGespeichert({
+            entwurfGespeichert: true,
+            bereinigungOffen: false,
+            veroeffentlicht: false,
+            stand: geretteterStand.stand ?? null,
+            monate: geretteterStand.monate ?? [],
+            zellen: geretteterStand.zellen ?? 0,
+            id: uebernommeneId,
+          });
+        }
         if (typeof onVerworfen === "function") onVerworfen(uebernommeneId);
       } else {
-        setFehler("Der Abschluss der Vorschau konnte nicht bestätigt werden — Originaldatei wurde nicht verworfen.");
+        setFehler("Die Löschung der Originaldatei ist nicht bestätigt. Bei unklarem Status bitte keinen neuen Upload starten.");
+      }
+    } catch {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
+      setFehler("Die Löschung der Originaldatei ist nicht bestätigt. Bei unklarem Status bitte keinen neuen Upload starten.");
+    } finally {
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
+    }
+  };
+
+  const aufEntwurfVorschauLaden = async () => {
+    if (!kannUebernommen || !ergebnisObj || entwurfBereinigungOffen) return;
+    const fn = typeof entwurfVorschauLaden === "function" ? entwurfVorschauLaden : standardEntwurfVorschauLaden;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
+    setLaeuft(true);
+    setFehler("");
+    setEntwurfStatusUnklar(false);
+    try {
+      const antwort = await fn(ergebnisObj.id, status, {
+        monat: MONAT_MUSTER.test(zielMonat) ? zielMonat : null,
+        ueberschneidungModus: modusFuerServer(ueberschneidungModus),
+        personZuordnungen: entwurfPersonen,
+        zellEntscheidungen: entwurfZellen,
+      });
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
+      if (istObjekt(antwort) && typeof antwort.bestaetigung === "string") {
+        setEntwurfVorschau(antwort);
+        setEntwurfVorschauVeraltet(false);
+        setEntwurfHinweiseBestaetigt(false);
+      } else {
+        setFehler("Die Entwurfsvorschau ist unvollständig. Die Originaldatei wurde nicht gelöscht.");
       }
     } catch (err) {
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       setFehler(err && typeof err.message === "string" && err.message.trim()
-        ? `${err.message.trim()} Originaldatei wurde nicht verworfen.`
-        : "Der Abschluss der Vorschau konnte nicht bestätigt werden — Originaldatei wurde nicht verworfen.");
+        ? `${err.message.trim()} Die Originaldatei wurde nicht gelöscht.`
+        : "Die Entwurfsvorschau konnte nicht geladen werden. Die Originaldatei wurde nicht gelöscht.");
+    } finally {
+      if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
+    }
+  };
+
+  const aufEntwurfSpeichern = async () => {
+    if (!kannUebernommen || !ergebnisObj || !entwurfVorschau || entwurfVorschauVeraltet || entwurfBereinigungOffen) return;
+    if (entwurfVorschau.uebernahmeMoeglich !== true) return;
+    const geplanteMonate = Array.isArray(entwurfVorschau.monate)
+      ? entwurfVorschau.monate
+        .filter((x) => istObjekt(x) && sichereAnzahl(x.geplanteZellenAnzahl) > 0)
+        .map((x) => ({ ym: x.ym, basisVersion: x.basisVersion, marke: x.marke ?? null }))
+      : [];
+    if (!geplanteMonate.length) {
+      setFehler("Es gibt keine zulässigen Änderungen zum Speichern. Die Originaldatei wurde nicht gelöscht.");
+      return;
+    }
+    if (entwurfVorschau.hatWarnungen === true && !entwurfHinweiseBestaetigt) {
+      setFehler("Bitte bestätigen Sie zunächst die offenen Hinweise vor dem Speichern.");
+      return;
+    }
+    const fn = typeof entwurfUebernehmen === "function" ? entwurfUebernehmen : standardEntwurfUebernehmen;
+    const meinGen = ++genRef.current;
+    const meinKey = zugangRef.current;
+    setLaeuft(true);
+    setFehler("");
+    setEntwurfStatusUnklar(false);
+    try {
+      const antwort = await fn(ergebnisObj.id, status, {
+        bestaetigung: entwurfVorschau.bestaetigung,
+        planRevision: entwurfVorschau.planRevision,
+        monat: MONAT_MUSTER.test(zielMonat) ? zielMonat : null,
+        monate: geplanteMonate,
+        ueberschneidungModus: modusFuerServer(ueberschneidungModus),
+        personZuordnungen: entwurfPersonen,
+        zellEntscheidungen: entwurfZellen,
+        hinweiseBestaetigt: entwurfHinweiseBestaetigt,
+      });
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
+      if (istObjekt(antwort) && antwort.entwurfGespeichert === true) {
+        const uebernommeneId = ergebnisObj.id;
+        const monatsText = Array.isArray(antwort.monate)
+          ? antwort.monate.map((x) => x.ym).filter(Boolean).join(", ")
+          : "";
+        setErgebnis(null);
+        setZuordnungGeprueft(false);
+        setHinweiseGeprueft(false);
+        setBestaetigt(false);
+        setSammelZuordnung({});
+        setMarkierteZeile(null);
+        setEntwurfVorschau(null);
+        setEntwurfPersonen({});
+        setEntwurfZellen({});
+        setEntwurfHinweiseBestaetigt(false);
+        setEntwurfVorschauVeraltet(false);
+        setEntwurfBereinigungOffen(null);
+        setUebernommenHinweis(
+          `Tagesplan-Entwurf gespeichert${monatsText ? ` (${monatsText})` : ""} — ${sichereAnzahl(antwort.zellen)} Zelle(n), nicht veröffentlicht. Die Originaldatei wurde gelöscht.`,
+        );
+        if (typeof onEntwurfGespeichert === "function") onEntwurfGespeichert(antwort);
+        if (typeof onVerworfen === "function") onVerworfen(uebernommeneId);
+      } else {
+        setEntwurfStatusUnklar(true);
+        setFehler("Der Speicherstatus ist unklar. Bitte den aktuellen Planstand prüfen, bevor erneut gespeichert wird.");
+      }
+    } catch (err) {
+      if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
+      if (err && err.entwurfGespeichert === true) {
+        const offen = {
+          id: ergebnisObj.id,
+          stand: err.stand ?? null,
+          monate: Array.isArray(err.monate) ? err.monate : [],
+          zellen: sichereAnzahl(err.zellen),
+        };
+        setEntwurfBereinigungOffen(offen);
+        setFehler("Der Tagesplan-Entwurf wurde gespeichert, die Originaldatei konnte jedoch noch nicht gelöscht werden. Bitte nur die Bereinigung nachholen (kein erneuter Import).");
+        if (typeof onEntwurfGespeichert === "function") {
+          onEntwurfGespeichert({
+            entwurfGespeichert: true,
+            bereinigungOffen: true,
+            veroeffentlicht: false,
+            stand: offen.stand,
+            monate: offen.monate,
+            zellen: offen.zellen,
+            id: offen.id,
+          });
+        }
+      } else if (err && (err.unklar === true || err.status === 0)) {
+        setEntwurfStatusUnklar(true);
+        setFehler("Die Antwort zur Entwurfsspeicherung ist unklar. Bitte vor einem weiteren Versuch den Planstand neu laden.");
+      } else {
+        setFehler(err && typeof err.message === "string" && err.message.trim()
+          ? err.message.trim()
+          : "Der Tagesplan-Entwurf konnte nicht gespeichert werden. Die Originaldatei wurde nicht gelöscht.");
+      }
     } finally {
       if (genRef.current === meinGen && zugangRef.current === meinKey) setLaeuft(false);
     }
@@ -1154,6 +1375,35 @@ export function AltplanUploadPanel({
       )
       : null
   ), [ergebnisObj, auswertung, schwaerzung, vorschauZeilen, pruefstatus]);
+  const aktivePersonenOptionen = useMemo(() => {
+    const liste = sitz && sitz.mandant && Array.isArray(sitz.mandant.personen) ? sitz.mandant.personen : [];
+    return liste
+      .filter((p) => istObjekt(p) && p.id !== undefined && p.id !== null && p.anonym !== true)
+      .map((p) => ({
+        id: String(p.id),
+        label: [p.nachname, p.vorname].filter((x) => typeof x === "string" && x.trim()).join(", ") || String(p.id),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "de"));
+  }, [sitz]);
+  const entwurfPersonEintraege = useMemo(() => {
+    const basis = entwurfVorschau && Array.isArray(entwurfVorschau.offenePersonen)
+      ? entwurfVorschau.offenePersonen
+      : [];
+    const seen = new Set(basis.map((x) => x && x.schluessel).filter(Boolean));
+    const extra = Object.keys(entwurfPersonen)
+      .filter((k) => !seen.has(k))
+      .map((schluessel) => ({ schluessel, art: "zugeordnet", zeilen: [], seiten: [], kandidatenIds: [], zugeordnet: entwurfPersonen[schluessel] }));
+    return [...basis, ...extra];
+  }, [entwurfVorschau, entwurfPersonen]);
+  const kannEntwurfSpeichern = kannUebernommen
+    && !entwurfBereinigungOffen
+    && !entwurfStatusUnklar
+    && !entwurfVorschauVeraltet
+    && !!entwurfVorschau
+    && entwurfVorschau.uebernahmeMoeglich === true
+    && istObjekt(entwurfVorschau.zusammenfassung)
+    && sichereAnzahl(entwurfVorschau.zusammenfassung.geplanteZellenAnzahl) > 0
+    && (entwurfVorschau.hatWarnungen !== true || entwurfHinweiseBestaetigt);
 
   return (
     <section aria-labelledby={titelId} data-altplan-upload-panel>
@@ -1197,7 +1447,7 @@ export function AltplanUploadPanel({
           </div>
           <div>
             <strong style={{ color: "var(--v4-text)" }}>Formate &amp; Limit:</strong>{" "}
-            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Persistierte, mandantenisolierte Quarantäne (Vorgabe höchstens 24 Stunden, Obergrenze 7 Tage), sofortige Löschung der Originaldatei nach Übernahme, Abbruch oder Befund; harte 24-Stunden-Grenze bei nicht abgeschlossenem Import.
+            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Für die mandantenisolierte Quarantäne gilt eine 24-Stunden-Grenze ab Upload der Originaldatei. Ein erneutes Öffnen verlängert die Frist nicht. Nach erfolgreicher Übernahme, Abbruch oder Schadsoftwarebefund wird das Original sofort gelöscht. Nur für zulässige inhaltsleere technische Nachweise gilt die Obergrenze 7 Tage.
             Prüfart: <strong>{formatierePruefart(status && status.pruefart, status && status.clamavAktiv)}</strong>.
           </div>
           <div>
@@ -1316,7 +1566,11 @@ export function AltplanUploadPanel({
               value={zielMonat}
               disabled={gesperrt}
               aria-label="Zielmonat für die Datumszuordnung"
-              onChange={(ev) => setZielMonat(ev.target.value)}
+              onChange={(ev) => {
+                setZielMonat(ev.target.value);
+                setEntwurfVorschauVeraltet(true);
+                setEntwurfHinweiseBestaetigt(false);
+              }}
               style={{ minHeight: 44, width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
             />
           </Field>
@@ -1698,13 +1952,15 @@ export function AltplanUploadPanel({
                           name={ueberschneidungId}
                           value={opt.id}
                           checked={ueberschneidungModus === opt.id}
-                          disabled={laeuft || bestaetigt || ergebnisObj.zustand === "freigegeben"}
+                          disabled={laeuft || bestaetigt || !!entwurfBereinigungOffen}
                           style={RADIO_INPUT_STYLE}
                           onChange={() => {
                             setUeberschneidungModus(opt.id);
                             setZuordnungGeprueft(false);
                             setHinweiseGeprueft(false);
                             setBestaetigt(false);
+                            setEntwurfVorschauVeraltet(true);
+                            setEntwurfHinweiseBestaetigt(false);
                           }}
                         />
                         <span>
@@ -1802,7 +2058,7 @@ export function AltplanUploadPanel({
                   )}
                   {ergebnisObj.zustand === "freigegeben" && (
                     <Btn
-                      kind="primary"
+                      kind="plain"
                       disabled={!kannUebernommen}
                       style={TOUCH_STYLE}
                       aria-label="Vorschau abschließen & Upload löschen (Originaldatei sofort entfernen, kein Produktivplan geändert)"
@@ -1823,6 +2079,210 @@ export function AltplanUploadPanel({
                     <span>Verwerfen</span>
                   </Btn>
                 </div>
+
+                {ergebnisObj.zustand === "freigegeben" && (
+                  <div
+                    data-altplan-entwurf-import
+                    role="region"
+                    aria-label="Tagesplan-Entwurfsübernahme"
+                    style={{ ...BEFUND_BOX_STYLE, border: "1px solid var(--v4-line)" }}
+                  >
+                    <div style={BEFUND_KOPF_STYLE}>
+                      <Icon n="kalender" size={16} />
+                      <span>In offenen Tagesplan-Entwurf übernehmen (ohne Veröffentlichung)</span>
+                    </div>
+                    <p style={NOTE_ABSATZ_STYLE}>
+                      Die vollständige Auswertung wird serverseitig aus dem freigegebenen Upload erzeugt.
+                      Es werden keine Personen automatisch angelegt, keine abgeschlossenen Monate oder Produktivpläne direkt geändert und nichts veröffentlicht.
+                    </p>
+                    {entwurfBereinigungOffen ? (
+                      <div role="alert" data-altplan-bereinigung-offen style={{ ...BEFUND_BOX_STYLE, border: "1px solid var(--v4-warn)" }}>
+                        <p style={NOTE_ABSATZ_STYLE}>
+                          Der Tagesplan-Entwurf wurde gespeichert (Stand {entwurfBereinigungOffen.stand ?? "—"}, {entwurfBereinigungOffen.zellen} Zelle(n)), aber die Originaldatei konnte noch nicht gelöscht werden.
+                          Bitte nur die Bereinigung nachholen — kein doppelter Import.
+                        </p>
+                        <Btn
+                          kind="primary"
+                          disabled={!kannUebernommen}
+                          style={TOUCH_STYLE}
+                          aria-label="Originaldatei jetzt löschen (nur Bereinigung, kein zweiter Import)"
+                          onClick={aufUebernommen}
+                        >
+                          <Icon n="x" size={16} />
+                          <span>Originaldatei jetzt löschen</span>
+                        </Btn>
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2, 8px)" }}>
+                          <Btn
+                            kind="plain"
+                            disabled={!kannUebernommen}
+                            style={TOUCH_STYLE}
+                            aria-label="Entwurfsvorschau laden (vollständige serverseitige Prüfung)"
+                            onClick={aufEntwurfVorschauLaden}
+                          >
+                            <Icon n="suche" size={16} />
+                            <span>Entwurfsvorschau laden</span>
+                          </Btn>
+                          <Btn
+                            kind="primary"
+                            disabled={!kannEntwurfSpeichern}
+                            style={TOUCH_STYLE}
+                            aria-label="Als Entwurf speichern (nicht veröffentlicht)"
+                            onClick={aufEntwurfSpeichern}
+                          >
+                            <Icon n="haken" size={16} />
+                            <span>Als Entwurf speichern</span>
+                          </Btn>
+                        </div>
+
+                        {entwurfVorschau && (
+                          <div style={{ display: "grid", gap: "var(--v4-abstand-2, 8px)" }}>
+                            <p style={NOTE_ABSATZ_STYLE}>
+                              Planrevision: <strong>{entwurfVorschau.planRevision}</strong> ·{" "}
+                              Geplant: <strong>{sichereAnzahl(entwurfVorschau.zusammenfassung && entwurfVorschau.zusammenfassung.geplanteZellenAnzahl)}</strong> Zelle(n) ·{" "}
+                              Ergänzen: <strong>{sichereAnzahl(entwurfVorschau.zusammenfassung && entwurfVorschau.zusammenfassung.ergaenzenAnzahl)}</strong> ·{" "}
+                              Ersetzen (nur offene Entwürfe): <strong>{sichereAnzahl(entwurfVorschau.zusammenfassung && entwurfVorschau.zusammenfassung.ersetzenAnzahl)}</strong> ·{" "}
+                              Geschützt: <strong>{sichereAnzahl(entwurfVorschau.zusammenfassung && entwurfVorschau.zusammenfassung.geschuetztAnzahl)}</strong> ·{" "}
+                              Übersprungen: <strong>{sichereAnzahl(entwurfVorschau.zusammenfassung && entwurfVorschau.zusammenfassung.uebersprungenAnzahl)}</strong>
+                            </p>
+                            {entwurfVorschauVeraltet && (
+                              <p role="note" style={WARN_HINWEIS_STYLE}>
+                                Auswahl geändert — bitte die Entwurfsvorschau erneut laden, bevor gespeichert wird.
+                              </p>
+                            )}
+                            {Array.isArray(entwurfVorschau.monate) && entwurfVorschau.monate.length > 0 && (
+                              <ul style={BEFUND_LISTE_STYLE}>
+                                {entwurfVorschau.monate.map((mo) => (
+                                  <li key={mo.ym}>
+                                    <strong>{mo.ym}</strong>: {mo.status === "offen"
+                                      ? `offen (Version ${mo.basisVersion}, ${sichereAnzahl(mo.geplanteZellenAnzahl)} geplante Zelle(n))`
+                                      : `gesperrt (${mo.sperrgrund || "unzulässig"})`}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {Array.isArray(entwurfVorschau.blocker) && entwurfVorschau.blocker.length > 0 && (
+                              <div role="alert" data-altplan-entwurf-blocker style={{ ...BEFUND_BOX_STYLE, border: "1px solid var(--v4-danger)" }}>
+                                <strong>Übernahme derzeit blockiert:</strong>
+                                <ul style={BEFUND_LISTE_STYLE}>
+                                  {entwurfVorschau.blocker.map((b, idx) => (
+                                    <li key={`${idx}-${b.code}`}>{b.nachricht || b.code}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            {entwurfPersonEintraege.length > 0 && (
+                              <div style={{ display: "grid", gap: "var(--v4-abstand-2, 8px)" }}>
+                                <strong style={{ fontSize: 13 }}>Personenzuordnung (nur vorhandene aktive Personen)</strong>
+                                {entwurfPersonEintraege.map((op) => {
+                                  const aktuellerWert = Object.hasOwn(entwurfPersonen, op.schluessel) ? entwurfPersonen[op.schluessel] : "";
+                                  const kandidaten = Array.isArray(op.kandidatenIds) && op.kandidatenIds.length > 0
+                                    ? aktivePersonenOptionen.filter((p) => op.kandidatenIds.includes(p.id))
+                                    : aktivePersonenOptionen;
+                                  return (
+                                    <label key={op.schluessel} style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                                      <span>
+                                        Kennung <code>{op.schluessel}</code> ({op.art}
+                                        {Array.isArray(op.zeilen) && op.zeilen.length > 0 ? `, Zeile ${op.zeilen.join(", ")}` : ""})
+                                      </span>
+                                      <select
+                                        className="inp"
+                                        style={INPUT_TOUCH_STYLE}
+                                        value={aktuellerWert}
+                                        disabled={laeuft}
+                                        aria-label={`Personenzuordnung für ${op.schluessel}`}
+                                        onChange={(ev) => {
+                                          const val = ev.target.value;
+                                          setEntwurfPersonen((alt) => {
+                                            const neu = { ...alt };
+                                            if (val) neu[op.schluessel] = val;
+                                            else delete neu[op.schluessel];
+                                            return neu;
+                                          });
+                                          setEntwurfVorschauVeraltet(true);
+                                          setEntwurfHinweiseBestaetigt(false);
+                                        }}
+                                      >
+                                        <option value="">Bitte wählen …</option>
+                                        <option value="ueberspringen">Bewusst überspringen</option>
+                                        {kandidaten.map((p) => (
+                                          <option key={p.id} value={p.id}>{p.label}</option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {Array.isArray(entwurfVorschau.konflikte) && entwurfVorschau.konflikte.length > 0 && (
+                              <div style={{ display: "grid", gap: "var(--v4-abstand-2, 8px)" }}>
+                                <strong style={{ fontSize: 13 }}>
+                                  Konfliktentscheidungen ({sichereAnzahl(entwurfVorschau.konflikteGesamt)})
+                                  {entwurfVorschau.konflikteGekuerzt ? " — Ausschnitt" : ""}
+                                </strong>
+                                {entwurfVorschau.konflikte.map((k) => {
+                                  const erlaubte = Array.isArray(k.erlaubteEntscheidungen) ? k.erlaubteEntscheidungen : ["ergaenzen", "ueberspringen"];
+                                  const val = Object.hasOwn(entwurfZellen, k.key) ? entwurfZellen[k.key] : "";
+                                  return (
+                                    <label key={k.key} style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                                      <span>
+                                        {k.datum} · Person <code>{k.personId}</code> · {k.vorhandenerWert} / {k.neuerDienstId} ·{" "}
+                                        {Object.hasOwn(KONFLIKT_GRUND_LABEL, k.grund) ? KONFLIKT_GRUND_LABEL[k.grund] : k.grund}
+                                      </span>
+                                      <select
+                                        className="inp"
+                                        style={INPUT_TOUCH_STYLE}
+                                        value={val}
+                                        disabled={laeuft}
+                                        aria-label={`Konfliktentscheidung für ${k.key}`}
+                                        onChange={(ev) => {
+                                          const w = ev.target.value;
+                                          setEntwurfZellen((alt) => {
+                                            const neu = { ...alt };
+                                            if (w) neu[k.key] = w;
+                                            else delete neu[k.key];
+                                            return neu;
+                                          });
+                                          setEntwurfVorschauVeraltet(true);
+                                          setEntwurfHinweiseBestaetigt(false);
+                                        }}
+                                      >
+                                        <option value="">Standard ({ENTWURF_MODUS_LABEL[modusFuerServer(ueberschneidungModus)] || ueberschneidungModus})</option>
+                                        {erlaubte.map((e) => (
+                                          <option key={e} value={e}>{ENTWURF_MODUS_LABEL[e] || e}</option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {entwurfVorschau.hatWarnungen === true && (
+                              <label
+                                htmlFor={entwurfHinweisId}
+                                style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)", minHeight: 44, fontSize: 13 }}
+                              >
+                                <input
+                                  id={entwurfHinweisId}
+                                  type="checkbox"
+                                  checked={entwurfHinweiseBestaetigt}
+                                  disabled={laeuft || entwurfVorschauVeraltet}
+                                  onChange={(ev) => setEntwurfHinweiseBestaetigt(ev.target.checked)}
+                                  style={{ width: 20, height: 20, flexShrink: 0 }}
+                                />
+                                <span>
+                                  Ich habe alle Hinweise und ggf. gekürzte Auswertungen vor dem Speichern im Entwurf geprüft.
+                                </span>
+                              </label>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

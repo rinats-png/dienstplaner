@@ -88,6 +88,10 @@ STAFFEL_MODUS="${CENTRIC_RESTIC_STAFFEL:-}"
 if [[ -n "$STAFFEL_MODUS" ]]; then
   case "$STAFFEL_MODUS" in
     variante1)
+      # Die beiden Routen sind Alternativen. Niemals eine bereits gesetzte
+      # individuelle Höchstaltersregel durch eine zweite Staffel überstimmen.
+      [[ "$RESTIC_AUFBEWAHRUNG" == ist ]] ||
+        abbruch_konfig "Nur eine Aufbewahrungsregel wählen (S-2)"
       AUFBEWAHRUNG_OPTS=(--keep-daily 14 --keep-within-weekly 18d)
       ;;
     *)

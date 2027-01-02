@@ -718,7 +718,11 @@ export function validiereBetriebsFristen(eingabe, { bisher = null, mandant = nul
 }
 
 function aktiveSperrenFuerVorschau(mandant, klasse, felder, heute) {
-  const liste = Array.isArray(mandant && mandant.loeschsperren) ? mandant.loeschsperren : [];
+  const liste = hatEigen(mandant || {}, "loeschsperren")
+    ? (Array.isArray(mandant.loeschsperren) ? mandant.loeschsperren : [])
+    : (istObjekt(mandant && mandant.aufbewahrung) && Array.isArray(mandant.aufbewahrung.loeschsperren)
+      ? mandant.aufbewahrung.loeschsperren
+      : []);
   const mandantId = mandant && mandant.id !== undefined ? String(mandant.id) : null;
   return liste.filter((s) => {
     if (!istObjekt(s) || s.status !== "aktiv") return false;
@@ -1191,13 +1195,13 @@ export function fristenHistorieAnhaengen(mandant, {
     if (istObjekt(h) && Number.isSafeInteger(h.version) && h.version > maxVersion) maxVersion = h.version;
   }
 
-  /** @type {Array<{ klasse: string, vorher: number | boolean | null, nachher: number | boolean | null }>} */
+  /** @type {Array<{ klasse: string, einheit: string, vorher: number | boolean | null, nachher: number | boolean | null }>} */
   const aenderungen = [];
   for (const [k, def] of Object.entries(BETRIEB_FRIST_KLASSEN)) {
     const v = hatEigen(vorherObj, k) ? vorherObj[k] : def.standard;
     const n = hatEigen(nachherObj, k) ? nachherObj[k] : v;
     if (v !== n) {
-      aenderungen.push({ klasse: k, vorher: v ?? null, nachher: n ?? null });
+      aenderungen.push({ klasse: k, einheit: def.einheit, vorher: v ?? null, nachher: n ?? null });
     }
   }
 

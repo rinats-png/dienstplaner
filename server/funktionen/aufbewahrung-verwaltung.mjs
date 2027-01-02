@@ -32,7 +32,7 @@
    Wird automatisch von `funktionenLaden()` in `server.mjs` geladen.
    ========================================================================== */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "../lib/bestand.mjs";
@@ -44,7 +44,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
-import { datenschutzModus, fristen as aufbewahrungFristen, vorschau as loeschVorschau } from "../lib/aufbewahrung.mjs";
+import { datenschutzModus, erweiterteFristen, vorschau as loeschVorschau } from "../lib/aufbewahrung.mjs";
 import { loeschwirkungFreigegeben, regelregisterWirksam } from "../lib/regelregister.mjs";
 import {
   BETRIEB_FRIST_KLASSEN,
@@ -79,9 +79,9 @@ const ERLAUBTE_AKTIONEN = new Set([
 ]);
 
 const ERLAUBTE_FELDER_JE_AKTION = Object.freeze({
-  vorschau: new Set(["aktion", "fristen"]),
-  fristen_setzen: new Set(["aktion", "fristen", "rechtsgrundlage", "bestaetigt", "code", "zweifaktor"]),
-  standard_zuruecksetzen: new Set(["aktion", "rechtsgrundlage", "bestaetigt", "code", "zweifaktor"]),
+  vorschau: new Set(["aktion", "fristen", "zielAktion"]),
+  fristen_setzen: new Set(["aktion", "fristen", "rechtsgrundlage", "bestaetigt", "code", "zweifaktor", "vorschauToken"]),
+  standard_zuruecksetzen: new Set(["aktion", "rechtsgrundlage", "bestaetigt", "code", "zweifaktor", "vorschauToken"]),
   sperre_anlegen: new Set([
     "aktion",
     "grund",
@@ -96,6 +96,96 @@ const ERLAUBTE_FELDER_JE_AKTION = Object.freeze({
   ]),
   sperre_aufheben: new Set(["aktion", "sperreId", "aufhebungsgrund", "code", "zweifaktor"]),
 });
+
+const VORSCHAU_TOKEN_MUSTER = /^[0-9a-f]{64}$/;
+const VORSCHAU_ZIEL_AKTIONEN = new Set(["fristen_setzen", "standard_zuruecksetzen"]);
+const AUFBEWAHRUNG_META_OHNE_HASH = new Set(["fristenHistorie", "historie", "loeschsperren"]);
+
+function stabilJson(x) {
+  if (x === undefined || x === null || typeof x !== "object") return JSON.stringify(x ?? null);
+  if (Array.isArray(x)) return `[${x.map(stabilJson).join(",")}]`;
+  return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stabilJson(x[k])}`).join(",")}}`;
+}
+
+function tokenGleich(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !VORSCHAU_TOKEN_MUSTER.test(a) || !VORSCHAU_TOKEN_MUSTER.test(b)) {
+    return false;
+  }
+  return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
+}
+
+function sperrenStandFuerHash(mandant) {
+  if (!istObjekt(mandant)) return { ungueltig: true };
+  if (Object.hasOwn(mandant, "loeschsperren")) {
+    return Array.isArray(mandant.loeschsperren) ? mandant.loeschsperren : { ungueltig: true, quelle: "mandant" };
+  }
+  if (mandant.aufbewahrung !== undefined && mandant.aufbewahrung !== null && !istObjekt(mandant.aufbewahrung)) {
+    return { ungueltig: true, quelle: "aufbewahrung" };
+  }
+  if (istObjekt(mandant.aufbewahrung) && Object.hasOwn(mandant.aufbewahrung, "loeschsperren")) {
+    return Array.isArray(mandant.aufbewahrung.loeschsperren)
+      ? mandant.aufbewahrung.loeschsperren
+      : { ungueltig: true, quelle: "aufbewahrung.loeschsperren" };
+  }
+  return [];
+}
+
+function zusaetzlicheRohAufb(rohAufb) {
+  /** @type {Record<string, any>} */
+  const aus = {};
+  for (const k of Object.keys(rohAufb)) {
+    if (!Object.hasOwn(BETRIEB_FRIST_KLASSEN, k) && !AUFBEWAHRUNG_META_OHNE_HASH.has(k)) {
+      aus[k] = rohAufb[k];
+    }
+  }
+  return aus;
+}
+
+function istVerkuerzungOderAbsenkung(vorherEffektiv, rohAufb, zielFristen, auswirkung) {
+  if (auswirkung && Array.isArray(auswirkung.verkuerzungen) && auswirkung.verkuerzungen.length > 0) return true;
+  for (const [k, def] of Object.entries(/** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN))) {
+    if (def.typ === "boolean_fix") continue;
+    const altRoh = Object.hasOwn(rohAufb, k) ? rohAufb[k] : vorherEffektiv[k];
+    const altZahl = typeof altRoh === "number" && Number.isFinite(altRoh)
+      ? altRoh
+      : (typeof altRoh === "string" && /^\d+$/.test(altRoh) ? Number(altRoh) : null);
+    if (typeof altZahl === "number" && zielFristen[k] === null) return true;
+  }
+  return false;
+}
+
+function berechneVorschauToken({ zielAktion, auth, heuteTag, mandant, zielFristen, auswirkung }) {
+  const rohAufb = istObjekt(mandant.aufbewahrung) ? mandant.aufbewahrung : {};
+  const aktuelleEffektiv = erweiterteFristen(mandant);
+  /** @type {Record<string, string>} */
+  const einheiten = {};
+  /** @type {Record<string, any>} */
+  const rohKlassen = {};
+  for (const [k, def] of Object.entries(/** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN))) {
+    einheiten[k] = def.einheit;
+    if (Object.hasOwn(rohAufb, k)) rohKlassen[k] = rohAufb[k];
+  }
+  const nutzlast = {
+    fassung: "s9-vorschau-v1",
+    zielAktion,
+    raum: auth.raum,
+    mandantId: auth.mandantId,
+    leiterPersonId: auth.sitzung && auth.sitzung.person !== undefined ? auth.sitzung.person : null,
+    leiterKennung: auth.k,
+    leiterRolle: auth.rolle,
+    stichtag: heuteTag,
+    einheiten,
+    vorherFristen: {
+      roh: rohKlassen,
+      effektiv: aktuelleEffektiv,
+      zusaetzlich: zusaetzlicheRohAufb(rohAufb),
+    },
+    nachherFristen: zielFristen,
+    sperren: sperrenStandFuerHash(mandant),
+    auswirkung,
+  };
+  return createHash("sha256").update(stabilJson(nutzlast)).digest("hex");
+}
 
 const SICHERE_KOPFZEILEN = Object.freeze({
   "cache-control": "no-store",
@@ -204,6 +294,9 @@ function klassenListeNormalisieren(roh) {
 function leseHistorie(mandant) {
   if (Array.isArray(mandant.aufbewahrungHistorie)) return mandant.aufbewahrungHistorie;
   if (Array.isArray(mandant.fristenHistorie)) return mandant.fristenHistorie;
+  if (istObjekt(mandant.aufbewahrung) && Array.isArray(mandant.aufbewahrung.fristenHistorie)) {
+    return mandant.aufbewahrung.fristenHistorie;
+  }
   if (istObjekt(mandant.aufbewahrung) && Array.isArray(mandant.aufbewahrung.historie)) {
     return mandant.aufbewahrung.historie;
   }
@@ -218,12 +311,23 @@ function leseSperren(mandant) {
   return [];
 }
 
-function zaehleAbgeschlosseneLoeschungen(mandant, aufb) {
+function sperrenListeUngueltig(mandant) {
+  if (Object.hasOwn(mandant, "loeschsperren") && !Array.isArray(mandant.loeschsperren)) return true;
+  if (!Object.hasOwn(mandant, "loeschsperren") && istObjekt(mandant.aufbewahrung)
+    && Object.hasOwn(mandant.aufbewahrung, "loeschsperren") && !Array.isArray(mandant.aufbewahrung.loeschsperren)) {
+    return true;
+  }
+  return false;
+}
+
+function zaehleAbgeschlosseneLoeschungen(mandant, aufb, rohAufb = {}) {
   const prot = Array.isArray(mandant.protokoll) ? mandant.protokoll : [];
   const eintraege = prot.filter((e) => e && typeof e.text === "string" && e.text.startsWith("Löschlauf"));
   const manuell = eintraege.length;
   const zuletzt = aufb && typeof aufb.zuletztGeraeumt === "string" ? aufb.zuletztGeraeumt : null;
-  const zuletztGesperrt = aufb && Array.isArray(aufb.zuletztGesperrt) ? aufb.zuletztGesperrt.slice(0, 20) : [];
+  const zuletztGesperrt = rohAufb && Array.isArray(rohAufb.zuletztGesperrt)
+    ? rohAufb.zuletztGesperrt.slice(0, 20)
+    : (aufb && Array.isArray(aufb.zuletztGesperrt) ? aufb.zuletztGesperrt.slice(0, 20) : []);
   const gesamtObj = istObjekt(mandant.loeschzaehler) ? mandant.loeschzaehler : null;
   return {
     zuletztGeraeumt: zuletzt,
@@ -248,10 +352,12 @@ function zaehleAbgeschlosseneLoeschungen(mandant, aufb) {
 }
 
 function mandantUebersichtBauen(mandant, heuteTag) {
-  const aufb = aufbewahrungFristen(mandant);
+  const aufb = erweiterteFristen(mandant);
   const rohAufb = istObjekt(mandant.aufbewahrung) ? mandant.aufbewahrung : {};
   const aktiveFristen = { ...aufb };
   const sperren = leseSperren(mandant);
+  const sperrenUngueltig = sperrenListeUngueltig(mandant);
+  const mandantIdStr = mandant && mandant.id !== undefined ? String(mandant.id) : null;
   const historie = leseHistorie(mandant);
   const klassenBasis = klassenListeNormalisieren(BETRIEB_FRIST_KLASSEN);
   const regelSperren = gesperrteArten(LOESCHREGELN, heuteTag);
@@ -272,8 +378,16 @@ function mandantUebersichtBauen(mandant, heuteTag) {
     const einheit = k.einheit || "monate";
     const aktivWert = Object.prototype.hasOwnProperty.call(rohAufb, feld) && rohAufb[feld] !== undefined
       ? rohAufb[feld]
-      : (Object.prototype.hasOwnProperty.call(aktiveFristen, feld) ? aktiveFristen[feld] : standardWert);
-    const aktiveSperren = schluessel ? sperrenAktivFuerKlasse(sperren, schluessel, heuteTag) : [];
+      : (Object.prototype.hasOwn(aktiveFristen, feld) ? aktiveFristen[feld] : standardWert);
+    const wertZahl = typeof aktivWert === "number" && Number.isFinite(aktivWert)
+      ? aktivWert
+      : (typeof aktivWert === "string" && /^\d+$/.test(aktivWert) ? Number(aktivWert) : null);
+    const standardZahl = typeof standardWert === "number" ? standardWert : null;
+    const minZahl = typeof minWert === "number" ? minWert : null;
+    const maxZahl = typeof maxWert === "number" ? maxWert : null;
+    const aktiveSperren = schluessel
+      ? sperrenAktivFuerKlasse(sperren, schluessel, heuteTag, { mandantId: mandantIdStr })
+      : [];
     const sperrenListe = Array.isArray(aktiveSperren) ? aktiveSperren : [];
     return {
       schluessel,
@@ -284,10 +398,14 @@ function mandantUebersichtBauen(mandant, heuteTag) {
       einheit,
       editierbar: k.editierbar === true,
       festeRegel: k.editierbar !== true,
-      wertMonate: typeof aktivWert === "number" && Number.isFinite(aktivWert) ? aktivWert : null,
-      standardMonate: typeof standardWert === "number" ? standardWert : null,
-      minMonate: typeof minWert === "number" ? minWert : null,
-      maxMonate: typeof maxWert === "number" ? maxWert : null,
+      wert: wertZahl,
+      standard: standardZahl,
+      min: minZahl,
+      max: maxZahl,
+      wertMonate: wertZahl,
+      standardMonate: standardZahl,
+      minMonate: minZahl,
+      maxMonate: maxZahl,
       startEreignis: k.startEreignis || k.fristbeginn || "",
       rechtsgrundlage: k.rechtsgrundlage || k.gesetzlich || null,
       loeschregel: k.loeschregel || k.regelId || null,
@@ -304,9 +422,9 @@ function mandantUebersichtBauen(mandant, heuteTag) {
       status: sp.status || (sp.aufgehobenAm ? "aufgehoben" : "aktiv"),
       grund: typeof sp.grund === "string" ? sp.grund : "",
       umfang: typeof sp.umfang === "string" ? sp.umfang : "klasse",
-      klassen: Array.isArray(sp.klassen) ? sp.klassen.map(String) : [],
-      verantwortlicheRolle: typeof sp.verantwortlicheRolle === "string" ? sp.verantwortlicheRolle : "leitung",
-      angelegtAm: typeof sp.angelegtAm === "string" ? sp.angelegtAm : null,
+      klassen: Array.isArray(sp.klassen) ? sp.klassen.map(String) : (Array.isArray(sp.datenklassen) ? sp.datenklassen.map(String) : []),
+      verantwortlicheRolle: typeof sp.verantwortlicheRolle === "string" ? sp.verantwortlicheRolle : (typeof sp.verantwortlich === "string" ? sp.verantwortlich : "leitung"),
+      angelegtAm: typeof sp.angelegtAm === "string" ? sp.angelegtAm : (typeof sp.erstelltAm === "string" ? sp.erstelltAm : null),
       gueltigAb: typeof sp.gueltigAb === "string" ? sp.gueltigAb : null,
       gueltigBis: typeof sp.gueltigBis === "string" ? sp.gueltigBis : null,
       wiedervorlageAm: typeof sp.wiedervorlageAm === "string" ? sp.wiedervorlageAm : null,
@@ -320,10 +438,28 @@ function mandantUebersichtBauen(mandant, heuteTag) {
     .map((h, i) => ({
       id: String(h.id || `hist-${i + 1}`),
       version: Number.isFinite(Number(h.version)) ? Number(h.version) : i + 1,
-      zeitpunkt: typeof h.zeitpunkt === "string" ? h.zeitpunkt : (typeof h.am === "string" ? h.am : null),
+      zeitpunkt: typeof h.zeitpunkt === "string"
+        ? h.zeitpunkt
+        : (typeof h.zeitIso === "string" ? h.zeitIso : (typeof h.am === "string" ? h.am : null)),
       aktion: typeof h.aktion === "string" ? h.aktion : "fristen_setzen",
       rolle: typeof h.rolle === "string" ? h.rolle : "leitung",
-      rechtsgrundlage: typeof h.rechtsgrundlage === "string" ? h.rechtsgrundlage : "",
+      rechtsgrundlage: typeof h.rechtsgrundlage === "string"
+        ? h.rechtsgrundlage
+        : (typeof h.grundlage === "string" ? h.grundlage : ""),
+      bestaetigt: h.bestaetigt === true,
+      aenderungen: Array.isArray(h.aenderungen)
+        ? h.aenderungen.filter((a) => istObjekt(a) && typeof a.klasse === "string").map((a) => {
+          const def = Object.hasOwn(BETRIEB_FRIST_KLASSEN, a.klasse)
+            ? /** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN)[a.klasse]
+            : null;
+          return {
+            klasse: a.klasse,
+            einheit: typeof a.einheit === "string" ? a.einheit : (def ? def.einheit : "monate"),
+            vorher: a.vorher ?? null,
+            nachher: a.nachher ?? null,
+          };
+        })
+        : [],
       vorher: istObjekt(h.vorher) ? h.vorher : null,
       nachher: istObjekt(h.nachher) ? h.nachher : null,
       auswirkung: istObjekt(h.auswirkung) ? h.auswirkung : null,
@@ -337,9 +473,10 @@ function mandantUebersichtBauen(mandant, heuteTag) {
     klassen,
     aktiveFristen,
     loeschsperren: bereinigteSperren,
+    ...(sperrenUngueltig ? { loeschsperrenUngueltig: true } : {}),
     faelligeWiedervorlagen: Array.isArray(faelligeWiedervorlagen) ? faelligeWiedervorlagen.length : 0,
     historie: bereinigteHistorie,
-    abgeschlosseneLoeschungen: zaehleAbgeschlosseneLoeschungen(mandant, aufb),
+    abgeschlosseneLoeschungen: zaehleAbgeschlosseneLoeschungen(mandant, aufb, rohAufb),
     nichtLoeschgruende: Array.isArray(NICHT_LOESCHGRUENDE) ? NICHT_LOESCHGRUENDE : Object.values(NICHT_LOESCHGRUENDE || {}),
     loeschvorschauSummen: {
       gesamtFaellig: Number(v.gesamt) || 0,
@@ -595,25 +732,64 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
   if (aktion === "vorschau") {
     const bz = await bremse("lesen", auth.k);
     if (!bz.frei) return zuVielAntwort(bz.wartet);
-    if (!istObjekt(d.fristen)) {
-      return fehlerAntwort(400, "FRISTEN_FEHLEN", "Bitte die zu prüfenden Fristwerte als Objekt angeben.");
+    const zielAktion = d.zielAktion === undefined ? "fristen_setzen" : String(d.zielAktion).trim();
+    if (!VORSCHAU_ZIEL_AKTIONEN.has(zielAktion)) {
+      return fehlerAntwort(400, "AKTION_UNGUELTIG", "Unbekannte Zielaktion für die Vorschau.");
     }
-    const aktuelle = aufbewahrungFristen(auth.mandant);
-    const val = fristValidierungPruefen(validiereBetriebsFristen(d.fristen, { bisher: aktuelle, mandant: auth.mandant }));
-    if (!val.ok) {
-      return fehlerAntwort(422, "FRIST_UNGUELTIG", val.fehler[0], { fehlerListe: val.fehler });
+    const aktuelle = erweiterteFristen(auth.mandant);
+    const rohAufb = istObjekt(auth.mandant.aufbewahrung) ? auth.mandant.aufbewahrung : {};
+    let zielFristen;
+    if (zielAktion === "standard_zuruecksetzen") {
+      if (d.fristen !== undefined) {
+        return fehlerAntwort(400, "FELD_UNZULAESSIG", "Bei Standardrücksetzung dürfen keine Einzelfristen angegeben werden.");
+      }
+      const std = fristenAufStandard("alle");
+      zielFristen = ergebnisAusFristen(std) || std;
+    } else {
+      if (!istObjekt(d.fristen)) {
+        return fehlerAntwort(400, "FRISTEN_FEHLEN", "Bitte die zu prüfenden Fristwerte als Objekt angeben.");
+      }
+      // Bei Teiländerungen auch die individuellen Block-3/4-Werte behalten.
+      // Fehlende Felder validiert der Bestand gegen die echten Rohwerte.
+      const val = fristValidierungPruefen(validiereBetriebsFristen(d.fristen, { mandant: auth.mandant }));
+      if (!val.ok) {
+        return fehlerAntwort(422, "FRIST_UNGUELTIG", val.fehler[0], { fehlerListe: val.fehler });
+      }
+      zielFristen = val.fristen || { ...aktuelle, ...d.fristen };
     }
-    const zielFristen = val.fristen || { ...aktuelle, ...d.fristen };
     const vorschauErg = fristenAenderungVorschau(auth.mandant, zielFristen, heuteTag);
+    if (!vorschauErg || vorschauErg.ok === false) {
+      const msg = vorschauErg && Array.isArray(vorschauErg.fehler) ? vorschauErg.fehler[0] : "Die Auswirkungsvorschau konnte nicht erstellt werden.";
+      return fehlerAntwort(422, "FRIST_UNGUELTIG", msg, { fehlerListe: vorschauErg && vorschauErg.fehler ? vorschauErg.fehler : [msg] });
+    }
+    const hatVerkuerzung = istVerkuerzungOderAbsenkung(aktuelle, rohAufb, zielFristen, vorschauErg);
+    const vorschauToken = berechneVorschauToken({
+      zielAktion,
+      auth,
+      heuteTag,
+      mandant: auth.mandant,
+      zielFristen,
+      auswirkung: vorschauErg,
+    });
     return antwort({
       ok: true,
       aktion: "vorschau",
+      zielAktion,
       nurLesend: true,
       stichtag: heuteTag,
       aktuelleFristen: aktuelle,
       vorgeschlageneFristen: zielFristen,
+      hatVerkuerzung,
+      vorschauToken,
       vorschau: vorschauErg,
     });
+  }
+
+  /* Ungültiges Vorschau-Token früh abweisen, bevor ein 2FA-Code verbraucht wird. */
+  if ((aktion === "fristen_setzen" || aktion === "standard_zuruecksetzen")
+    && d.vorschauToken !== undefined
+    && (typeof d.vorschauToken !== "string" || !VORSCHAU_TOKEN_MUSTER.test(d.vorschauToken))) {
+    return fehlerAntwort(400, "VORSCHAU_TOKEN_UNGUELTIG", "Die übermittelte Vorschau-Kennung ist ungültig. Bitte eine neue Vorschau erstellen.");
   }
 
   /* Ab hier: wirksame Änderungen — frischer 2FA-Code Pflicht. */
@@ -659,14 +835,14 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
         return { fehler: fehlerAntwort(403, "NUR_LEITUNG", "Berechtigung (org.edit) liegt nicht mehr vor.") };
       }
 
-      const aktuelle = aufbewahrungFristen(mandant);
+      const aktuelle = erweiterteFristen(mandant);
       const rohAufb = istObjekt(mandant.aufbewahrung) ? mandant.aufbewahrung : {};
       let zielFristen;
       if (aktion === "standard_zuruecksetzen") {
         const std = fristenAufStandard("alle");
         zielFristen = ergebnisAusFristen(std) || std;
       } else {
-        const val = fristValidierungPruefen(validiereBetriebsFristen(d.fristen, { bisher: aktuelle, mandant }));
+        const val = fristValidierungPruefen(validiereBetriebsFristen(d.fristen, { mandant }));
         if (!val.ok) {
           return { fehler: fehlerAntwort(422, "FRIST_UNGUELTIG", val.fehler[0], { fehlerListe: val.fehler }) };
         }
@@ -674,6 +850,44 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
       }
 
       const auswirkung = fristenAenderungVorschau(mandant, zielFristen, heuteTag);
+      if (!auswirkung || auswirkung.ok === false) {
+        const msg = auswirkung && Array.isArray(auswirkung.fehler) ? auswirkung.fehler[0] : "Die Auswirkung konnte nicht berechnet werden.";
+        return { fehler: fehlerAntwort(422, "FRIST_UNGUELTIG", msg, { fehlerListe: auswirkung && auswirkung.fehler ? auswirkung.fehler : [msg] }) };
+      }
+
+      /* Schluss zwischen Vorschau und Speicherung: Bei jeder Verkürzung (einschl. Rücknahme
+         einer gesetzten Frist auf null) und jeder Standardrücksetzung muss das angezeigte
+         Vorschau-Token exakt zum frischen Stand unter der Raumsperre passen. */
+      const mussVorschauPruefen = aktion === "standard_zuruecksetzen"
+        || istVerkuerzungOderAbsenkung(aktuelle, rohAufb, zielFristen, auswirkung);
+      if (mussVorschauPruefen || d.vorschauToken !== undefined) {
+        if (typeof d.vorschauToken !== "string" || !VORSCHAU_TOKEN_MUSTER.test(d.vorschauToken)) {
+          return {
+            fehler: fehlerAntwort(
+              409,
+              "VORSCHAU_ERFORDERLICH",
+              "Für Verkürzungen oder das Zurücksetzen auf Standardwerte ist zuerst eine aktuelle Auswirkungsvorschau erforderlich.",
+            ),
+          };
+        }
+        const erwartetesToken = berechneVorschauToken({
+          zielAktion: aktion,
+          auth,
+          heuteTag,
+          mandant,
+          zielFristen,
+          auswirkung,
+        });
+        if (!tokenGleich(d.vorschauToken, erwartetesToken)) {
+          return {
+            fehler: fehlerAntwort(
+              409,
+              "VORSCHAU_VERALTET",
+              "Betrieb, Berechtigung, Fristen, Einheiten, Sperren oder Auswirkungen haben sich seit der Vorschau geändert. Bitte eine aktuelle Vorschau erstellen.",
+            ),
+          };
+        }
+      }
 
       const histErg = fristenHistorieAnhaengen(mandant, {
         vorher: aktuelle,

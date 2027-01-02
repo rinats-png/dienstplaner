@@ -426,6 +426,114 @@ describe("In-App-Sicherungen nach festem Plan (F-26)", () => {
     expect(v.sicherungenGeloescht).toBe(0);
     expect(await laden().get(`sicherung:${R}:${alt}`, { type: "json" })).toEqual({ x: 1 });
   }, 30000);
+  it("S-9 Block 6.1: CENTRIC_RESTIC_STAFFEL=variante1 steuert den wirksamen 30-Tage-Plan (nicht nur Vergleichszähler)", async () => {
+    expect(D.sicherungsplanAusUmgebung(undefined)).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN });
+    expect(D.sicherungsplanAusUmgebung("")).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN });
+    expect(D.sicherungsplanAusUmgebung("variante1")).toMatchObject({ staffel: "variante1", gewahlterPlan: D.SICHERUNGS_PLAN_VARIANTE_1 });
+    expect(D.sicherungsplanAusUmgebung("ungueltig")).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, ungueltig: true });
+    expect(D.sicherungsplanAusUmgebung("ist")).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, ungueltig: true });
+
+    const erstelleIsoStore = () => {
+      const m = new Map();
+      const s = {
+        async get(k, opt) {
+          const entry = m.get(k);
+          if (!entry) return null;
+          return opt && opt.type === "json" ? JSON.parse(entry.data) : entry.data;
+        },
+        async getMetadata(k) {
+          const entry = m.get(k);
+          return entry ? { metadata: entry.metadata, etag: entry.etag } : null;
+        },
+        async getWithMetadata(k, opt) {
+          const entry = m.get(k);
+          if (!entry) return null;
+          return { data: opt && opt.type === "json" ? JSON.parse(entry.data) : entry.data, metadata: entry.metadata, etag: entry.etag };
+        },
+        async setJSON(k, v, opt) {
+          m.set(k, { data: JSON.stringify(v), metadata: (opt && opt.metadata) || {}, etag: '"1"' });
+        },
+        async setJSONWennNeu(k, v, opt) {
+          if (m.has(k)) return false;
+          await s.setJSON(k, v, opt);
+          return true;
+        },
+        async delete(k) { m.delete(k); },
+        async list({ prefix = "" } = {}) {
+          return { blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })) };
+        },
+      };
+      return { store: s, keys: () => [...m.keys()].sort() };
+    };
+    const befuelle = async (s) => {
+      await s.setJSON("kern:r-v1", { version: 9, mandanten: [betrieb("m1", [person("p1")])] });
+      for (let i = 0; i < 20; i++) {
+        const zeit = new Date(JETZT.getTime() - (40 + i) * 86400000).toISOString();
+        await s.setJSON(`sicherung:r-v1:v1-${String(i).padStart(2, "0")}`, { i }, {
+          metadata: { zeit, mandantId: "m1", ...(i === 0 ? { verwendbar: true } : {}) },
+        });
+      }
+    };
+
+    const vorherEnv = process.env.CENTRIC_RESTIC_STAFFEL;
+    const { alleBestaetigt } = await import("../server/lib/loeschregeln.mjs");
+    try {
+      process.env.CENTRIC_RESTIC_STAFFEL = "variante1";
+      const iso1 = erstelleIsoStore();
+      await befuelle(iso1.store);
+      const vor = await D.datenschutzLauf(iso1.store, { jetzt: JETZT, spur: false, modus: "vorschau" });
+      expect(vor.sicherungsplanAuswahl).toMatchObject({ staffel: "variante1", gewahlterPlan: D.SICHERUNGS_PLAN_VARIANTE_1, quelle: "umgebung" });
+      expect(vor.sicherungsplanAuswahl.grund).toMatch(/CENTRIC_RESTIC_STAFFEL=variante1/);
+      expect(vor.sicherungenFaellig).toBe(19);
+      expect(vor.sicherungenGeloescht).toBe(0);
+      expect(vor.sicherungenZurueckgehalten).toBe(0);
+      expect(vor.sicherungenAelterHoechstalter).toBe(20);
+      expect(vor.sicherungenAelterHoechstalterBehalten).toBe(1);
+      expect(vor.sicherungenLetzteGeschuetzt).toBe(1);
+      expect(vor.sicherungenAlterWarnung).toBe(true);
+      expect(vor.s9ErstfreigabeHinweis.sicherungenAelterAls30Tage).toBe(20);
+      expect(vor.s9ErstfreigabeHinweis.sicherungenAelterAls90Tage).toBe(0);
+      expect(iso1.keys().filter((k) => k.startsWith("sicherung:r-v1:"))).toHaveLength(20);
+
+      /* Vorläufige Regel hält auch bei modus „an“ und Variante 1 alle 19 zurück. */
+      const gesperrt = await D.datenschutzLauf(iso1.store, { jetzt: JETZT, spur: false, modus: "an" });
+      expect(gesperrt.sicherungenZurueckgehalten).toBe(19);
+      expect(gesperrt.sicherungenGeloescht).toBe(0);
+      expect(iso1.keys().filter((k) => k.startsWith("sicherung:r-v1:"))).toHaveLength(20);
+
+      /* Bestätigte Regel: Variante 1 entfernt die 19 >30 T., schützt aber die letzte brauchbare Sicherung. */
+      const scharf = await D.datenschutzLauf(iso1.store, { jetzt: JETZT, spur: false, modus: "an", regeln: alleBestaetigt() });
+      expect(scharf.sicherungenGeloescht).toBe(19);
+      expect(scharf.sicherungenLetzteGeschuetzt).toBe(1);
+      expect(iso1.keys().filter((k) => k.startsWith("sicherung:r-v1:"))).toEqual(["sicherung:r-v1:v1-00"]);
+
+      /* Unbekannter Umgebungswert fällt fail-closed auf 90d-Standard zurück (keine stille Verkürzung). */
+      process.env.CENTRIC_RESTIC_STAFFEL = "ungueltig";
+      const iso2 = erstelleIsoStore();
+      await befuelle(iso2.store);
+      const ungueltig = await D.datenschutzLauf(iso2.store, { jetzt: JETZT, spur: false, modus: "vorschau" });
+      expect(ungueltig.sicherungsplanAuswahl).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, quelle: "umgebung-ungueltig", ungueltig: true });
+      expect(ungueltig.fehler.some((f) => /CENTRIC_RESTIC_STAFFEL/.test(f.grund))).toBe(true);
+      expect(ungueltig.sicherungenFaellig).toBe(0);
+      expect(ungueltig.sicherungenAelterHoechstalter).toBe(0);
+      expect(ungueltig.s9ErstfreigabeHinweis.sicherungenAelterAls30Tage).toBe(20);
+
+      /* Explizite Option steuert unabhängig von der Umgebung; ungültige Option fällt fail-closed zurück. */
+      delete process.env.CENTRIC_RESTIC_STAFFEL;
+      const optV1 = await D.datenschutzLauf(iso2.store, { jetzt: JETZT, spur: false, modus: "vorschau", sicherungsplan: D.SICHERUNGS_PLAN_VARIANTE_1 });
+      expect(optV1.sicherungsplanAuswahl).toMatchObject({ staffel: "variante1", gewahlterPlan: D.SICHERUNGS_PLAN_VARIANTE_1, quelle: "option" });
+      expect(optV1.sicherungenFaellig).toBe(19);
+      expect(optV1.sicherungenLetzteGeschuetzt).toBe(1);
+
+      const optBad = await D.datenschutzLauf(iso2.store, { jetzt: JETZT, spur: false, modus: "vorschau", sicherungsplan: "variante1" });
+      expect(optBad.sicherungsplanAuswahl).toMatchObject({ staffel: "ist", gewahlterPlan: D.SICHERUNGS_PLAN, quelle: "option-ungueltig", ungueltig: true });
+      expect(optBad.fehler.some((f) => /sicherungsplan-Option/.test(f.grund))).toBe(true);
+      expect(optBad.sicherungenFaellig).toBe(0);
+    } finally {
+      if (vorherEnv === undefined) delete process.env.CENTRIC_RESTIC_STAFFEL;
+      else process.env.CENTRIC_RESTIC_STAFFEL = vorherEnv;
+    }
+  }, 30000);
 });
 
 describe("Spur und Zeitsteuerung", () => {

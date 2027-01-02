@@ -502,8 +502,29 @@ function werteClamPingAus(rawBuf) {
   return /^PONG$/i.test(antwort);
 }
 
-/** Rein lesender TCP-`zPING\0`-Healthcheck für den internen ClamAV-Sidecar. */
-function clamavPingPruefen({ host, port, fristMs, signal }) {
+// Das Overlay setzt TZ=UTC0. Nur die geladene Daily-Zeit des internen
+// clamd auswerten. Kein Versionsbanner und keine Zielangaben weitergeben.
+function dailyZeit(raw) {
+  if (raw.some((b) => b > 127)) return null;
+  const m = /^ClamAV [0-9A-Za-z._+-]+\/[1-9]\d{0,9}\/([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ([ 0-3]\d) (\d\d:\d\d:\d\d) (20\d\d)\x00$/.exec(raw.toString("ascii"));
+  if (!m) return null;
+  const zeit = Date.parse(m[3].trim() + " " + m[2] + " " + m[5] + " " + m[4] + " GMT");
+  if (!Number.isFinite(zeit)) return null;
+  const soll = m[1] + ", " + m[3].trim().padStart(2, "0") + " " + m[2] + " " + m[5] + " " + m[4] + " GMT";
+  return new Date(zeit).toUTCString() === soll ? zeit / 1000 : null;
+}
+
+export async function geladeneDailyZeit() {
+  const k = leseSidecarKonfig();
+  if (k.clamavFehler || k.clamavHost !== "clamav" || k.clamavPort !== 3310) return null;
+  const antwort = await clamavPingPruefen({
+    host: k.clamavHost, port: k.clamavPort, fristMs: GESUND_FRIST_MS, version: true,
+  });
+  return antwort.daily ?? null;
+}
+
+/** Rein lesender PING bzw. VERSION mit gemeinsamer Frist und Antwortgrenze. */
+function clamavPingPruefen({ host, port, fristMs, signal, version = false }) {
   return new Promise((resolve) => {
     if (signal && signal.aborted) {
       resolve(Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST }));
@@ -514,13 +535,13 @@ function clamavPingPruefen({ host, port, fristMs, signal }) {
     let summe = 0;
     let socket = null;
 
-    const beende = (erreichbar, code) => {
+    const beende = (erreichbar, code, daily = null) => {
       if (abgeschlossen) return;
       abgeschlossen = true;
       clearTimeout(wanduhr);
       if (signal) signal.removeEventListener("abort", abbruch);
       if (socket) socket.destroy();
-      resolve(Object.freeze({ erreichbar, code }));
+      resolve(Object.freeze(version ? { daily } : { erreichbar, code }));
     };
 
     const abbruch = () => beende(false, SIDECAR_CODES.FRIST);
@@ -540,7 +561,7 @@ function clamavPingPruefen({ host, port, fristMs, signal }) {
     socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
     socket.on("connect", () => {
       if (abgeschlossen) return;
-      try { socket.write("zPING\0"); } catch { beende(false, SIDECAR_CODES.NICHT_ERREICHBAR); }
+      try { socket.write(version ? "zVERSION\0" : "zPING\0"); } catch { beende(false, SIDECAR_CODES.NICHT_ERREICHBAR); }
     });
     socket.on("data", (chunk) => {
       if (abgeschlossen) return;
@@ -552,6 +573,7 @@ function clamavPingPruefen({ host, port, fristMs, signal }) {
       teile.push(chunk);
       const raw = Buffer.concat(teile);
       if (raw.includes(0x00) || raw.includes(0x0a)) {
+        if (version) return beende(true, null, dailyZeit(raw));
         const pongOk = werteClamPingAus(raw);
         beende(pongOk, pongOk ? null : SIDECAR_CODES.FEHLER);
       }

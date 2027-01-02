@@ -321,14 +321,24 @@ export function fristen(m) {
  * lohnunterlagenMonate mit null/leer entfernt („nicht festgelegt“), sonst ebenso begrenzt.
  */
 export function aufbewahrungSetzen(m, k, v) {
+  const rohAufb = istObjekt(m && m.aufbewahrung) ? m.aufbewahrung : {};
   const f = fristen(m);
+  const basis = { ...f, ...rohAufb };
   if ((k === "lohnunterlagenMonate" || k === "planhistorieMonate") && (v === null || v === undefined || v === "")) {
     /** @type {Record<string, any>} */
-    const rest = { ...f };
+    const rest = { ...basis };
     delete rest[String(k)];
     return { ...m, aufbewahrung: rest };
   }
-  return { ...m, aufbewahrung: { ...f, [k]: fristWert(v) } };
+  const def = Object.prototype.hasOwnProperty.call(BETRIEB_FRIST_KLASSEN, String(k))
+    ? /** @type {Record<string, any>} */ (BETRIEB_FRIST_KLASSEN)[String(k)]
+    : null;
+  if (def && def.einheit === "tage") {
+    const n = Math.round(Number(v));
+    const wert = Number.isFinite(n) ? Math.min(def.max, Math.max(def.min, n)) : def.standard;
+    return { ...m, aufbewahrung: { ...basis, [k]: wert } };
+  }
+  return { ...m, aufbewahrung: { ...basis, [k]: fristWert(v) } };
 }
 
 /** Schalter CENTRIC_DATENSCHUTZLAUF: „aus", „vorschau" (Vorgabe) oder „an". */
@@ -866,12 +876,22 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
      dieses Laufs als Codes in `aufbewahrung.zuletztGesperrt` — das Löschbuch übernimmt sie (loeschbuch.mjs, `ohne`), damit
      das Nachspielen nach einer Wiederherstellung nicht mehr löscht als dieser Lauf. Ohne: unverändert. */
   const vermerk = sperrVermerk === true ? [...(vermerkAus || gesperrt)].filter((c) => SPERR_CODES.includes(c)).sort() : [];
-  const aufb = () => ({ ...fristen(m), zuletztGeraeumt: heuteIso, ...(vermerk.length ? { zuletztGesperrt: vermerk } : {}) });
+  /* S-9: Alle erweiterten, verschachtelten und individuellen Einträge in `m.aufbewahrung`
+     (Block 3/4, Historie, Sperren, Altentscheidungen) bleiben beim Räumen vollständig erhalten;
+     nur `zuletztGeraeumt` und ggf. `zuletztGesperrt` werden fortgeschrieben. */
+  const rohAufb = istObjekt(m && m.aufbewahrung) ? m.aufbewahrung : {};
+  const aufb = () => {
+    const aus = { ...fristen(m), ...rohAufb, zuletztGeraeumt: heuteIso };
+    if (vermerk.length) aus.zuletztGesperrt = vermerk;
+    else delete aus.zuletztGesperrt;
+    return aus;
+  };
   /* regeln.lohnunterlagen: nur für Prüfungen; die Server-Wege übergeben keine (Rechtsprüfung offen). */
   const plan = vorschau(m, heuteIso, { module, regeln, gesperrt });
   /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
   const rueck = (/** @type {any} */ x) => (gesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
-  /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
+  /* Gespeicherte erweiterte/individuelle Fristen (einschl. modulprotokollMonate) bleiben erhalten;
+     branchenmodule.mjs wertet modulprotokollMonate bis zur FN-32-Klärung weiterhin nicht aus. */
   /* Urlaubskonten (urlaubsfristen.mjs): Konto anonymisierter Personen entfällt, Freitexte mit der Frist der Gründe. */
   const urlaub = (/** @type {any} */ x) => urlaubskontenBereinigen(x, { grundStichtag: plan.stichtage && plan.stichtage.grund, heute: heuteIso });
   /* Anheften (WP-I7 Teil 6, Review #602 B-1/C1): Die Karte „Person|Tag“ geht mit der Plandatenfrist wie die Einteilung selbst (nur nach

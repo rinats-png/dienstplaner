@@ -114,6 +114,99 @@ export const SICHERUNGS_PLAN = Object.freeze({ neuesteBehalten: 20, taeglichTage
 /** Variante 1 (Betreiberentscheidung 01.01.2027): auch die 20 neuesten dürfen 30 Tage nicht überschreiten — außer der letzten prüfbar verwendbaren Sicherung. */
 export const SICHERUNGS_PLAN_VARIANTE_1 = Object.freeze({ neuesteBehalten: 20, taeglichTage: 14, woechentlichTage: 18, hoechstalterTage: 30, neuesteDeckeltHoechstalter: true });
 
+const planObjektGueltig = (/** @type {any} */ p) => !!p && typeof p === "object" && !Array.isArray(p)
+  && Number.isInteger(p.neuesteBehalten) && p.neuesteBehalten >= 1
+  && Number.isFinite(p.taeglichTage) && p.taeglichTage >= 0
+  && Number.isFinite(p.woechentlichTage) && p.woechentlichTage >= 0
+  && Number.isFinite(p.hoechstalterTage) && p.hoechstalterTage >= 1;
+
+const istExaktPlanVariante1 = (/** @type {any} */ p) => !!p && typeof p === "object"
+  && p.neuesteBehalten === SICHERUNGS_PLAN_VARIANTE_1.neuesteBehalten
+  && p.taeglichTage === SICHERUNGS_PLAN_VARIANTE_1.taeglichTage
+  && p.woechentlichTage === SICHERUNGS_PLAN_VARIANTE_1.woechentlichTage
+  && p.hoechstalterTage === SICHERUNGS_PLAN_VARIANTE_1.hoechstalterTage
+  && p.neuesteDeckeltHoechstalter === true;
+
+const istExaktPlanIst = (/** @type {any} */ p) => !!p && typeof p === "object"
+  && p.neuesteBehalten === SICHERUNGS_PLAN.neuesteBehalten
+  && p.taeglichTage === SICHERUNGS_PLAN.taeglichTage
+  && p.woechentlichTage === SICHERUNGS_PLAN.woechentlichTage
+  && p.hoechstalterTage === SICHERUNGS_PLAN.hoechstalterTage
+  && p.neuesteDeckeltHoechstalter !== true;
+
+/**
+ * Wählt den wirksamen Plan für In-App-Sicherungen anhand von `CENTRIC_RESTIC_STAFFEL` (S-9 Block 6.1):
+ * leer/nicht gesetzt → `SICHERUNGS_PLAN` (90 T. / 20 neueste, Vorgabe);
+ * `"variante1"` → `SICHERUNGS_PLAN_VARIANTE_1` (30 T. gedeckelt, 14 T. täglich, 18 T. wöchentlich,
+ * letzte brauchbare Sicherung geschützt mit Alarm). Unbekannte Werte fallen fail-closed auf
+ * `SICHERUNGS_PLAN` zurück (keine stille Verkürzung).
+ * @param {string | undefined} [roh]
+ * @returns {{ staffel: "ist" | "variante1", gewahlterPlan: Record<string, any>, grund: string, ungueltig?: boolean }}
+ */
+export function sicherungsplanAusUmgebung(roh = process.env.CENTRIC_RESTIC_STAFFEL) {
+  const norm = typeof roh === "string" ? roh.trim().toLowerCase() : "";
+  if (!norm) {
+    return {
+      staffel: "ist",
+      gewahlterPlan: { ...SICHERUNGS_PLAN },
+      grund: "CENTRIC_RESTIC_STAFFEL nicht gesetzt (dokumentierter Standard 90 Tage / 20 neueste)",
+    };
+  }
+  if (norm === "variante1") {
+    return {
+      staffel: "variante1",
+      gewahlterPlan: { ...SICHERUNGS_PLAN_VARIANTE_1 },
+      grund: "CENTRIC_RESTIC_STAFFEL=variante1 (S-9 Block 6.1: max. 30 Tage, 14 T. täglich, 18 T. wöchentlich; letzte brauchbare Sicherung geschützt)",
+    };
+  }
+  return {
+    staffel: "ist",
+    gewahlterPlan: { ...SICHERUNGS_PLAN },
+    grund: "Unbekannter Wert in CENTRIC_RESTIC_STAFFEL — fail-closed auf Standard (90 Tage / 20 neueste), keine stille Verkürzung",
+    ungueltig: true,
+  };
+}
+
+/**
+ * @param {any} uebergeben
+ * @param {string | undefined} [umgebung]
+ * @returns {{ staffel: "ist" | "variante1" | "benutzerdefiniert", gewahlterPlan: Record<string, any>, quelle: string, grund: string, ungueltig: boolean }}
+ */
+function sicherungsplanEntscheiden(uebergeben, umgebung = process.env.CENTRIC_RESTIC_STAFFEL) {
+  if (uebergeben !== undefined && uebergeben !== null) {
+    if (!planObjektGueltig(uebergeben)) {
+      return {
+        staffel: "ist",
+        gewahlterPlan: { ...SICHERUNGS_PLAN },
+        quelle: "option-ungueltig",
+        grund: "Ungültige sicherungsplan-Option — fail-closed auf Standard (90 Tage / 20 neueste), keine stille Verkürzung",
+        ungueltig: true,
+      };
+    }
+    const istV1 = istExaktPlanVariante1(uebergeben);
+    const istIst = istExaktPlanIst(uebergeben);
+    return {
+      staffel: istV1 ? "variante1" : (istIst ? "ist" : "benutzerdefiniert"),
+      gewahlterPlan: { ...uebergeben },
+      quelle: "option",
+      grund: istV1
+        ? "Explizite sicherungsplan-Option (Variante 1: max. 30 Tage, 14 T. täglich, 18 T. wöchentlich; letzte brauchbare Sicherung geschützt)"
+        : (istIst
+          ? "Explizite sicherungsplan-Option (Standard 90 Tage / 20 neueste)"
+          : "Explizite sicherungsplan-Option"),
+      ungueltig: false,
+    };
+  }
+  const ausEnv = sicherungsplanAusUmgebung(umgebung);
+  return {
+    staffel: ausEnv.staffel,
+    gewahlterPlan: ausEnv.gewahlterPlan,
+    quelle: ausEnv.ungueltig ? "umgebung-ungueltig" : (ausEnv.staffel === "variante1" ? "umgebung" : "vorgabe"),
+    grund: ausEnv.grund,
+    ungueltig: Boolean(ausEnv.ungueltig),
+  };
+}
+
 const sicherungExplizitUnbrauchbar = (meta) => !!meta && typeof meta === "object"
   && (meta.verwendbar === false || meta.beschaedigt === true || meta.pruefstatus === "defekt" || meta.integritaet === "fehler");
 const sicherungNachweislichVerwendbar = (meta) => !!meta && typeof meta === "object"
@@ -242,15 +335,25 @@ export async function datenschutzLauf(store, {
   registerWirksam = undefined,
   loeschwirkungFreigegeben = undefined,
   pfeffer = undefined,
-  sicherungsplan = SICHERUNGS_PLAN,
+  sicherungsplan = undefined,
   abbruch = () => false,
 } = {}) {
+  const planAuswahl = sicherungsplanEntscheiden(sicherungsplan);
   const vermerk = { zeit: jetzt.toISOString(), modus, uebersprungen: false, raeume: 0, geaendert: [],
     faellig: [], sicherungenGeloescht: 0, sicherungenFaellig: 0, sicherungenOhneAlter: 0,
-    /* T-15: In-App-Sicherungen älter als SICHERUNGS_PLAN.hoechstalterTage (90) — gezählt in jedem Modus;
-       davon behalten, weil sie zu den neuesten ihres Kontingents gehören. Nur Anzeige. */
+    /* T-15: In-App-Sicherungen älter als gewahlterPlan.hoechstalterTage (Vorgabe 90, Variante 1: 30) — gezählt in jedem Modus;
+       davon behalten, weil sie zu den neuesten ihres Kontingents gehören oder die letzte brauchbare Sicherung sind. */
     sicherungenAelterHoechstalter: 0, sicherungenAelterHoechstalterBehalten: 0,
-    feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0, fehler: [],
+    sicherungenLetzteGeschuetzt: 0, sicherungenAlterWarnung: false,
+    sicherungsplanAuswahl: {
+      staffel: planAuswahl.staffel,
+      gewahlterPlan: { ...planAuswahl.gewahlterPlan },
+      quelle: planAuswahl.quelle,
+      grund: planAuswahl.grund,
+      ...(planAuswahl.ungueltig ? { ungueltig: true } : {}),
+    },
+    feeddatenGeloescht: 0, feeddatenFaellig: 0, abbilderGeloescht: 0, abbilderFaellig: 0,
+    fehler: planAuswahl.ungueltig ? [{ raum: null, grund: planAuswahl.grund }] : [],
     /* S-8: Regeln, die heute vorläufig sind; je Betrieb, was an ihnen hängt und deshalb bleibt. */
     regelnVorlaeufig: vorlaeufigeRegeln(regeln, heuteBerlin(jetzt)), zurueckgehalten: [], sicherungenZurueckgehalten: 0,
     /* W200 (A-8 „Nachweis … Regel“): je Regel der Tafel Name, Kennung und Status an diesem Tag — keine Personendaten. */
@@ -271,7 +374,7 @@ export async function datenschutzLauf(store, {
   if (laeuft) return { ...vermerk, uebersprungen: true };
   laeuft = true;
   try {
-    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, registerWirksam, loeschwirkungFreigegeben, pfeffer, sicherungsplan, abbruch });
+    return await lauf(store, { jetzt, spur, modus, vermerk, regeln, register, anker, registerWirksam, loeschwirkungFreigegeben, pfeffer, sicherungsplan, planAuswahl, abbruch });
   } finally { laeuft = false; }
 }
 
@@ -286,11 +389,15 @@ async function lauf(store, {
   registerWirksam = undefined,
   loeschwirkungFreigegeben = undefined,
   pfeffer = undefined,
-  sicherungsplan = SICHERUNGS_PLAN,
+  sicherungsplan = undefined,
+  planAuswahl = undefined,
   abbruch = () => false,
 }) {
+  const effektivePlanAuswahl = planAuswahl || sicherungsplanEntscheiden(sicherungsplan);
+  const gewahlterPlan = effektivePlanAuswahl.gewahlterPlan;
   let sicherungenGesamt = 0;
   let sicherungenAelter30Tage = 0;
+  let sicherungenAelter90Tage = 0;
   let sicherungenAlterWarnung = false;
   let sicherungenLetzteOk = true;
   const heute = heuteBerlin(jetzt);
@@ -480,13 +587,21 @@ async function lauf(store, {
           const meta = await store.getMetadata(b.key).catch(() => null);
           eintraege.push({ key: b.key, marke: b.key.split(":").pop(), meta: (meta && meta.metadata) || {} });
         }
-        const plan0 = sicherungsPlan(eintraege, jetzt, sicherungsplan);
-        const planV1 = /** @type {any} */ (sicherungsplan) === SICHERUNGS_PLAN_VARIANTE_1
+        const plan0 = sicherungsPlan(eintraege, jetzt, gewahlterPlan);
+        const planV1 = istExaktPlanVariante1(gewahlterPlan)
           ? plan0
           : sicherungsPlan(eintraege, jetzt, SICHERUNGS_PLAN_VARIANTE_1);
+        const plan90 = istExaktPlanIst(gewahlterPlan)
+          ? plan0
+          : sicherungsPlan(eintraege, jetzt, SICHERUNGS_PLAN);
         sicherungenGesamt += eintraege.length;
         sicherungenAelter30Tage += planV1.aelterAlsHoechstalter.length;
-        if (planV1.alterWarnung || plan0.alterWarnung) sicherungenAlterWarnung = true;
+        sicherungenAelter90Tage += plan90.aelterAlsHoechstalter.length;
+        vermerk.sicherungenLetzteGeschuetzt += plan0.letzteVerwendbareGeschuetzt.length;
+        if (planV1.alterWarnung || plan0.alterWarnung) {
+          sicherungenAlterWarnung = true;
+          vermerk.sicherungenAlterWarnung = true;
+        }
         if (eintraege.length > 0 && planV1.aelterAlsHoechstalter.length === eintraege.length && planV1.letzteVerwendbareGeschuetzt.length === 0) {
           sicherungenLetzteOk = false;
         }
@@ -499,10 +614,17 @@ async function lauf(store, {
         vermerk.sicherungenOhneAlter += plan.ohneAlter.length;
         vermerk.sicherungenAelterHoechstalter += plan.aelterAlsHoechstalter.length;
         vermerk.sicherungenAelterHoechstalterBehalten += plan.behaltenTrotzAlter.length;
-        if (!loeschen && plan.aelterAlsHoechstalter.length)
+        if (!loeschen && (plan.aelterAlsHoechstalter.length || plan0.alterWarnung)) {
+          const hinweisLetzte = plan0.letzteVerwendbareGeschuetzt.length
+            ? `, ${plan0.letzteVerwendbareGeschuetzt.length} letzte brauchbare Sicherung(en) geschützt`
+            : "";
+          const hinweisWarnung = plan0.alterWarnung && !plan0.letzteVerwendbareGeschuetzt.length
+            ? " — WARNUNG: keine brauchbare Sicherung über der Grenze identifiziert"
+            : (plan0.alterWarnung ? " — WARNUNG: Alter überschritten" : "");
           await protokoll("loeschlauf", "system", "vorschau",
-            `${raum}: ${plan.aelterAlsHoechstalter.length} In-App-Sicherung(en) älter als ${sicherungsplan.hoechstalterTage} Tage`
-            + ` (davon ${plan.behaltenTrotzAlter.length} als neueste ihres Kontingents behalten)`);
+            `${raum} [staffel=${effektivePlanAuswahl.staffel}]: ${plan.aelterAlsHoechstalter.length} In-App-Sicherung(en) älter als ${gewahlterPlan.hoechstalterTage} Tage`
+            + ` (davon ${plan.behaltenTrotzAlter.length} als neueste ihres Kontingents behalten${hinweisLetzte})${hinweisWarnung}`);
+        }
         if (!loeschen) { vermerk.sicherungenFaellig += plan.weg.length; return; }
         for (const key of plan.weg) {
           if (abbruch()) { vermerk.abgebrochen = true; return; }
@@ -581,7 +703,7 @@ async function lauf(store, {
       zurueckgehalten: vermerk.sicherungenZurueckgehalten,
       ohneAlter: vermerk.sicherungenOhneAlter,
       aelterAls30Tage: sicherungenAelter30Tage,
-      aelterAls90Tage: vermerk.sicherungenAelterHoechstalter,
+      aelterAls90Tage: sicherungenAelter90Tage,
       behaltenTrotzAlter: vermerk.sicherungenAelterHoechstalterBehalten,
       letzteVerwendbareGesichert: sicherungenGesamt > 0 ? sicherungenLetzteOk : null,
       alterWarnung: sicherungenAlterWarnung,

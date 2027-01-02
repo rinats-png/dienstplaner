@@ -285,7 +285,8 @@ export async function betreiberDokBehandeln(req, optionen = {}) {
     });
     const globalerStatus = !schalterAn
       ? "inaktiv"
-      : (globalNot.gesperrt || (schalter.CENTRIC_DOK_FAIL_CLOSED_SCANNER && signatur.signaturStatus === "abgelaufen")
+      : (globalNot.gesperrt || globalEff.sperrgruende.includes("scanner_signatur_unbekannt")
+        || (schalter.CENTRIC_DOK_FAIL_CLOSED_SCANNER && signatur.signaturStatus === "abgelaufen")
         ? "gesperrt"
         : (globalEff.effektivAktiv && sidecars.clamavErreichbar && sidecars.ocrErreichbar ? "bereit" : "degradiert"));
 

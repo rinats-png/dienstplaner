@@ -21,6 +21,9 @@ import "../crystal15/betreiber-governance.css";
 import "../crystal15/einsatz-auswertung-aktivierung.css";
 
 const GRUPPE_LABEL = Object.freeze({
+  kern: "Kerndaten",
+  kommunikation: "Kommunikation und Meldungen",
+  branchen_lohn: "Branchen, Qualifikation und Lohn",
   betrieb: "Betriebs- und Planungsdaten",
   personal: "Personal- und Stammdaten",
   gesundheit: "Gesundheits- und Schutzangaben",
@@ -65,7 +68,22 @@ const formatiereDatum = (wert) => {
   return `${teile[3]}.${teile[2]}.${teile[1]}`;
 };
 
-const formatiereMonate = (wert) => (typeof wert === "number" && Number.isFinite(wert) ? `${wert} Monate` : "Nicht frei wählbar");
+// Die *Monate-Felder sind historische API-Namen. Zahlen nie umrechnen.
+const wertVon = (k) => (k && k.wert !== undefined ? k.wert : k?.wertMonate);
+const standardVon = (k) => (k && k.standard !== undefined ? k.standard : k?.standardMonate);
+const minVon = (k) => (k && k.min !== undefined ? k.min : k?.minMonate);
+const maxVon = (k) => (k && k.max !== undefined ? k.max : k?.maxMonate);
+const einheitText = (k, wert) => k && k.einheit === "tage"
+  ? (wert === 1 ? "Tag" : "Tage")
+  : (wert === 1 ? "Monat" : "Monate");
+const formatiereFrist = (k, wert) => {
+  if (Number.isFinite(wert)) return `${wert} ${einheitText(k, wert)}`;
+  if (k && k.einheit === "flag") return "Feste Bindung";
+  if (k && (k.editierbar === true || k.schluessel === "lohnunterlagenMonate" || k.klasse === "lohnunterlagenMonate")) {
+    return "Nicht festgelegt";
+  }
+  return "Nicht frei wählbar";
+};
 
 const formatiereGruppe = (gruppe) => {
   if (typeof gruppe !== "string" || !gruppe.trim()) return "Sonstige Daten";
@@ -99,7 +117,8 @@ function initialisiereEntwurf(klassen) {
   const aus = {};
   for (const k of klassen) {
     if (k && k.editierbar && k.feld) {
-      aus[k.feld] = k.wertMonate === null || k.wertMonate === undefined ? "" : String(k.wertMonate);
+      const w = wertVon(k);
+      aus[k.feld] = w === null || w === undefined ? "" : String(w);
     }
   }
   return aus;
@@ -110,14 +129,21 @@ function fristenAusEntwurf(klassen, entwurf) {
   for (const k of klassen) {
     if (!k || !k.editierbar || !k.feld) continue;
     const roh = String(entwurf[k.feld] ?? "").trim();
-    if (roh === "") continue;
-    const zahl = Number(roh);
-    if (!Number.isInteger(zahl)) return { fehler: `Bitte für „${k.label}“ eine ganze Monatszahl eingeben.` };
-    if (typeof k.minMonate === "number" && zahl < k.minMonate) {
-      return { fehler: `„${k.label}“ darf nicht unter ${k.minMonate} Monaten liegen.` };
+    const std = standardVon(k);
+    const akt = wertVon(k);
+    if (roh === "") {
+      if ((std === null || std === undefined) && typeof akt === "number") aus[k.feld] = null;
+      continue;
     }
-    if (typeof k.maxMonate === "number" && zahl > k.maxMonate) {
-      return { fehler: `„${k.label}“ darf höchstens ${k.maxMonate} Monate betragen.` };
+    const zahl = Number(roh);
+    const min = minVon(k);
+    const max = maxVon(k);
+    if (!Number.isInteger(zahl)) return { fehler: `Bitte für „${k.label}“ eine ganze Zahl eingeben (${einheitText(k)}).` };
+    if (typeof min === "number" && zahl < min) {
+      return { fehler: `„${k.label}“ muss mindestens ${formatiereFrist(k, min)} betragen.` };
+    }
+    if (typeof max === "number" && zahl > max) {
+      return { fehler: `„${k.label}“ darf höchstens ${formatiereFrist(k, max)} betragen.` };
     }
     aus[k.feld] = zahl;
   }
@@ -177,9 +203,18 @@ export function FristenSelbstverwaltung({
     vorgabeDaten && Array.isArray(vorgabeDaten.klassen) ? initialisiereEntwurf(vorgabeDaten.klassen) : {}
   ));
   const [vorschau, setVorschau] = useState(null);
+  const [vorschauToken, setVorschauToken] = useState(null);
+  const [vorschauZielAktion, setVorschauZielAktion] = useState(null);
   const [rechtsgrundlage, setRechtsgrundlage] = useState("");
   const [bestaetigt, setBestaetigt] = useState(false);
   const [code, setCode] = useState("");
+
+  const vorschauZuruecksetzen = useCallback(() => {
+    setVorschau(null);
+    setVorschauToken(null);
+    setVorschauZielAktion(null);
+    setBestaetigt(false);
+  }, []);
 
   /* Löschsperre anlegen */
   const [sperreGrund, setSperreGrund] = useState("");
@@ -206,13 +241,13 @@ export function FristenSelbstverwaltung({
       if (sicher && Array.isArray(sicher.klassen)) {
         setEntwurf(initialisiereEntwurf(sicher.klassen));
       }
-      setVorschau(null);
+      vorschauZuruecksetzen();
     } catch (e) {
       setFehler(lesbareFehlermeldung(e, "Aufbewahrungsfristen konnten nicht geladen werden."));
     } finally {
       setLaeuft(false);
     }
-  }, [erlaubt, ladeDaten]);
+  }, [erlaubt, ladeDaten, vorschauZuruecksetzen]);
 
   useEffect(() => {
     if (!erlaubt || vorgabeDaten !== undefined) return;
@@ -233,17 +268,15 @@ export function FristenSelbstverwaltung({
     const q = suche.trim().toLowerCase();
     return klassen.filter((k) => {
       if (gruppeFilter !== "alle" && String(k.gruppe || "betrieb") !== gruppeFilter) return false;
-      const geaendert = Boolean(
-        k.editierbar
-        && k.standardMonate !== null
-        && k.wertMonate !== null
-        && k.wertMonate !== k.standardMonate,
-      );
+      const w = wertVon(k);
+      const std = standardVon(k);
+      const geaendert = Boolean(k.editierbar && (w ?? null) !== (std ?? null));
       if (statusFilter === "bearbeitbar" && !k.editierbar) return false;
       if (statusFilter === "fest" && k.editierbar) return false;
       if (statusFilter === "gesperrt" && !k.gesperrt) return false;
       if (statusFilter === "geaendert" && !geaendert) return false;
-      const mon = k.wertMonate;
+      if (dauerFilter === "tage" && k.einheit !== "tage") return false;
+      const mon = k.einheit === "tage" ? null : w;
       if (dauerFilter === "kurz" && !(typeof mon === "number" && mon <= 6)) return false;
       if (dauerFilter === "mittel" && !(typeof mon === "number" && mon > 6 && mon <= 24)) return false;
       if (dauerFilter === "lang" && !(typeof mon === "number" && mon > 24)) return false;
@@ -256,6 +289,23 @@ export function FristenSelbstverwaltung({
     });
   }, [klassen, suche, gruppeFilter, statusFilter, dauerFilter]);
 
+  const entwurfHatVerkuerzung = useMemo(() => {
+    for (const k of klassen) {
+      if (!k.editierbar || !k.feld) continue;
+      const akt = wertVon(k);
+      const std = standardVon(k);
+      const roh = String(entwurf[k.feld] ?? "").trim();
+      if (roh === "") {
+        if ((std === null || std === undefined) && typeof akt === "number") return true;
+        continue;
+      }
+      const zahl = Number(roh);
+      if (!Number.isInteger(zahl)) continue;
+      if (typeof akt === "number" && zahl < akt) return true;
+    }
+    return false;
+  }, [klassen, entwurf]);
+
   if (!erlaubt) return null;
 
   const sperren = daten && Array.isArray(daten.loeschsperren) ? daten.loeschsperren.filter(istObjekt) : [];
@@ -264,6 +314,27 @@ export function FristenSelbstverwaltung({
   const nichtLoesch = daten && Array.isArray(daten.nichtLoeschgruende) ? daten.nichtLoeschgruende : [];
   const abgeschlossen = daten && istObjekt(daten.abgeschlosseneLoeschungen) ? daten.abgeschlosseneLoeschungen : null;
   const faelligeWv = daten ? sichereZahl(daten.faelligeWiedervorlagen) : 0;
+  const hatFristenVorschau = Boolean(vorschauToken && vorschauZielAktion === "fristen_setzen");
+  const hatStandardVorschau = Boolean(vorschauToken && vorschauZielAktion === "standard_zuruecksetzen");
+
+  const vorschauUebernehmen = (erg, zielAktion, meldung) => {
+    const v = erg && istObjekt(erg.vorschau) ? erg.vorschau : erg;
+    if (!istObjekt(v) || v.ok === false) {
+      vorschauZuruecksetzen();
+      setFehler("Die Auswirkungen konnten nicht ermittelt werden.");
+      return;
+    }
+    setBestaetigt(false);
+    setVorschauToken(erg && typeof erg.vorschauToken === "string" ? erg.vorschauToken : null);
+    setVorschauZielAktion(zielAktion);
+    setVorschau({
+      ...v,
+      hatVerkuerzung: erg?.hatVerkuerzung === true || v.hatVerkuerzung === true,
+      zusaetzlichFaellig: v.gesamtZusaetzlichFaellig ?? v.zusaetzlichFaellig,
+      zurueckgehalten: v.gesamtGesperrt ?? v.zurueckgehalten,
+    });
+    setErfolg(meldung);
+  };
 
   const vorschauPruefen = async () => {
     setFehler(null);
@@ -275,11 +346,34 @@ export function FristenSelbstverwaltung({
     }
     setSpeichert(true);
     try {
-      const erg = await sendeAktion({ aktion: "vorschau", fristen: pruef.fristen });
-      setVorschau(erg && istObjekt(erg.vorschau) ? erg.vorschau : erg);
-      setErfolg("Auswirkungsvorschau wurde erstellt. Es wurden keine Daten geändert oder gelöscht.");
+      const erg = await sendeAktion({ aktion: "vorschau", zielAktion: "fristen_setzen", fristen: pruef.fristen });
+      vorschauUebernehmen(
+        erg,
+        "fristen_setzen",
+        "Auswirkungsvorschau wurde erstellt. Es wurden keine Daten geändert oder gelöscht.",
+      );
     } catch (e) {
+      vorschauZuruecksetzen();
       setFehler(lesbareFehlermeldung(e, "Die Auswirkungsvorschau konnte nicht berechnet werden."));
+    } finally {
+      setSpeichert(false);
+    }
+  };
+
+  const standardVorschauPruefen = async () => {
+    setFehler(null);
+    setErfolg(null);
+    setSpeichert(true);
+    try {
+      const erg = await sendeAktion({ aktion: "vorschau", zielAktion: "standard_zuruecksetzen" });
+      vorschauUebernehmen(
+        erg,
+        "standard_zuruecksetzen",
+        "Vorschau für die Standardrücksetzung wurde erstellt. Es wurden keine Daten geändert oder gelöscht.",
+      );
+    } catch (e) {
+      vorschauZuruecksetzen();
+      setFehler(lesbareFehlermeldung(e, "Die Vorschau für die Standardrücksetzung konnte nicht berechnet werden."));
     } finally {
       setSpeichert(false);
     }
@@ -291,6 +385,10 @@ export function FristenSelbstverwaltung({
     const pruef = fristenAusEntwurf(klassen, entwurf);
     if (pruef.fehler) {
       setFehler(pruef.fehler);
+      return;
+    }
+    if (entwurfHatVerkuerzung && !hatFristenVorschau) {
+      setFehler("Bei Verkürzungen oder Rücknahme einer gesetzten Frist bitte zuerst die Auswirkungsvorschau erstellen.");
       return;
     }
     if (rechtsgrundlage.trim().length < 5) {
@@ -313,14 +411,17 @@ export function FristenSelbstverwaltung({
         rechtsgrundlage: rechtsgrundlage.trim(),
         bestaetigt: true,
         zweifaktor: code.replace(/\s/g, ""),
+        ...(hatFristenVorschau ? { vorschauToken } : {}),
       });
       setDaten(erg);
       if (erg && Array.isArray(erg.klassen)) setEntwurf(initialisiereEntwurf(erg.klassen));
-      setVorschau(null);
-      setBestaetigt(false);
+      vorschauZuruecksetzen();
       setCode("");
       setErfolg("Die neuen Aufbewahrungsfristen wurden gespeichert und im Verlauf festgehalten. Eine automatische Massenlöschung wurde nicht ausgelöst.");
     } catch (e) {
+      if (e && (e.status === 409 || e.code === "VORSCHAU_ERFORDERLICH" || e.code === "VORSCHAU_VERALTET")) {
+        vorschauZuruecksetzen();
+      }
       setFehler(lesbareFehlermeldung(e, "Die Fristen konnten nicht gespeichert werden."));
     } finally {
       setSpeichert(false);
@@ -330,6 +431,10 @@ export function FristenSelbstverwaltung({
   const aufStandardZuruecksetzen = async () => {
     setFehler(null);
     setErfolg(null);
+    if (!hatStandardVorschau) {
+      setFehler("Bitte vor dem Zurücksetzen auf Standardwerte zuerst die Vorschau für die Standardrücksetzung prüfen.");
+      return;
+    }
     if (rechtsgrundlage.trim().length < 5) {
       setFehler("Bitte eine Rechtsgrundlage oder Begründung für das Zurücksetzen (mindestens 5 Zeichen) angeben.");
       return;
@@ -349,14 +454,17 @@ export function FristenSelbstverwaltung({
         rechtsgrundlage: rechtsgrundlage.trim(),
         bestaetigt: true,
         zweifaktor: code.replace(/\s/g, ""),
+        vorschauToken,
       });
       setDaten(erg);
       if (erg && Array.isArray(erg.klassen)) setEntwurf(initialisiereEntwurf(erg.klassen));
-      setVorschau(null);
-      setBestaetigt(false);
+      vorschauZuruecksetzen();
       setCode("");
       setErfolg("Die bearbeitbaren Fristen wurden auf die Standardwerte zurückgesetzt. Es wurden keine Daten automatisch gelöscht.");
     } catch (e) {
+      if (e && (e.status === 409 || e.code === "VORSCHAU_ERFORDERLICH" || e.code === "VORSCHAU_VERALTET")) {
+        vorschauZuruecksetzen();
+      }
       setFehler(lesbareFehlermeldung(e, "Das Zurücksetzen auf Standardwerte ist fehlgeschlagen."));
     } finally {
       setSpeichert(false);
@@ -401,6 +509,7 @@ export function FristenSelbstverwaltung({
         zweifaktor: sperreCode.replace(/\s/g, ""),
       });
       setDaten(erg);
+      vorschauZuruecksetzen();
       setSperreGrund("");
       setSperreKlassen([]);
       setSperreGueltigBis("");
@@ -434,6 +543,7 @@ export function FristenSelbstverwaltung({
         zweifaktor: aufhebenCode.replace(/\s/g, ""),
       });
       setDaten(erg);
+      vorschauZuruecksetzen();
       setAufhebenId(null);
       setAufhebenGrund("");
       setAufhebenCode("");
@@ -460,7 +570,11 @@ export function FristenSelbstverwaltung({
       || vorschau.hatVerkuerzung === true
       || (Array.isArray(vorschau.verkuerzungen) && vorschau.verkuerzungen.length > 0)),
   );
-  const vorschauAenderungen = vorschau && Array.isArray(vorschau.aenderungen) ? vorschau.aenderungen : [];
+  const vorschauAenderungen = vorschau && istObjekt(vorschau.klassen)
+    ? Object.values(vorschau.klassen)
+      .filter((a) => istObjekt(a) && a.vorherFrist !== a.nachherFrist)
+      .map((a) => ({ ...a, label: a.titel, vorher: a.vorherFrist, nachher: a.nachherFrist }))
+    : (vorschau && Array.isArray(vorschau.aenderungen) ? vorschau.aenderungen : []);
 
   return (
     <Card data-fristen-selbstverwaltung="" aria-busy={laeuft || speichert ? "true" : undefined}>
@@ -545,6 +659,7 @@ export function FristenSelbstverwaltung({
                 onChange={(ev) => setDauerFilter(ev.target.value)}
               >
                 <option value="alle">Alle Fristen</option>
+                <option value="tage">Fristen in Tagen</option>
                 <option value="kurz">Kurz (bis 6 Monate)</option>
                 <option value="mittel">Mittel (7 bis 24 Monate)</option>
                 <option value="lang">Lang (über 24 Monate)</option>
@@ -564,7 +679,12 @@ export function FristenSelbstverwaltung({
               {gefilterteKlassen.map((k) => {
                 const feldId = `${idPrefix}-frist-${k.schluessel}`;
                 const grenzenHinweisId = `${feldId}-grenzen`;
-                const hatGrenzen = k.minMonate !== null || k.maxMonate !== null;
+                const aktivWert = wertVon(k);
+                const stdWert = standardVon(k);
+                const minWert = minVon(k);
+                const maxWert = maxVon(k);
+                const fallbackMax = k.einheit === "tage" ? 365 : 240;
+                const hatGrenzen = minWert !== null || maxWert !== null;
                 return (
                   <div key={k.schluessel} className="c15-bgov-schalter" data-frist-klasse={k.schluessel}>
                     <div className="c15-bgov-schalter-kopf">
@@ -580,8 +700,8 @@ export function FristenSelbstverwaltung({
                       </div>
                     </div>
                     <div className="c15-bgov-meta">
-                      <span>{`Aktive Frist: ${formatiereMonate(k.wertMonate)}`}</span>
-                      {k.standardMonate !== null && <span>{`Standard: ${k.standardMonate} Monate`}</span>}
+                      <span>{`Aktive Frist: ${formatiereFrist(k, aktivWert)}`}</span>
+                      {stdWert !== null && stdWert !== undefined && <span>{`Standard: ${formatiereFrist(k, stdWert)}`}</span>}
                       {k.startEreignis && <span>{`Fristbeginn: ${k.startEreignis}`}</span>}
                       {k.naechsteBereinigung && <span>{`Nächste Bereinigung: ${formatiereDatum(k.naechsteBereinigung)}`}</span>}
                       {k.rechtsgrundlage && <span>{`Grundlage: ${k.rechtsgrundlage}`}</span>}
@@ -589,27 +709,27 @@ export function FristenSelbstverwaltung({
                     {k.editierbar && k.feld && (
                       <div className="c15-bgov-form-reihe">
                         <label className="c15-bgov-feld" htmlFor={feldId}>
-                          <span>{`Neue Frist in Monaten (${k.label})`}</span>
+                          <span>{`Neue Frist in ${k.einheit === "tage" ? "Tagen" : "Monaten"} (${k.label})`}</span>
                           <input
                             id={feldId}
                             type="number"
                             className="inp"
-                            min={k.minMonate ?? 1}
-                            max={k.maxMonate ?? 240}
+                            min={minWert ?? 1}
+                            max={maxWert ?? fallbackMax}
                             step={1}
                             value={entwurf[k.feld] ?? ""}
                             aria-describedby={hatGrenzen ? grenzenHinweisId : undefined}
+                            disabled={speichert || laeuft}
                             onChange={(ev) => {
                               const wert = ev.target.value;
                               setEntwurf((alt) => ({ ...alt, [k.feld]: wert }));
-                              setVorschau(null);
-                              setBestaetigt(false);
+                              vorschauZuruecksetzen();
                             }}
                           />
                         </label>
                         {hatGrenzen && (
                           <span id={grenzenHinweisId} className="c15-bgov-code">
-                            {`Zulässiger Rahmen: ${k.minMonate ?? 1} bis ${k.maxMonate ?? 240} Monate`}
+                            {`Zulässiger Rahmen: ${minWert ?? 1} bis ${formatiereFrist(k, maxWert ?? fallbackMax)}`}
                           </span>
                         )}
                       </div>
@@ -627,6 +747,9 @@ export function FristenSelbstverwaltung({
               <div className="c15-ea-aktionen">
                 <Btn size="sm" disabled={speichert || laeuft} onClick={vorschauPruefen}>
                   {speichert ? "Prüft …" : "Auswirkung prüfen (Vorschau, ohne 2FA)"}
+                </Btn>
+                <Btn size="sm" disabled={speichert || laeuft} onClick={standardVorschauPruefen}>
+                  {speichert ? "Prüft …" : "Standardrücksetzung prüfen (Vorschau, ohne 2FA)"}
                 </Btn>
               </div>
 
@@ -657,11 +780,20 @@ export function FristenSelbstverwaltung({
                   </div>
                   {vorschauAenderungen.length > 0 && (
                     <ul className="c15-bgov-liste">
-                      {vorschauAenderungen.map((a, idx) => (
-                        <li key={`${a.klasse || a.feld || idx}`}>
-                          {`${a.label || labelMap.get(String(a.klasse || a.feld || "")) || "Datenklasse"}: ${a.vorher ?? "—"} → ${a.nachher ?? "—"} Monate`}
-                        </li>
-                      ))}
+                      {vorschauAenderungen.map((a, idx) => {
+                        const refId = a.klasse || a.feld;
+                        const kRef = a.einheit
+                          ? a
+                          : (klassen.find((k) => k.feld === refId || k.schluessel === refId) || {});
+                        return (
+                          <li key={`${refId || idx}`}>
+                            {`${a.label || labelMap.get(String(refId || "")) || "Datenklasse"}: `}
+                            {formatiereFrist(kRef, a.vorher)}
+                            {" → "}
+                            {formatiereFrist(kRef, a.nachher)}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -698,6 +830,7 @@ export function FristenSelbstverwaltung({
                 <input
                   id={`${idPrefix}-bestaetigt`}
                   type="checkbox"
+                  disabled={speichert || laeuft}
                   checked={bestaetigt}
                   onChange={(ev) => setBestaetigt(ev.target.checked)}
                 />
@@ -708,10 +841,19 @@ export function FristenSelbstverwaltung({
               </label>
 
               <div className="c15-ea-aktionen">
-                <Btn size="sm" kind="primary" disabled={speichert || !bestaetigt} onClick={fristenSpeichern}>
+                <Btn
+                  size="sm"
+                  kind="primary"
+                  disabled={speichert || !bestaetigt || (entwurfHatVerkuerzung && !hatFristenVorschau)}
+                  onClick={fristenSpeichern}
+                >
                   {speichert ? "Speichert …" : "Fristen speichern"}
                 </Btn>
-                <Btn size="sm" disabled={speichert || !bestaetigt} onClick={aufStandardZuruecksetzen}>
+                <Btn
+                  size="sm"
+                  disabled={speichert || !bestaetigt || !hatStandardVorschau}
+                  onClick={aufStandardZuruecksetzen}
+                >
                   Auf Standardwerte zurücksetzen
                 </Btn>
               </div>
@@ -956,6 +1098,21 @@ export function FristenSelbstverwaltung({
                     <span>{`Rolle: ${h.rolle === "leitung" ? "Betriebsleitung" : h.rolle}`}</span>
                   </div>
                   {h.rechtsgrundlage && <span>{`Grundlage: ${h.rechtsgrundlage}`}</span>}
+                  {Array.isArray(h.aenderungen) && h.aenderungen.length > 0 && (
+                    <ul className="c15-bgov-liste">
+                      {h.aenderungen.map((a, idx) => {
+                        const kRef = klassen.find((k) => k.feld === a.klasse || k.schluessel === a.klasse) || a;
+                        return (
+                          <li key={`${h.id}-${a.klasse || idx}`}>
+                            {`${labelMap.get(String(a.klasse || "")) || a.klasse || "Datenklasse"}: `}
+                            {formatiereFrist(kRef, a.vorher)}
+                            {" → "}
+                            {formatiereFrist(kRef, a.nachher)}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
               ))}
             </div>

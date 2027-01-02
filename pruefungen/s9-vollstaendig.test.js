@@ -23,6 +23,7 @@ import {
   loeschtRegel,
   vorlaeufigeRegeln,
   gesperrteArten,
+  aufbewahrungNachRaeumen,
 } from "../server/lib/loeschregeln.mjs";
 import {
   FRIST_FELDER,
@@ -39,6 +40,8 @@ import {
   LOHN_AUFBEWAHRUNGSKLASSEN,
   kommunikationFaellig,
   branchenUndQualiFaellig,
+  raeumen,
+  aufbewahrungSetzen,
 } from "../server/lib/aufbewahrung.mjs";
 import {
   BETRIEB_FRIST_KLASSEN,
@@ -85,6 +88,7 @@ import { widerrufbuchMarkerBewertung } from "../server/lib/widerrufbuch.mjs";
 import {
   RESTORE_SCHUTZ_KATEGORIEN,
   restoreSchutzCheckliste,
+  betriebWiederherstellen,
 } from "../server/lib/sicherungen.mjs";
 import {
   S9_ERSTFREIGABE_FORMAT,
@@ -461,8 +465,100 @@ describe("S-9 Kundenseitige Aufbewahrungs-Selbstverwaltung & Löschsperren", () 
     });
     expect(hist.ok).toBe(true);
     expect(hist.eintrag.version).toBe(1);
+    expect(hist.eintrag.aenderungen).toEqual([
+      { klasse: "mitteilungenMonate", einheit: "monate", vorher: 24, nachher: 6 },
+    ]);
     expect(JSON.stringify(hist.eintrag)).not.toContain("@"); // kollision-ok: prueft explizit Abwesenheit von @ (E-Mail-Zeichen) im Audit-Eintrag
     expect(JSON.stringify(hist.eintrag)).not.toContain("abc123");
+
+    /* Tageseinheiten bleiben über Katalog, Validierung, Vorschau und Historie eindeutig getrennt. */
+    for (const key of ["aushaengeTageNachAblauf", "notrufeTageNachAbschluss", "systembenachrichtigungenTage"]) {
+      expect(BETRIEB_FRIST_KLASSEN[key].einheit).toBe("tage");
+    }
+    const vTag = validiereBetriebsFristen({ aushaengeTageNachAblauf: 5 });
+    expect(vTag.ok).toBe(false);
+    expect(vTag.fehler[0]).toContain("Tage");
+    const mTag = {
+      id: "m-tage",
+      aufbewahrung: {
+        plandatenMonate: 24,
+        stammdatenMonate: 6,
+        gruendeMonate: 3,
+        aushaengeTageNachAblauf: 60,
+        notrufeTageNachAbschluss: 120,
+        systembenachrichtigungenTage: 45,
+        modulprotokollMonate: 36,
+        lohnunterlagenMonate: 36,
+        individuell: { notiz: "erhalten", tage: 14 },
+      },
+      aushaenge: [{ id: "au1", gueltigBis: "2026-11-01" }],
+      personen: [],
+      loeschsperren: [],
+    };
+    const tagVorschau = fristenAenderungVorschau(mTag, { aushaengeTageNachAblauf: 14 }, HEUTE);
+    expect(tagVorschau.ok).toBe(true);
+    expect(tagVorschau.verkuerzungen[0]).toMatchObject({ klasse: "aushaengeTageNachAblauf", einheit: "tage", vorher: 60, nachher: 14 });
+    expect(tagVorschau.klassen.aushaengeTageNachAblauf).toMatchObject({ einheit: "tage", vorherFrist: 60, nachherFrist: 14 });
+    const histTag = fristenHistorieAnhaengen(mTag, {
+      vorher: mTag.aufbewahrung,
+      nachher: { ...mTag.aufbewahrung, aushaengeTageNachAblauf: 14, lohnunterlagenMonate: null },
+      durch: "leitung",
+      rolle: "leitung",
+      grundlage: "Tagesfrist angepasst",
+      bestaetigt: true,
+      zeitIso: "2027-01-15T10:05:00.000Z",
+    });
+    expect(histTag.ok).toBe(true);
+    expect(histTag.eintrag.aenderungen).toEqual([
+      { klasse: "lohnunterlagenMonate", einheit: "monate", vorher: 36, nachher: null },
+      { klasse: "aushaengeTageNachAblauf", einheit: "tage", vorher: 60, nachher: 14 },
+    ]);
+
+    /* Erweiterte und verschachtelte Individualwerte bleiben bei aufbewahrungSetzen, raeumen und aufbewahrungNachRaeumen erhalten. */
+    const gesetzt = aufbewahrungSetzen(mTag, "aushaengeTageNachAblauf", 90);
+    expect(gesetzt.aufbewahrung.aushaengeTageNachAblauf).toBe(90);
+    expect(gesetzt.aufbewahrung.individuell).toEqual({ notiz: "erhalten", tage: 14 });
+    const geraeumt = raeumen(mTag, HEUTE);
+    expect(geraeumt.mandant.aufbewahrung).toMatchObject({
+      aushaengeTageNachAblauf: 60,
+      notrufeTageNachAbschluss: 120,
+      systembenachrichtigungenTage: 45,
+      modulprotokollMonate: 36,
+      lohnunterlagenMonate: 36,
+      individuell: { notiz: "erhalten", tage: 14 },
+      zuletztGeraeumt: HEUTE,
+    });
+    const nachRegel = aufbewahrungNachRaeumen(geraeumt.mandant, mTag);
+    expect(nachRegel.aufbewahrung).toMatchObject({
+      aushaengeTageNachAblauf: 60,
+      notrufeTageNachAbschluss: 120,
+      systembenachrichtigungenTage: 45,
+      modulprotokollMonate: 36,
+      lohnunterlagenMonate: 36,
+      individuell: { notiz: "erhalten", tage: 14 },
+      zuletztGeraeumt: HEUTE,
+    });
+    /* Halte-Priorität: Sperren unter aufbewahrung.loeschsperren wirken auch in fristenAenderungVorschau. */
+    const mAufbSperre = {
+      id: "m-aufb-sp",
+      aufbewahrung: {
+        plandatenMonate: 24,
+        mitteilungenMonate: 24,
+        loeschsperren: [{
+          id: "sp-aufb-1",
+          mandantId: "m-aufb-sp",
+          status: "aktiv",
+          umfang: "datenklasse",
+          datenklassen: ["mitteilungenMonate"],
+          gueltigAb: "2027-01-01",
+        }],
+      },
+      nachrichten: [{ id: "n1", datum: "2025-06-01", text: "Synth" }],
+    };
+    const spVorschau = fristenAenderungVorschau(mAufbSperre, { mitteilungenMonate: 6 }, HEUTE);
+    expect(spVorschau.ok).toBe(true);
+    expect(spVorschau.klassen.mitteilungenMonate.aktiveSperren).toBe(1);
+    expect(spVorschau.klassen.mitteilungenMonate.gesperrtDurchSperre).toBe(1);
   });
 
   it("verwaltet Löschsperren mandantengebunden, ohne Endlossperren und fail-closed bei ungültigem Datum", () => {
@@ -768,6 +864,85 @@ describe("S-9 Block 6 (Staffel Variante 1, OP-10, Auslaufzeit, Bücher & Restore
 
     const alleOk = Object.fromEntries(RESTORE_SCHUTZ_KATEGORIEN.map((k) => [k.schluessel, "geprueft"]));
     expect(restoreSchutzCheckliste({ schutzStatus: alleOk }).alleGeprueft).toBe(true);
+    const mitUngeklaert = restoreSchutzCheckliste({ schutzStatus: alleOk, ungeklaerteKategorien: ["op09Nebenablagen"] });
+    expect(mitUngeklaert.alleGeprueft).toBe(false);
+    expect(mitUngeklaert.fehlendeKategorien).toEqual(["op09Nebenablagen"]);
+    expect(mitUngeklaert.kategorien.find((k) => k.schluessel === "op09Nebenablagen")?.status).toBe("ungeklaert");
+
+    /* betriebWiederherstellen: fehlender externer Beleg, ungeklärter Zustand & Individualwerte. */
+    const basisAlt = {
+      id: "m-r1",
+      personen: [{ id: "l1", rolle: "leitung", vorname: "L", nachname: "E" }],
+      aufbewahrung: {
+        plandatenMonate: 24,
+        aushaengeTageNachAblauf: 90,
+        individuell: { nested: true, tage: 30 },
+        fristenHistorie: [{ version: 1, zeitIso: "2027-01-01T10:00:00.000Z" }],
+      },
+    };
+    const sicherungR = {
+      umfang: "betrieb",
+      mandantId: "m-r1",
+      mandant: {
+        id: "m-r1",
+        personen: [{ id: "l1", rolle: "leitung", vorname: "L", nachname: "E" }],
+        aufbewahrung: { plandatenMonate: 24, aushaengeTageNachAblauf: 14 },
+      },
+      erzeugt: "2027-01-01T08:00:00.000Z",
+    };
+    const sitzR = { rolle: "leitung", person: "l1", betrieb: 0 };
+    const wOhneNachweis = betriebWiederherstellen(
+      { version: 9, stand: 1, session: null, mandanten: [basisAlt] },
+      sicherungR,
+      sitzR,
+      { marke: "2027-01-01-08-00-00-0001", heute: new Date("2027-01-15T10:00:00.000Z"), datenschutz: "an" },
+    );
+    expect(wOhneNachweis.wiederaufnahmeGesperrt).toBe(true);
+    expect(wOhneNachweis.zurueckgehalteneKategorien).toContain("op09Nebenablagen");
+    expect(wOhneNachweis.schutzCheckliste.kategorien.find((k) => k.schluessel === "op09Nebenablagen")?.status).toBe("erforderlich_extern");
+    expect(wOhneNachweis.bestand.mandanten[0].aufbewahrung).toMatchObject({
+      aushaengeTageNachAblauf: 90,
+      individuell: { nested: true, tage: 30 },
+      fristenHistorie: [{ version: 1, zeitIso: "2027-01-01T10:00:00.000Z" }],
+    });
+
+    const wTeilweise = betriebWiederherstellen(
+      { version: 9, stand: 1, session: null, mandanten: [{ id: "m-r1", personen: basisAlt.personen }] },
+      sicherungR,
+      sitzR,
+      {
+        marke: "2027-01-01-08-00-00-0001",
+        heute: new Date("2027-01-15T10:00:00.000Z"),
+        datenschutz: "aus",
+        schutzNachweis: { loeschbuchPruefbar: true, kontobuchPruefbar: true },
+      },
+    );
+    expect(wTeilweise.bestand.mandanten[0].aufbewahrung).toBeUndefined();
+    expect(wTeilweise.schutzCheckliste.kategorien.find((k) => k.schluessel === "geloeschteKonten")?.status).toBe("erforderlich_extern");
+    expect(wTeilweise.schutzCheckliste.kategorien.find((k) => k.schluessel === "widerrufeneZweifaktoren")?.status).toBe("erforderlich_extern");
+
+    const wDefektSperre = betriebWiederherstellen(
+      { version: 9, stand: 1, session: null, mandanten: [{ ...basisAlt, loeschsperren: "kaputt" }] },
+      sicherungR,
+      sitzR,
+      { marke: "2027-01-01-08-00-00-0001", heute: new Date("2027-01-15T10:00:00.000Z"), datenschutz: "aus" },
+    );
+    expect(wDefektSperre.wiederaufnahmeGesperrt).toBe(true);
+    expect(wDefektSperre.schutzCheckliste.kategorien.find((k) => k.schluessel === "sperrenVertragsstaende")?.status).toBe("fehler");
+
+    for (const nachweis of [
+      { ungeklaerteKategorien: ["op09Nebenablagen"] },
+      { zustellstandGeklaert: false },
+      { kategorienStatus: { sperrenVertragsstaende: "ungeklaert" } },
+    ]) {
+      const abgewiesen = betriebWiederherstellen(
+        { version: 9, stand: 1, session: null, mandanten: [basisAlt] },
+        sicherungR,
+        sitzR,
+        { marke: "2027-01-01-08-00-00-0001", heute: new Date("2027-01-15T10:00:00.000Z"), datenschutz: "aus", schutzNachweis: nachweis },
+      );
+      expect(abgewiesen).toMatchObject({ status: 503, code: "RESTORE_SCHUTZ_UNPRUEFBAR" });
+    }
   });
 });
 

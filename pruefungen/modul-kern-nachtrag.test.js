@@ -290,9 +290,9 @@ describe("N2c — Modulprotokoll: Aufbewahrungsfrist statt Dauersperre", () => {
     /* Ungeprüfte Regel (Vorgabe): an der Grenze nichts verdrängt — nur Ausschalten und Art. 16/17 gehen. */
     expect(zus(alt, mitE(alt, { branchenmodule: { testmodul: { an: true } } })).grund).toMatch(/Grenze/);
   });
-  it("der Löschlauf entfernt eine gespeicherte Übersteuerung (modulprotokollMonate) und rechnet mit der Regel", () => {
+  it("der Löschlauf bewahrt eine gespeicherte Übersteuerung (modulprotokollMonate) und rechnet weiter mit der Regel", () => {
     const m = { id: "m1", personen: [], aufbewahrung: { modulprotokollMonate: 12 } };
-    expect("modulprotokollMonate" in AUF.raeumen(m, "2026-11-03").mandant.aufbewahrung).toBe(false);
+    expect(AUF.raeumen(m, "2026-11-03").mandant.aufbewahrung.modulprotokollMonate).toBe(12);
     const mitFaelligem = { ...m, einstellungen: { modulprotokoll: [{ art: "parameter", modul: "posten", am: "2025-01-01T00:00:00.000Z", von: "l1" },
       { art: "parameter", modul: "posten", am: "2025-02-01T00:00:00.000Z", von: "l1" }] } };
     const r = AUF.raeumen(mitFaelligem, "2026-11-03", { regeln: REGELN });

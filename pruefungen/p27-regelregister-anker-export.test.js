@@ -235,6 +235,7 @@ describe.skipIf(!HAT_BASH || !HAT_FLOCK)("P27 (ID 72): regelregister-anker-expor
         `CENTRIC_PROD_IMAGE=${BILD_OK}`,
         `DOCKER_BIN=${dockerShim}`,
         `CENTRIC_DATEN_PFAD=${daten}`,
+        "CENTRIC_RESTIC_STAFFEL=variante1",
         "RESTIC_HOST=soll-ignoriert-werden",
         `${kAws}=soll-nicht-an-docker`,
         "",
@@ -307,6 +308,8 @@ echo '{"message_type":"summary"}'
     expect(dLog).toContain(`ENV_PFEFFER:${sonderPfeffer}`);
     expect(dLog).toContain("ENV_AWS:__UNSET__");
     expect(dLog).toContain("ENV_RESTIC_HOST:__UNSET__");
+    expect(dLog).not.toContain("CENTRIC_RESTIC_STAFFEL");
+    expect(dLog).not.toContain("variante1");
 
     const rLog = await readFile(resticLog, "utf8");
     expect(rLog).toContain(`backup --json --host wb-host --tag regelregister-anker --retry-lock 5m -- ${ziel}`);

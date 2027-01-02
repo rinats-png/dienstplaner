@@ -118,6 +118,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const darfAltplanUpload = !istDemo && !!sitz?.person && ["leitung", "planer"].includes(sitz.person.rolle);
   const [altplanUploadStatus, setAltplanUploadStatus] = useState(null);
   const [altplanVorschauBestaetigt, setAltplanVorschauBestaetigt] = useState(null);
+  const [altplanEntwurfErgebnis, setAltplanEntwurfErgebnis] = useState(null);
   const bestaetigeAltplanVorschau = (payload) => {
     if (!payload || payload.bestaetigt !== true || typeof payload.id !== "string" || !payload.id.trim()) return;
     const hash = typeof payload.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(payload.vorschauHash)
@@ -125,8 +126,23 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
       : null;
     setAltplanVorschauBestaetigt({ id: payload.id.trim(), vorschauHash: hash });
   };
+  const uebernimmAltplanEntwurf = (payload) => {
+    if (!payload || payload.entwurfGespeichert !== true) return;
+    setAltplanVorschauBestaetigt(null);
+    setAltplanEntwurfErgebnis({
+      id: typeof payload.id === "string" ? payload.id : null,
+      stand: payload.stand ?? null,
+      monate: Array.isArray(payload.monate) ? payload.monate : [],
+      zellen: Number.isInteger(payload.zellen) ? payload.zellen : 0,
+      bereinigungOffen: payload.bereinigungOffen === true,
+    });
+    if (akt && typeof akt.serverstandNachladen === "function") {
+      akt.serverstandNachladen();
+    }
+  };
   const verwerfeAltplanVorschau = (id) => {
     setAltplanVorschauBestaetigt((alt) => (alt && alt.id === id ? null : alt));
+    setAltplanEntwurfErgebnis((alt) => (alt && alt.bereinigungOffen && alt.id === id ? null : alt));
   };
   useEffect(() => {
     if (!darfAltplanUpload) return undefined;
@@ -196,7 +212,19 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
       {darfAltplanUpload && altplanUploadStatus && (<>
         <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)} sitz={sitz}
           onZuordnungBestaetigen={bestaetigeAltplanVorschau}
+          onEntwurfGespeichert={uebernimmAltplanEntwurf}
           onVerworfen={verwerfeAltplanVorschau} />
+        {altplanEntwurfErgebnis && (
+          <div role="status" aria-live="polite" style={{ marginTop: 8, fontSize: 13, color: C.dim }}>
+            Tagesplan-Entwurf gespeichert (nicht veröffentlicht, Stand {altplanEntwurfErgebnis.stand ?? "—"}, {altplanEntwurfErgebnis.zellen} Zelle(n)
+            {altplanEntwurfErgebnis.monate.length > 0
+              ? ` · ${altplanEntwurfErgebnis.monate.map((x) => x.ym).filter(Boolean).join(", ")}`
+              : ""})
+            {altplanEntwurfErgebnis.bereinigungOffen
+              ? " — Originalbereinigung noch offen; bitte nur die Löschung nachholen."
+              : " — Originaldatei gelöscht."}
+          </div>
+        )}
         {altplanVorschauBestaetigt && (
           <div role="status" aria-live="polite" style={{ marginTop: 8, fontSize: 13, color: C.dim }}>
             Vorschau ausdrücklich bestätigt (nur Vorschau, kein Produktivplan geändert) — keine Übernahme in „Altplan prüfen“

@@ -26,7 +26,7 @@
    Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus, ohne zu lesen; daten.mjs leitet den
    Pfad dann gar nicht hierher und prüft die Sperre nicht. Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, entwurfUeberlagert,
+import { ENTWURFSMODELL_AN, ENTWURF_MONATE_HOECHSTENS, betriebMarkiert, aufgeloesterMonat, entwurfZellenHash, entwurfUeberlagert,
   pruefeEntwurfsmodell, laeuftNochVomVortag, planInhaltHash, NACHTRAG, verlaufBegrenzen } from "./entwurfsmodell.mjs";
 import { darf, schreibumfang, SCHREIBEN_VOLL, SCHREIBEN_EINHEIT, eigenerMandant, schichtBereich } from "./rechte.mjs";
 import { fachpruefungUebermittlungAsync } from "./schutzdurchsetzung.mjs";
@@ -320,5 +320,148 @@ export async function entwurfSchreibenAktion({ store, sitzung, rumpf, jetzt }, a
     return { status: 200, ausgang: "erfolg",
       spur: `Entwurf gespeichert · Monat ${b.ym} · Rolle ${rolle} · Zellen ${b.zellen} · Verfallen ${b.verfallen} · Hinweise ${h}`,
       daten: { ok: true, geschrieben: true, ym: b.ym, marke: b.marke, zellen: b.zellen, verfallen: b.verfallen, hinweise } };
+  });
+}
+
+/**
+ * Mehrere Monate atomar unter genau einer Raumsperre in den Entwurf schreiben (E26-D/E).
+ * Prüft vor dem ersten Verfall/Schreiben alle Monate, Basisversionen, Marken und Zellen;
+ * bricht bei jedem ungültigen oder unvollständigen Monat vollständig ohne Änderung ab.
+ * @param {{ store: any, sitzung: any, monate: any[], erwarteterStand?: string | null, jetzt: Date }} a
+ * @param {any} [an] Schalter — nur für Prüfungen
+ * @returns {Promise<{ status: number, daten: any, ausgang: string, spur: string }>}
+ */
+export async function entwurfMonateSchreibenAktion({ store, sitzung, monate, erwarteterStand = null, jetzt }, an = ENTWURFSMODELL_AN) {
+  const rolle = istObjekt(sitzung) && typeof sitzung.rolle === "string" ? sitzung.rolle : "?";
+  const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Entwurf-Stapel · Rolle ${rolle} · ${e.daten.code}` });
+  if (an !== true) return ab(nein("entwurfsmodell-aus"));
+  const umfang = umfangDer(sitzung);
+  if (!umfang) return ab(nein("keine-berechtigung"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
+  if (!Array.isArray(monate) || monate.length < 1 || monate.length > ENTWURF_MONATE_HOECHSTENS) return ab(nein("anfrage-ungueltig"));
+  const geseheneMonate = new Set();
+  for (const r of monate) {
+    if (!rumpfOk(r) || geseheneMonate.has(r.ym)) return ab(nein("anfrage-ungueltig"));
+    geseheneMonate.add(r.ym);
+  }
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const raum = String(sitzung.bestand);
+  return await unterRaumsperre(raum, async () => {
+    const mit = await bestandLesenStreng(store, sitzung.bestand);
+    if (erwarteterStand !== null && erwarteterStand !== undefined && String(erwarteterStand) !== String(mit && mit.stand)) {
+      return ab(nein("konflikt"));
+    }
+    const m = eigenerBetrieb(mit, sitzung);
+    if (!istObjekt(m)) return ab(nein("betrieb-unbekannt"));
+    const ich = aktivePerson(m, personDerSitzung(sitzung), heute);
+    if (!ich) return ab(nein("benutzerkennung-fehlt"));
+    if (!betriebMarkiert(m)) return ab(nein("entwurfsmodell-aus"));
+    if (pruefeEntwurfsmodell(m)) return ab(nein("entwurf-unstimmig"));
+
+    /* Phase 1: Alle Monate gegen den unveränderten gespeicherten Stand prüfen (kein Teil-Verfall). */
+    const versionen = new Map();
+    for (const r of monate) {
+      const ym = r.ym;
+      if (monatAbgeschlossen(m, ym)) return ab(nein("monat-abgeschlossen"));
+      if (letzterTag(ym) <= heute) return ab(nein("vergangen"));
+      const v = istObjekt(m.veroeffentlichung) && istObjekt(m.veroeffentlichung[ym]) ? m.veroeffentlichung[ym] : null;
+      const version = v && Number.isInteger(v.version) ? v.version : 0;
+      if (version < 1) return ab(nein("keine-version"));
+      if (r.basisVersion !== version) return ab(nein("veroeffentlichung-geaendert"));
+      const e = istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]) ? m.entwuerfe[ym] : null;
+      const gespeichert = e && typeof e.entwurf === "string" ? e.entwurf : null;
+      const marke = entwurfMarke(m, ym);
+      if (marke === undefined) return ab(nein("einrichtung-fehlt"));
+      if (r.marke !== marke) return ab(nein("entwurf-geaendert"));
+      if (gespeichert && entwurfZellenHash(m, ym) !== gespeichert) return ab(nein("entwurf-unstimmig"));
+      versionen.set(ym, version);
+    }
+
+    /* Phase 2: Einmaliger Verfall und atomare Anwendung aller Monate auf einer Kopie. */
+    const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null;
+    const sichtbar = (k) => !imBereich || imBereich(k.slice(0, k.lastIndexOf("|")), tagDes(k));
+    const { mandant: frisch } = verfalleneEntfernen(m, heute);
+    const nachVerfall = istObjekt(frisch.entwurfAbweichungen) ? frisch.entwurfAbweichungen : {};
+    const verfallen = Object.keys(istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {})
+      .filter((k) => !(k in nachVerfall) && sichtbar(k)).length;
+    const dienste = new Set((Array.isArray(frisch.dienstarten) ? frisch.dienstarten : []).filter((d) => istObjekt(d) && typeof d.id === "string").map((d) => d.id));
+    const personen = new Map((Array.isArray(frisch.personen) ? frisch.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+    const zellen = { ...(istObjekt(frisch.entwurfAbweichungen) ? frisch.entwurfAbweichungen : {}) };
+    const entwuerfe = { ...(istObjekt(frisch.entwuerfe) ? frisch.entwuerfe : {}) };
+    const kandidaten = [];
+    const monatsMeta = [];
+
+    for (const r of monate) {
+      const ym = r.ym;
+      const version = versionen.get(ym);
+      const veroeffentlicht = aufgeloesterMonat(frisch, ym);
+      for (const z of r.zellen) {
+        if (!z.tag.startsWith(`${ym}-`)) return ab(nein("anfrage-ungueltig"));
+        if (z.tag <= heute) return ab(nein("vergangen"));
+        if (imBereich && !imBereich(z.person, z.tag)) return ab(nein("keine-berechtigung"));
+        const p = personen.get(z.person);
+        const k = `${z.person}|${z.tag}`;
+        if (!p || p.anonym === true || typeof veroeffentlicht[k] !== "string") return ab(nein("anfrage-ungueltig"));
+        if (z.folge !== true && !(z.wert === null || z.wert === "-" || (z.wert !== "" && dienste.has(z.wert)))) return ab(nein("anfrage-ungueltig"));
+        const basis = veroeffentlicht[k];
+        if (z.folge === true) {
+          if (istObjekt(frisch.abweichungen) && typeof frisch.abweichungen[k] === "string")
+            zellen[k] = { wert: null, basis, herkunft: "mensch", am, von: ich.id };
+          else delete zellen[k];
+          continue;
+        }
+        if (z.wert === null || z.wert === basis) delete zellen[k];
+        else if (istObjekt(zellen[k]) && zellen[k].wert === z.wert && zellen[k].basis === basis) continue;
+        else zellen[k] = { wert: z.wert, basis, herkunft: "mensch", am, von: ich.id };
+      }
+      const zwischenstand = { ...frisch, entwurfAbweichungen: zellen, entwuerfe };
+      const imMonat = Object.keys(zellen).filter((k) => tagDes(k).startsWith(`${ym}-`)).length;
+      const imMonatSichtbar = Object.keys(zellen).filter((k) => tagDes(k).startsWith(`${ym}-`) && sichtbar(k)).length;
+      if (imMonat) entwuerfe[ym] = { status: "offen", basisVersion: version, entwurf: entwurfZellenHash(zwischenstand, ym), geaendertAm: am, zurPruefung: null };
+      else delete entwuerfe[ym];
+      const kuenftig = Object.fromEntries(Object.entries(zellen).filter(([k]) => tagDes(k).startsWith(`${ym}-`) && tagDes(k) > heute && sichtbar(k)));
+      kandidaten.push(entwurfUeberlagert({ ...m, entwurfAbweichungen: kuenftig }, ym));
+      monatsMeta.push({ ym, basisVersion: version, zellen: imMonatSichtbar, imMonat });
+    }
+
+    const zielMandant = { ...frisch, entwurfAbweichungen: zellen, entwuerfe };
+    if (pruefeEntwurfsmodell(zielMandant)) return ab(nein("entwurf-unstimmig"));
+
+    let sperrend = 0;
+    let warnend = 0;
+    let geprueft = true;
+    for (const kandidat of kandidaten) {
+      try {
+        const fach = await fachpruefungUebermittlungAsync(m, kandidat, heute, imBereich ? { imBereich } : {});
+        if (fach && fach.zeitbudget) { geprueft = false; break; }
+        sperrend += fach && fach.sperre ? 1 : 0;
+        warnend += fach && fach.warnungen ? fach.warnungen.length : 0;
+      } catch {
+        geprueft = false;
+        break;
+      }
+    }
+    const hinweise = geprueft ? { sperrend, warnend } : null;
+    const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? zielMandant : x)) };
+    if (!pruefeGestalt(neu, { vorher: mit.bestand }).ok) return ab(nein("bestand-grenze"));
+    let erg;
+    try {
+      erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: "Entwurf" });
+      if (!erg.ok) return ab(nein("konflikt"));
+    } catch {
+      return ab(nein("schreiben-unklar"));
+    }
+    const ergebnisse = monatsMeta.map((mm) => ({
+      ym: mm.ym,
+      basisVersion: mm.basisVersion,
+      marke: mm.imMonat ? entwurfMarke(zielMandant, mm.ym) : null,
+      zellen: mm.zellen,
+    }));
+    const gesamtZellen = ergebnisse.reduce((summe, x) => summe + x.zellen, 0);
+    const h = hinweise ? `sperrend ${hinweise.sperrend} warnend ${hinweise.warnend}` : "nicht geprüft";
+    return { status: 200, ausgang: "erfolg",
+      spur: `Entwurf gespeichert · Monate ${ergebnisse.map((x) => x.ym).join(",")} · Rolle ${rolle} · Zellen ${gesamtZellen} · Verfallen ${verfallen} · Hinweise ${h}`,
+      daten: { ok: true, geschrieben: true, stand: erg.stand, monate: ergebnisse, zellen: gesamtZellen, verfallen, hinweise } };
   });
 }
