@@ -48,7 +48,7 @@
    ========================================================================== */
 
 import { createHash, randomBytes } from "node:crypto";
-import { vorschau, raeumen, berichtstext, aufbewahrungFehler, anonymisiere, faelligePersonen as zurAnonymisierungFaellig } from "./aufbewahrung.mjs";
+import { vorschau, raeumen, berichtstext, aufbewahrungFehler, aufbewahrungSperrenCodes, anonymisiere, faelligePersonen as zurAnonymisierungFaellig } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { abgeschlosseneMonate } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
@@ -89,6 +89,8 @@ export function loeschlaufRecht(s) {
 export function speicherwegAnonym(gespeichert, s, heute) {
   if (!s || s.nurSicherung || (s.rolle !== "leitung" && s.rolle !== "kunde")) return null;
   if (!gespeichert || !Array.isArray(gespeichert.personen) || aufbewahrungFehler(gespeichert.aufbewahrung)) return null;
+  if (Object.hasOwn(gespeichert, "loeschsperren") && gespeichert.loeschsperren !== undefined && !Array.isArray(gespeichert.loeschsperren)) return null;
+  if (aufbewahrungSperrenCodes(gespeichert, heute).has("stamm")) return null;
   /* Nur die Personen: Dieser Weg läuft bei jedem Speichern, die volle vorschau() hielte dafür die Ereignisschleife auf. */
   const faellig = zurAnonymisierungFaellig(gespeichert, heute).filter((p) => !imAbschlussGesperrt(gespeichert, p));
   return faellig.length ? { mandantId: gespeichert.id, personen: new Set(faellig.map((p) => String(p.id))) } : null;
@@ -238,13 +240,15 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
     }
   }
   const m = mandanten[i];
-  /* Ungültige Fristen: nichts löschen, nie mit einem Ersatzwert (wie der Datenschutzlauf, Review WP-26 H1). */
+  /* Ungültige Fristen oder Sperren: nichts löschen, nie mit einem Ersatzwert (wie der Datenschutzlauf, Review WP-26 H1). */
   const ungueltig = aufbewahrungFehler(m.aufbewahrung);
   if (ungueltig) return { ungueltig };
-  /* S-8 (L-05): Vorläufige Regeln (z. B. AUFB-PLANER-RUECK-01) löschen auch über POST /api/loeschlauf nichts —
-     exakte Parität zur Oberflächenvorschau in datenschutz.jsx. */
+  if (Object.hasOwn(m, "loeschsperren") && m.loeschsperren !== undefined && !Array.isArray(m.loeschsperren)) {
+    return { ungueltig: "Aufbewahrung: loeschsperren muss eine Liste sein." };
+  }
+  /* S-8 (L-05) & S-9: Vorläufige Regeln und aktive Löschsperren (Top-Level & verschachtelt) löschen auch über POST /api/loeschlauf nichts. */
   const aktiveRegeln = o && o.regeln && typeof o.regeln === "object" ? o.regeln : LOESCHREGELN;
-  const basisSperren = gesperrteArten(aktiveRegeln, heute);
+  const basisSperren = new Set([...gesperrteArten(aktiveRegeln, heute), ...aufbewahrungSperrenCodes(m, heute)]);
   const plan0 = vorschau(m, heute, { gesperrt: basisSperren });
   if (o.teilweise === true && plan0.gesamt > 0) {
     const wahl = Array.isArray(auftrag.kategorien) ? auftrag.kategorien : null;

@@ -1186,7 +1186,11 @@ export function fristenHistorieAnhaengen(mandant, {
     return { ok: false, fehler: ["zeitIso muss ein gültiger ISO-Zeitstempel sein."], mandant: null, eintrag: null };
   }
   const altAufb = istObjekt(mandant.aufbewahrung) ? mandant.aufbewahrung : {};
-  const altHist = Array.isArray(altAufb.fristenHistorie) ? altAufb.fristenHistorie : [];
+  const altHist = Array.isArray(altAufb.fristenHistorie) && altAufb.fristenHistorie.length > 0
+    ? altAufb.fristenHistorie
+    : (Array.isArray(mandant.aufbewahrungHistorie)
+      ? mandant.aufbewahrungHistorie
+      : (Array.isArray(altAufb.fristenHistorie) ? altAufb.fristenHistorie : []));
   const vorherObj = istObjekt(vorher) ? vorher : altAufb;
   const nachherObj = istObjekt(nachher) ? nachher : {};
 

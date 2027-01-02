@@ -65,7 +65,8 @@
    ========================================================================== */
 
 import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
-import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
+import { abschlussPersonenRaeumen, aufbewahrungFehler, aufbewahrungSperrenCodes } from "./aufbewahrung.mjs";
+import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
 import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
@@ -368,24 +369,35 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
     /* Löschläufe in Tagesfolge, nur die, die der Stand noch nicht hinter sich hat — mit SEINEN Regeln (Fristen,
        Zurückgehaltenes, gesetzliche Aufbewahrung bleiben, wie raeumen sie kennt). */
     /* F23 (d): je Tag mit der Sperrmenge der Läufe dieses Tages (`ohne`) — nie mehr löschen als sie. Mehrere Läufe am
-       selben Tag (Korrektur X): Schnittmenge, also was am Ende des Tages gelöscht war. Ohne `ohne` wie bisher. */
+       selben Tag (Korrektur X): Schnittmenge, also was am Ende des Tages gelöscht war. Fehlt `ohne` (oder ist leer),
+       greifen die vorläufigen Regelsperren aus LOESCHREGELN (S-8/S-9, nie blindes Löschen). */
     const jeTag = new Map();
     for (const e of hier) {
       if (e.art !== "loeschlauf" || !e.tag) continue;
-      const s = new Set(Array.isArray(e.ohne) ? e.ohne : []);
-      const vor = jeTag.get(String(e.tag));
-      jeTag.set(String(e.tag), vor ? new Set([...vor].filter((c) => s.has(c))) : s);
+      const tagStr = String(e.tag);
+      const hatOhne = Array.isArray(e.ohne) && e.ohne.length > 0;
+      const s = new Set(hatOhne ? e.ohne : gesperrteArten(LOESCHREGELN, tagStr));
+      const vor = jeTag.get(tagStr);
+      jeTag.set(tagStr, vor
+        ? { sperre: new Set([...vor.sperre].filter((c) => s.has(c))), hatOhne: vor.hatOhne || hatOhne }
+        : { sperre: s, hatOhne });
     }
     for (const tag of [...jeTag.keys()].sort()) {
-      const sperre = jeTag.get(tag);
+      const { sperre, hatOhne } = jeTag.get(tag);
       const standTag = String(m.aufbewahrung?.zuletztGeraeumt || "");
       const standSperre = Array.isArray(m.aufbewahrung?.zuletztGesperrt)
         ? m.aufbewahrung.zuletztGesperrt.filter((c) => OHNE_CODES.includes(c)) : [];
       if (standTag > tag || (standTag === tag && standSperre.every((c) => sperre.has(c)))) continue;
+      /* S-9: Bei ungültigen Aufbewahrungsangaben oder defekter Sperrenliste fail-closed überspringen. */
+      if (aufbewahrungFehler(m.aufbewahrung)) continue;
+      if (Object.hasOwn(m, "loeschsperren") && m.loeschsperren !== undefined && !Array.isArray(m.loeschsperren)) continue;
+      const halteCodes = aufbewahrungSperrenCodes(m, tag);
+      const effektiv = new Set([...sperre, ...halteCodes]);
       /* F23 (a), W183: mit CENTRIC_LOESCHWEG_KONTROLLIERT dieselbe Standortlöschung wie der ursprüngliche Lauf (Prüfvermerk am
          Tag des Eintrags, Prüfsumme neu gebunden). Ohne Schalter bytegleich wie bisher. */
       const sk = standortKontrolliert === true ? { standortKontrolliert: true } : {};
-      m = { ...(sperre.size ? raeumen(m, tag, { gesperrt: sperre, sperrVermerk: true, ...sk })
+      m = { ...(effektiv.size
+        ? raeumen(m, tag, { gesperrt: effektiv, ...(hatOhne ? { sperrVermerk: true, vermerkAus: sperre } : {}), ...sk })
         : standortKontrolliert === true ? raeumen(m, tag, sk) : raeumen(m, tag)).mandant };
       geaendert++;
     }

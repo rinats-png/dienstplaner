@@ -61,7 +61,7 @@ import { createHash } from "node:crypto";
 import { planhistorieNachfuehren } from "./planhistorie.mjs";
 import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
 import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
-import { vorschau, berichtstext, aufbewahrungFehler, stichtage, kalenderTagGueltig } from "./aufbewahrung.mjs";
+import { vorschau, berichtstext, aufbewahrungFehler, aufbewahrungSperrenCodes, sperrenAktivFuerKlasse, stichtage, kalenderTagGueltig } from "./aufbewahrung.mjs";
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
 import { raeumen } from "./standortloeschung.mjs";
 import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
@@ -241,7 +241,7 @@ function zeitVon(e) {
  * @param {any} eintraege
  * @param {Date} [jetzt]
  * @param {any} [plan]
- * @returns {{ weg: string[], ohneAlter: string[], aelterAlsHoechstalter: string[], behaltenTrotzAlter: string[], letzteVerwendbareGeschuetzt: string[], alterWarnung: boolean }}
+ * @returns {{ weg: string[], ohneAlter: string[], aelterAlsHoechstalter: string[], behaltenTrotzAlter: string[], letzteVerwendbareGeschuetzt: string[], letzteVerwendbareGesichert: boolean | null, alterWarnung: boolean }}
  */
 export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_PLAN) {
   const t = jetzt.getTime();
@@ -250,6 +250,8 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
   const aelterAlsHoechstalter = [];
   const behaltenTrotzAlter = [];
   const letzteVerwendbareGeschuetzt = [];
+  /** @type {boolean | null} */
+  let letzteVerwendbareGesichert = null;
   let alterWarnung = false;
   const deckeltHoechstalter = plan && plan.neuesteDeckeltHoechstalter === true;
   const schuetzeLetzte = deckeltHoechstalter && plan.letzteVerwendbareSchuetzen !== false;
@@ -272,10 +274,16 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
     let geschuetztKey = null;
     if (schuetzeLetzte) {
       const nichtDefekt = liste.filter((e) => !sicherungExplizitUnbrauchbar(e.meta));
-      const ausdruecklich = nichtDefekt.find((e) => sicherungNachweislichVerwendbar(e.meta));
+      const ausdruecklich = nichtDefekt.find((e) => sicherungNachweislichVerwendbar(e.meta)) || null;
+      /* Unverifizierte Sicherungen gelten nie als nachweislich verwendbar; die neueste nicht-defekte
+         Sicherung bleibt dennoch vor Löschung geschützt, mit expliziter Warnung. */
       const gewaehlt = ausdruecklich || nichtDefekt[0] || null;
       geschuetztKey = gewaehlt ? gewaehlt.key : null;
-      if (!geschuetztKey && liste.some((e) => (t - e.zeit) / TAG_MS > plan.hoechstalterTage)) {
+      if (liste.length > 0) {
+        if (!ausdruecklich) letzteVerwendbareGesichert = false;
+        else if (letzteVerwendbareGesichert === null) letzteVerwendbareGesichert = true;
+      }
+      if (!ausdruecklich && liste.some((e) => (t - e.zeit) / TAG_MS > plan.hoechstalterTage)) {
         alterWarnung = true;
       }
     }
@@ -313,7 +321,7 @@ export function sicherungsPlan(eintraege, jetzt = new Date(), plan = SICHERUNGS_
       weg.push(e.key);
     });
   }
-  return { weg, ohneAlter, aelterAlsHoechstalter, behaltenTrotzAlter, letzteVerwendbareGeschuetzt, alterWarnung };
+  return { weg, ohneAlter, aelterAlsHoechstalter, behaltenTrotzAlter, letzteVerwendbareGeschuetzt, letzteVerwendbareGesichert, alterWarnung };
 }
 
 let laeuft = false;
@@ -455,7 +463,9 @@ async function lauf(store, {
             if (!m || typeof m !== "object" || !Array.isArray(m.personen)) { mandanten.push(m); continue; }
             /* Ungültige Fristen: überspringen und melden — nie mit einem
                Ersatzwert löschen (fail-closed, Review WP-26 H1). */
-            const ungueltig = aufbewahrungFehler(m.aufbewahrung);
+            const ungueltig = aufbewahrungFehler(m.aufbewahrung)
+              || (Object.hasOwn(m, "loeschsperren") && m.loeschsperren !== undefined && !Array.isArray(m.loeschsperren)
+                ? "Aufbewahrung: loeschsperren muss eine Liste sein." : null);
             if (ungueltig) {
               vermerk.fehler.push({ raum, betrieb: m.id, grund: ungueltig });
               await protokoll("loeschlauf", "system", "fehler", `${raum}/${m.id}: ${ungueltig} — übersprungen`);
@@ -510,7 +520,8 @@ async function lauf(store, {
           for (const m of nachweisZiele) {
             const stand = mandanten.find((x) => x && x.id === m.id) || m;
             const standMitFrist = mandantMitRegelfristen(stand, aktiveRegeln);
-            const fristTag = darf("plandaten") ? heute : null;
+            const halteCodes = aufbewahrungSperrenCodes(stand, heute);
+            const fristTag = darf("plandaten") && !halteCodes.has("plan") ? heute : null;
             const r = await nachweiseNachfuehren(store, raum, standMitFrist, { fristTag, zaehlen: true });
             if (r.entfernt || r.geleert) nachweisArbeit.push({ m, stand: standMitFrist, fristTag, r });
           }
@@ -598,30 +609,55 @@ async function lauf(store, {
         sicherungenAelter30Tage += planV1.aelterAlsHoechstalter.length;
         sicherungenAelter90Tage += plan90.aelterAlsHoechstalter.length;
         vermerk.sicherungenLetzteGeschuetzt += plan0.letzteVerwendbareGeschuetzt.length;
-        if (planV1.alterWarnung || plan0.alterWarnung) {
+        const ohneVerifizierbaresAlter = planV1.ohneAlter.length;
+        if (planV1.alterWarnung || plan0.alterWarnung || ohneVerifizierbaresAlter > 0) {
           sicherungenAlterWarnung = true;
           vermerk.sicherungenAlterWarnung = true;
         }
-        if (eintraege.length > 0 && planV1.aelterAlsHoechstalter.length === eintraege.length && planV1.letzteVerwendbareGeschuetzt.length === 0) {
+        if (eintraege.length > 0 && (
+          planV1.letzteVerwendbareGesichert === false
+          || (planV1.aelterAlsHoechstalter.length + ohneVerifizierbaresAlter === eintraege.length
+            && planV1.letzteVerwendbareGeschuetzt.length === 0)
+        )) {
           sicherungenLetzteOk = false;
         }
-        /* S-8: Vorlaufkopien nach ihrer Regel (S-3), alle übrigen nach der Regel der In-App-Sicherungen. */
+        /* S-8: Vorlaufkopien nach ihrer Regel (S-3), alle übrigen nach der Regel der In-App-Sicherungen.
+           S-9: Aktive Löschsperren (Top-Level & verschachtelt) halten Sicherungen ihres Mandanten zurück. */
+        const mandantenListe = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+        const sicherungGesperrt = (/** @type {any} */ e, /** @type {boolean} */ vorlaufEintrag) => {
+          const mid = e && e.meta && e.meta.mandantId !== undefined ? String(e.meta.mandantId) : null;
+          if (!mid) return false;
+          const mObj = mandantenListe.find((x) => x && typeof x === "object" && String(x.id) === mid);
+          if (!mObj) return false;
+          const direkt = Array.isArray(mObj.loeschsperren) ? mObj.loeschsperren : [];
+          const nest = mObj.aufbewahrung && typeof mObj.aufbewahrung === "object" && Array.isArray(mObj.aufbewahrung.loeschsperren)
+            ? mObj.aufbewahrung.loeschsperren : [];
+          const alle = [...direkt, ...nest];
+          if (!alle.length) return false;
+          const klasse = vorlaufEintrag ? "vorlauf" : "inAppSicherungen";
+          return sperrenAktivFuerKlasse(alle, klasse, heute, { mandantId: mid }).length > 0;
+        };
+        const eintraegeNachKey = new Map(eintraege.map((e) => [e.key, e]));
         const istVorlauf = new Set(eintraege.filter((e) => kontingent(e.meta) === "vorlauf").map((e) => e.key));
-        const erlaubt = (/** @type {string} */ k) => darf(istVorlauf.has(k) ? "vorlauf" : "inAppSicherungen");
+        const erlaubt = (/** @type {string} */ k) => {
+          const vFlag = istVorlauf.has(k);
+          return darf(vFlag ? "vorlauf" : "inAppSicherungen") && !sicherungGesperrt(eintraegeNachKey.get(k), vFlag);
+        };
         const zurueck = plan0.weg.filter((k) => !erlaubt(k));
         if (loeschen) vermerk.sicherungenZurueckgehalten += zurueck.length;
         const plan = loeschen ? { ...plan0, weg: plan0.weg.filter(erlaubt) } : plan0;
         vermerk.sicherungenOhneAlter += plan.ohneAlter.length;
         vermerk.sicherungenAelterHoechstalter += plan.aelterAlsHoechstalter.length;
         vermerk.sicherungenAelterHoechstalterBehalten += plan.behaltenTrotzAlter.length;
-        if (!loeschen && (plan.aelterAlsHoechstalter.length || plan0.alterWarnung)) {
+        if (plan.aelterAlsHoechstalter.length || plan0.alterWarnung || planV1.alterWarnung) {
           const hinweisLetzte = plan0.letzteVerwendbareGeschuetzt.length
             ? `, ${plan0.letzteVerwendbareGeschuetzt.length} letzte brauchbare Sicherung(en) geschützt`
             : "";
-          const hinweisWarnung = plan0.alterWarnung && !plan0.letzteVerwendbareGeschuetzt.length
-            ? " — WARNUNG: keine brauchbare Sicherung über der Grenze identifiziert"
-            : (plan0.alterWarnung ? " — WARNUNG: Alter überschritten" : "");
-          await protokoll("loeschlauf", "system", "vorschau",
+          const hatAlterWarnung = plan0.alterWarnung || planV1.alterWarnung;
+          const hinweisWarnung = hatAlterWarnung && !plan0.letzteVerwendbareGeschuetzt.length
+            ? " — WARNUNG: keine nachweislich brauchbare Sicherung über der Grenze identifiziert"
+            : (hatAlterWarnung ? " — WARNUNG: Alter überschritten" : "");
+          await protokoll("loeschlauf", "system", loeschen ? (hatAlterWarnung ? "warnung" : "erfolg") : "vorschau",
             `${raum} [staffel=${effektivePlanAuswahl.staffel}]: ${plan.aelterAlsHoechstalter.length} In-App-Sicherung(en) älter als ${gewahlterPlan.hoechstalterTage} Tage`
             + ` (davon ${plan.behaltenTrotzAlter.length} als neueste ihres Kontingents behalten${hinweisLetzte})${hinweisWarnung}`);
         }
@@ -737,6 +773,7 @@ async function abbilderRaeumen(store, raum, mandanten, heute, { loeschen, vermer
     const m = mandanten.find((x) => x && typeof x === "object" && String(x.id) === teile[0]);
     if (!m) { weg.push(b.key); continue; }
     if (aufbewahrungFehler(m.aufbewahrung)) continue;
+    if (aufbewahrungSperrenCodes(m, heute).has("plan")) continue;
     const [j, mo] = teile[1].split("-").map(Number);
     const ende = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
     if (ende < stichtage(mandantMitRegelfristen(m, aktiveRegeln), heute).plan) weg.push(b.key);

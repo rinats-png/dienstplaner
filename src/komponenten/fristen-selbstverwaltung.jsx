@@ -43,6 +43,7 @@ const AKTION_LABEL = Object.freeze({
 const UMFANG_OPTIONEN = Object.freeze([
   { wert: "klasse", label: "Ausgewählte Datenklassen" },
   { wert: "mandant", label: "Gesamter Betrieb" },
+  { wert: "person", label: "Einzelperson" },
   { wert: "vorgang", label: "Einzelvorgang / Prüfung" },
 ]);
 
@@ -220,6 +221,7 @@ export function FristenSelbstverwaltung({
   const [sperreGrund, setSperreGrund] = useState("");
   const [sperreUmfang, setSperreUmfang] = useState("klasse");
   const [sperreKlassen, setSperreKlassen] = useState([]);
+  const [sperreBezugsIds, setSperreBezugsIds] = useState("");
   const [sperreRolle, setSperreRolle] = useState("leitung");
   const [sperreGueltigBis, setSperreGueltigBis] = useState("");
   const [sperreWiedervorlage, setSperreWiedervorlage] = useState("");
@@ -484,8 +486,14 @@ export function FristenSelbstverwaltung({
       setFehler("Bitte einen Sperrgrund (mindestens 5 Zeichen) eingeben.");
       return;
     }
-    if (sperreUmfang !== "mandant" && sperreKlassen.length === 0) {
+    const brauchtBezugsIds = sperreUmfang === "person" || sperreUmfang === "vorgang";
+    const bezugsIds = sperreBezugsIds.split(",").map((x) => x.trim()).filter(Boolean);
+    if (sperreUmfang === "klasse" && sperreKlassen.length === 0) {
       setFehler("Bitte mindestens eine betroffene Datenklasse auswählen.");
+      return;
+    }
+    if (brauchtBezugsIds && bezugsIds.length === 0) {
+      setFehler("Bitte mindestens eine betroffene Vorgangs- oder Personenkennung angeben.");
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(sperreWiedervorlage)) {
@@ -502,7 +510,8 @@ export function FristenSelbstverwaltung({
         aktion: "sperre_anlegen",
         grund: sperreGrund.trim(),
         umfang: sperreUmfang,
-        klassen: sperreUmfang === "mandant" && sperreKlassen.length === 0 ? [] : sperreKlassen,
+        klassen: sperreUmfang !== "klasse" && sperreKlassen.length === 0 ? [] : sperreKlassen,
+        ...(bezugsIds.length > 0 ? { bezugsIds } : {}),
         verantwortlicheRolle: sperreRolle,
         ...(sperreGueltigBis ? { gueltigBis: sperreGueltigBis } : {}),
         wiedervorlageAm: sperreWiedervorlage,
@@ -512,6 +521,7 @@ export function FristenSelbstverwaltung({
       vorschauZuruecksetzen();
       setSperreGrund("");
       setSperreKlassen([]);
+      setSperreBezugsIds("");
       setSperreGueltigBis("");
       setSperreWiedervorlage("");
       setSperreCode("");
@@ -997,6 +1007,26 @@ export function FristenSelbstverwaltung({
                   </select>
                 </label>
               </div>
+
+              {(sperreUmfang === "person" || sperreUmfang === "vorgang") && (
+                <div className="c15-bgov-form-reihe">
+                  <label className="c15-bgov-feld" htmlFor={`${idPrefix}-sperre-bezugsids`}>
+                    <span>
+                      {sperreUmfang === "person"
+                        ? "Betroffene Personenkennungen (kommagetrennt, Pflicht)"
+                        : "Betroffene Vorgangskennungen (kommagetrennt, Pflicht)"}
+                    </span>
+                    <input
+                      id={`${idPrefix}-sperre-bezugsids`}
+                      className="inp"
+                      maxLength={400}
+                      value={sperreBezugsIds}
+                      onChange={(ev) => setSperreBezugsIds(ev.target.value)}
+                      placeholder={sperreUmfang === "person" ? "z. B. p-101, p-204" : "z. B. vorgang-2027-01"}
+                    />
+                  </label>
+                </div>
+              )}
 
               <fieldset className="c15-ea-box">
                 <legend>Betroffene Datenarten auswählen</legend>

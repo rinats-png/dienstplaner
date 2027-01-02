@@ -1056,11 +1056,17 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
         const d = await datenschutzLauf(getStore({ name: "centric", consistency: "strong" }), { modus, abbruch: () => beendet });
         if (d.abgebrochen) { console.log("Datenschutzlauf: wegen Beenden abgebrochen"); return; }
         if (d.uebersprungen) console.log(`Datenschutzlauf: ${modus === "aus" ? "abgeschaltet" : "übersprungen, ein anderer läuft noch"}`);
-        else console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
-          + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
-          + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als 90 Tage `
-          + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
-          + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
+        else {
+          const hoechstalterTage = d.sicherungsplanAuswahl && d.sicherungsplanAuswahl.gewahlterPlan
+            && Number.isFinite(d.sicherungsplanAuswahl.gewahlterPlan.hoechstalterTage)
+            ? d.sicherungsplanAuswahl.gewahlterPlan.hoechstalterTage
+            : 90;
+          console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
+            + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
+            + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als ${hoechstalterTage} Tage `
+            + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
+            + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
+        }
         /* W200 (A-8): der Nachweis nennt die Regel — welche heute vorläufig sind (Kennungen im Vermerk `regelnStand`). Eigene
            Zeile: die Zeile davor endet auf „N Fehler“ (Migrationsprobe W-8, deploy/sicherung/ci/migrationsprobe-staging.mjs). */
         if (!d.uebersprungen) console.log(`Datenschutzlauf: Regeln vorläufig: ${d.regelnVorlaeufig.join(", ") || "keine"}`);

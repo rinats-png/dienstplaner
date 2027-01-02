@@ -302,7 +302,7 @@ const SITZ = {
 };
 const PFADE = {
   ...Object.fromEntries(Object.entries(SITZ).map(([k, s]) => [k, () => bestandFuerRolle(bestand(), s)])),
-  "VA-LT": () => vollausgabeBetrieb(bestand(), SITZ.LT).betrieb,
+  "VA-LT": () => vollausgabeBetrieb(bestand(), SITZ.LT, { freigabePflicht: false }).betrieb,
   "VA-SK": () => vollausgabeBetrieb(bestand(), { nurSicherung: true, mandantId: "m1" }).betrieb,
 };
 /* Die Kundenrolle liest wie die Leitung (Spalte LT, „ebenso Kundenrolle"). */

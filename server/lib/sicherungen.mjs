@@ -70,24 +70,25 @@ function restoreTagEcht(t) {
 
 function sperrenStandUngueltig(mandant) {
   if (!mandant || typeof mandant !== "object") return false;
-  const hatDirekt = Object.hasOwn(mandant, "loeschsperren");
-  if (!hatDirekt && mandant.aufbewahrung !== undefined && mandant.aufbewahrung !== null
+  if (mandant.aufbewahrung !== undefined && mandant.aufbewahrung !== null
     && (typeof mandant.aufbewahrung !== "object" || Array.isArray(mandant.aufbewahrung))) return true;
-  const liste = hatDirekt
-    ? mandant.loeschsperren
-    : (mandant.aufbewahrung && Object.hasOwn(mandant.aufbewahrung, "loeschsperren")
-      ? mandant.aufbewahrung.loeschsperren : undefined);
-  if (liste === undefined) return false;
-  if (!Array.isArray(liste)) return true;
+  const quellen = [];
+  if (Object.hasOwn(mandant, "loeschsperren") && mandant.loeschsperren !== undefined) quellen.push(mandant.loeschsperren);
+  if (mandant.aufbewahrung && Object.hasOwn(mandant.aufbewahrung, "loeschsperren") && mandant.aufbewahrung.loeschsperren !== undefined) {
+    quellen.push(mandant.aufbewahrung.loeschsperren);
+  }
   const mandantId = mandant.id !== undefined ? String(mandant.id) : null;
-  for (const e of liste) {
-    if (!e || typeof e !== "object" || Array.isArray(e)) return true;
-    if (mandantId && e.mandantId !== undefined && String(e.mandantId) !== mandantId) return true;
-    if (!RESTORE_SPERR_STATUS.has(e.status) || !RESTORE_SPERR_UMFAENGE.has(e.umfang)) return true;
-    if (!restoreTagEcht(e.gueltigAb)) return true;
-    if (e.gueltigBis !== undefined && e.gueltigBis !== null && (!restoreTagEcht(e.gueltigBis) || e.gueltigBis < e.gueltigAb)) return true;
-    if (e.status === "abgelaufen" && !e.gueltigBis) return true;
-    if (e.status === "aufgehoben" && !restoreTagEcht(e.aufgehobenAm)) return true;
+  for (const liste of quellen) {
+    if (!Array.isArray(liste)) return true;
+    for (const e of liste) {
+      if (!e || typeof e !== "object" || Array.isArray(e)) return true;
+      if (mandantId && e.mandantId !== undefined && String(e.mandantId) !== mandantId) return true;
+      if (!RESTORE_SPERR_STATUS.has(e.status) || !RESTORE_SPERR_UMFAENGE.has(e.umfang)) return true;
+      if (!restoreTagEcht(e.gueltigAb)) return true;
+      if (e.gueltigBis !== undefined && e.gueltigBis !== null && (!restoreTagEcht(e.gueltigBis) || e.gueltigBis < e.gueltigAb)) return true;
+      if (e.status === "abgelaufen" && !e.gueltigBis) return true;
+      if (e.status === "aufgehoben" && !restoreTagEcht(e.aufgehobenAm)) return true;
+    }
   }
   return false;
 }
@@ -295,9 +296,35 @@ export function kontingent(meta) {
   return "raum";
 }
 
+const sicherungExplizitUnbrauchbar = (meta) => !!meta && typeof meta === "object"
+  && (meta.verwendbar === false || meta.beschaedigt === true || meta.pruefstatus === "defekt" || meta.integritaet === "fehler");
+const sicherungNachweislichVerwendbar = (meta) => !!meta && typeof meta === "object"
+  && (meta.verwendbar === true || meta.integritaet === "ok" || meta.pruefstatus === "verified" || meta.pruefstatus === "geprueft");
+const markeZeitMs = (e) => {
+  if (e && e.meta && typeof e.meta.zeit === "string") {
+    const t = Date.parse(e.meta.zeit);
+    if (Number.isFinite(t)) return t;
+  }
+  const m = /^(\d{4}-\d{2}-\d{2})-(\d{2})-(\d{2})-(\d{2})/.exec(String((e && e.marke) || ""));
+  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : NaN;
+};
+
 /** Welche Sicherungen fallen weg? Je Kontingent die zwanzig neuesten,
-    von älteren Tagen je die jüngste. Eingabe: [{ key, marke, meta }]. */
-export function auszuduennen(eintraege, behaltenNeueste = 20) {
+    von älteren Tagen je die jüngste; bei `CENTRIC_RESTIC_STAFFEL=variante1`
+    greift zusätzlich die 30-Tage-Grenze. Geschützt wird die neueste
+    nachweislich brauchbare Sicherung (oder, falls keine verifiziert ist, die
+    neueste nicht-defekte Sicherung mit Warnung). Eingabe: [{ key, marke, meta }].
+    @param {Array<{ key: string, marke: string, meta?: any }>} eintraege
+    @param {number} [behaltenNeueste]
+    @param {{ jetzt?: Date | string, staffel?: string, onWarnung?: (info: { code: string, verifiziert: boolean }) => void }} [o]
+    @returns {string[]} */
+export function auszuduennen(eintraege, behaltenNeueste = 20, o = {}) {
+  const staffelNorm = String((o && o.staffel !== undefined ? o.staffel : process.env.CENTRIC_RESTIC_STAFFEL) || "").trim().toLowerCase();
+  const istVariante1 = staffelNorm === "variante1";
+  const maxAlterTage = istVariante1 ? SICHERUNGS_STAFFEL_VARIANTE_1.inApp : null;
+  const jetztMs = o && o.jetzt !== undefined
+    ? (o.jetzt instanceof Date ? o.jetzt.getTime() : Date.parse(String(o.jetzt)))
+    : Date.now();
   const nachKontingent = new Map();
   for (const e of eintraege) {
     const k = kontingent(e.meta);
@@ -306,16 +333,43 @@ export function auszuduennen(eintraege, behaltenNeueste = 20) {
   }
   const weg = [];
   for (const liste of nachKontingent.values()) {
-    const sortiert = [...liste].sort((a, b) => b.marke.localeCompare(a.marke));
-    /* Letzte nachweislich brauchbare Sicherung eines Kontingents bleibt immer erhalten (S-9 Block 6.1). */
+    const sortiert = [...liste].sort((a, b) => String(b.marke).localeCompare(String(a.marke)));
+    /* Letzte nachweislich brauchbare Sicherung eines Kontingents bleibt immer erhalten (S-9 Block 6.1).
+       Ist keine explizit geprüft, schützt die Logik die neueste nicht-defekte Sicherung. */
+    const nichtDefekt = sortiert.filter((e) => !sicherungExplizitUnbrauchbar(e.meta));
+    const ausdruecklich = nichtDefekt.find((e) => sicherungNachweislichVerwendbar(e.meta)) || null;
+    const geschuetzt = ausdruecklich || nichtDefekt[0] || null;
+    const geschuetztKey = geschuetzt ? geschuetzt.key : null;
     const effektivesMinimum = Math.max(1, Number.isFinite(behaltenNeueste) ? behaltenNeueste : 20);
     const tage = new Set();
+    let warnungNoetig = false;
     sortiert.forEach((e, i) => {
+      if (e.key === geschuetztKey) {
+        if (istVariante1 && maxAlterTage !== null && Number.isFinite(jetztMs)) {
+          const z = markeZeitMs(e);
+          if (Number.isFinite(z) && (jetztMs - z) / 86400000 > maxAlterTage) warnungNoetig = true;
+        }
+        return;
+      }
+      if (istVariante1 && maxAlterTage !== null && Number.isFinite(jetztMs)) {
+        const z = markeZeitMs(e);
+        if (Number.isFinite(z) && (jetztMs - z) / 86400000 > maxAlterTage) {
+          weg.push(e.key);
+          return;
+        }
+      }
       if (i < effektivesMinimum) return;
       const tag = String(e.marke).slice(0, 10);
       if (tage.has(tag)) weg.push(e.key);
       else tage.add(tag);
     });
+    if (geschuetzt && !ausdruecklich && istVariante1) warnungNoetig = true;
+    if (typeof o?.onWarnung === "function" && (warnungNoetig || (!geschuetztKey && sortiert.length > 0))) {
+      o.onWarnung({
+        code: !geschuetztKey ? "keine_brauchbare_sicherung" : "letzte_sicherung_unverifiziert_oder_ueberaltert",
+        verifiziert: Boolean(ausdruecklich),
+      });
+    }
   }
   return weg;
 }
@@ -868,6 +922,17 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
         ? "geschuetzt" : "erforderlich_extern",
     },
   });
+  const schutzFehler = schutzCheckliste.kategorien.filter((k) => k.status === "fehler");
+  if (schutzFehler.length > 0) {
+    const namen = schutzFehler.map((k) => k.schluessel).join(", ");
+    return {
+      verweigert: `Wiederherstellungsschutz meldet Fehler (${namen}) — Wiederherstellung verweigert (fail-closed).`,
+      status: 422,
+      code: "WIEDERHERSTELLUNG_SCHUTZ_FEHLER",
+      schutzCheckliste,
+      wiederaufnahmeGesperrt: true,
+    };
+  }
   return { bestand: neu, fristen, stempelBehalten: st.behalten, stempelNurSicherung,
     istZeiten: { quelle: istAusSicherung ? "sicherung" : "jetzt", anzahl: istAnzahl, ...(istMitStempel ? { ausSicherung: istMitStempel } : {}) },
     ...(stempelOhneIst ? { stempelOhneIst } : {}), ...(pruefung ? { pruefung } : {}),
@@ -944,7 +1009,9 @@ export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
   const exportArt = istTechnischesBackup ? "technische_sicherung" : "kunden_vollausgabe";
   let freigabe = null;
   const hatRichtlinienAuftrag = Boolean(o && Object.hasOwn(o, "pilotRichtlinie") && o.pilotRichtlinie !== undefined);
-  const freigabePflicht = Boolean(o && o.freigabePflicht === true && !istTechnischesBackup);
+  const freigabePflicht = o && Object.hasOwn(o, "freigabePflicht")
+    ? Boolean(o.freigabePflicht && !istTechnischesBackup)
+    : !istTechnischesBackup;
   if (hatRichtlinienAuftrag) {
     const pr = o.pilotRichtlinie;
     const fr = vollausgabeFreigabePruefen(pr ? pr.profil : null, pr ? pr.antrag : null);

@@ -6,7 +6,7 @@ import * as SP from "../../speicher.js";
 import { nachSpeichernNachladen } from "../../lib/nachspeichern.js";
 import { anwenden as tarifAnwenden, tarifwerk } from "../../tarifwerke.js";
 import { heute } from "../../lib/datum.js";
-import { fristen as loeschFristen, fristWert, aufbewahrungSetzen } from "../../aufbewahrung.js";
+import { aufbewahrungSetzen } from "../../aufbewahrung.js";
 import { uid } from "../../lib/format.js";
 import { PALETTE } from "../../lib/fachlogik.js";
 import { einheitAm, imDienst, dienstAm, eintrittFehlt } from "../../../server/lib/fachpruefung.mjs";
@@ -163,9 +163,9 @@ export function aktionenBetrieb(k) {
           { titel: "Tarifwerk anwenden?", jaText: "Tarifwerk anwenden", neinText: "Abbrechen" },
           ausfuehren);
       },
-      /* W9-Lohn 1: lohnunterlagenMonate über aufbewahrungSetzen — darf leer sein („nicht festgelegt“); die übrigen wie bisher. */
-      setzeAufbewahrung: (k, v) => mUpd((m) => (k === "lohnunterlagenMonate" || k === "planhistorieMonate" ? aufbewahrungSetzen(m, k, v) : { ...m,
-        aufbewahrung: { ...loeschFristen(m), [k]: fristWert(v) } }), null),
+      /* S-9 / W9-Lohn 1: alle Aufbewahrungsfristen (Kern, Block 3/4, optional leer bei lohnunterlagen/planhistorie)
+         über aufbewahrungSetzen, damit erweiterte Felder, fristenHistorie und verschachtelte loeschsperren erhalten bleiben. */
+      setzeAufbewahrung: (k, v) => mUpd((m) => aufbewahrungSetzen(m, k, v), null),
       setzeEinheit: (id, k, v) => mUpd((m) => ({ ...m, einheiten: m.einheiten.map((e) => e.id === id ? { ...e, [k]: v } : e) }), null),
       neueEinheit: () => mUpd((m) => ({ ...m, einheiten: [...m.einheiten, { id: uid("e"),
         name: `${m.einheitLabel} ${m.einheiten.length + 1}`, versatz: m.einheiten.length % ((m.zyklus && m.zyklus.wochen) || 1),

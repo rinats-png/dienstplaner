@@ -558,9 +558,13 @@ describe("Beschlüsse #28–#32: Vertragsempfänger, Berechtigte, zweiter Kontak
       }],
     };
 
-    // Ohne pilotRichtlinie: bisheriges Verhalten unverändert
+    // Ohne pilotRichtlinie: loeschlaufVorbereiten unverändert; vollausgabeBetrieb ist fail-closed (Opt-out nur explizit)
     expect(loeschlaufVorbereiten(sicht, "pilot-synth-01", TAG, { vorschau: true })).toHaveProperty("nichts", true);
-    expect(vollausgabeBetrieb(sicht, { rolle: "leitung", mandantId: "pilot-synth-01" }).modus).toBe("leitung");
+    expect(vollausgabeBetrieb(sicht, { rolle: "leitung", mandantId: "pilot-synth-01" })).toMatchObject({
+      status: 403,
+      code: "BETREIBER_ABWICKLUNG_ERFORDERLICH",
+    });
+    expect(vollausgabeBetrieb(sicht, { rolle: "leitung", mandantId: "pilot-synth-01" }, { freigabePflicht: false }).modus).toBe("leitung");
 
     // Mit pilotRichtlinie & ungültiger Bestätigung: fail-closed
     const lBlock = loeschlaufVorbereiten(
