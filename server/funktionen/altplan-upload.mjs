@@ -9,19 +9,26 @@
                                          Betreiber/BR/MA), CSRF-Schutz, Rate-Limit;
                                          persistiert die dauerhafte betriebliche Entscheidung
                                          nach Variante C (`aktiviert`, optional `grund`).
+     GET    /api/altplan-upload          Offene, nicht abgelaufene Quarantäne-Vorgänge
+                                         des eigenen Mandanten (nur Metadaten, ohne Bytes).
      POST   /api/altplan-upload          Schalter-Gate (Vorgabe AUS → 404), Rolle,
                                          Herkunft, Rate-Limit, 503 ohne Scanner/DSFA,
                                          strikte Content-Length / Magic-Bytes / PDF-Aktiv-Sperre
                                          über upload/dienst.mjs (0 Ausführung ohne Tore).
      GET    /api/altplan-upload/:id      Nur eigene Mandanten-Quarantäne-ID (sonst 404),
-                                         nur Metadaten, niemals Dateibytes.
+                                         Metadaten inkl. geschwärzter lokaler Auswertung,
+                                         niemals rohe Dateibytes.
      DELETE /api/altplan-upload/:id      Sicheres Verwerfen (Bytes sofort null, sonst 404).
+     POST   /api/altplan-upload/:id/verwerfen
+                                         Explizites Verwerfen (Bytes sofort null, sonst 404).
      POST   /api/altplan-upload/:id/freigeben
                                          Explizite Freigabe `geprueft` → `freigegeben`
                                          (fail-closed 404/405/403/401/409/503; nur Metadaten).
      POST   /api/altplan-upload/:id/uebernommen
-                                         Bestätigte Übernahme `freigegeben` → `verworfen`
-                                         (`grund: "uebernommen"`, Bytes sofort null; nur Metadaten).
+                                         Atomare Entwurfsübernahme (`entwurfSpeichern: true`)
+                                         oder Nachbereinigung (`nurBereinigungNachSpeicherung: true`,
+                                         nur bei bereits persistiertem `entwurfGespeichert: true`).
+                                         Leerer Anfragekörper wird fail-closed mit 422 abgewiesen.
 
    Keine Aufhebung externer Tore:
    - ALTPLAN_UPLOAD_AN (`CENTRIC_ALTPLAN_UPLOAD_AN`) wird dynamisch gegen
@@ -135,10 +142,11 @@ const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
 const BETRIEB_EINSTELLUNG_PFAD = "/api/altplan-upload/betrieb-einstellung";
 const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
-const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|entwurf-vorschau|uebernommen)$/;
+const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|entwurf-vorschau|uebernommen|verwerfen)$/;
 const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
 const ERLAUBTE_BETRIEB_FELDER = new Set(["aktiviert", "grund"]);
-const ERLAUBTE_ENTWURF_VORSCHAU_FELDER = new Set(["monat", "ueberschneidungModus", "personZuordnungen", "zellEntscheidungen"]);
+const ERLAUBTE_ENTWURF_VORSCHAU_FELDER = new Set(["monat", "ueberschneidungModus", "personZuordnungen", "dienstZuordnungen", "konfliktPauschal", "zellEntscheidungen"]);
+const ERLAUBTE_BEREINIGUNG_FELDER = new Set(["nurBereinigungNachSpeicherung"]);
 const ERLAUBTE_UEBERNAHME_SCHICHT_FELDER = new Set(["entwurfSpeichern", "bestaetigung", "vorgang", "momentaufnahme", "planRevision"]);
 const ERLAUBTE_UEBERNAHME_ENTWURF_FELDER = new Set([
   "entwurfSpeichern",
@@ -148,6 +156,8 @@ const ERLAUBTE_UEBERNAHME_ENTWURF_FELDER = new Set([
   "monate",
   "ueberschneidungModus",
   "personZuordnungen",
+  "dienstZuordnungen",
+  "konfliktPauschal",
   "zellEntscheidungen",
   "hinweiseBestaetigt",
 ]);
@@ -155,10 +165,25 @@ const HEX64_MUSTER = /^[0-9a-f]{64}$/;
 const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
 const PERSON_SCHLUESSEL_MUSTER = /^up:[0-9a-f]{12}$/;
 const PERSON_ID_MUSTER = /^[A-Za-z0-9_.-]{1,64}$/;
+const DIENST_ID_MUSTER = /^[A-Za-z0-9_.-]{1,40}$/;
 const ZELL_SCHLUESSEL_MUSTER = /^[A-Za-z0-9_.-]{1,64}\|\d{4}-\d{2}-\d{2}$/;
+const KONFLIKT_PAUSCHAL_WERTE = new Set(["alle_uebernehmen", "vorhandene_behalten"]);
 const MAX_PERSON_ZUORDNUNGEN = 500;
+const MAX_DIENST_ZUORDNUNGEN = 200;
 const MAX_ZELL_ENTSCHEIDUNGEN = 5000;
 const MAX_KONFLIKTE_VORSCHAU = 200;
+const normDienstCode = (wert) => String(wert ?? "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
+const VERBOTENE_DIENST_CODES = new Set(["__proto__", "constructor", "prototype"]);
+const istSaubererDienstCode = (wert) => {
+  if (typeof wert !== "string") return false;
+  const t = wert.trim();
+  if (!t || t.length > 40 || VERBOTENE_DIENST_CODES.has(normDienstCode(t))) return false;
+  for (let i = 0; i < t.length; i += 1) {
+    const code = t.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+};
 const OCR_CACHE_MAX_BYTES = 2 * 1024 * 1024;
 const OCR_CACHE_QUELLEN = new Set(["ocr_sidecar", "gemischt_pdf", "pdftotext_bbox"]);
 const letzterTagDesMonats = (ym) => {
@@ -346,7 +371,17 @@ function erzeugeAblageQuarantaeneSpeicher(storeHolen) {
     async schreiben(k, o) {
       pruefeSchluessel(k);
       const st = holeQuarantaeneStore(storeHolen);
-      await st.setJSON(k, kodierenQuarantaene(o));
+      const angelegt = o && typeof o === "object" && typeof o.angelegt === "number" && Number.isFinite(o.angelegt)
+        ? o.angelegt
+        : Date.now();
+      await st.setJSON(k, kodierenQuarantaene(o), { metadata: { angelegt } });
+    },
+    async metadaten(k) {
+      pruefeSchluessel(k);
+      const st = holeQuarantaeneStore(storeHolen);
+      if (typeof st.getMetadata !== "function") return null;
+      const res = await st.getMetadata(k);
+      return res && typeof res === "object" && res.metadata && typeof res.metadata === "object" ? res.metadata : null;
     },
     async loeschen(k) {
       pruefeSchluessel(k);
@@ -844,6 +879,33 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         personZuordnungen[key] = val;
       }
     }
+    const dienstZuordnungen = {};
+    if (roh.dienstZuordnungen !== undefined && roh.dienstZuordnungen !== null) {
+      if (typeof roh.dienstZuordnungen !== "object" || Array.isArray(roh.dienstZuordnungen)) {
+        return { ok: false, fehler: "dienstZuordnungen muss ein Objekt sein.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      const dProto = Object.getPrototypeOf(roh.dienstZuordnungen);
+      const dKeys = Object.getOwnPropertyNames(roh.dienstZuordnungen);
+      if ((dProto !== Object.prototype && dProto !== null) || dKeys.length > MAX_DIENST_ZUORDNUNGEN) {
+        return { ok: false, fehler: "Ungültige dienstZuordnungen.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      for (const key of dKeys) {
+        const val = roh.dienstZuordnungen[key];
+        if (!istSaubererDienstCode(key)
+          || typeof val !== "string"
+          || (val !== "ueberspringen" && val !== "-" && !DIENST_ID_MUSTER.test(val))) {
+          return { ok: false, fehler: "Ungültige Dienstzuordnung.", code: "UPLOAD_EINGABE", status: 400 };
+        }
+        dienstZuordnungen[normDienstCode(key)] = val;
+      }
+    }
+    let konfliktPauschal = null;
+    if (roh.konfliktPauschal !== undefined && roh.konfliktPauschal !== null && roh.konfliktPauschal !== "") {
+      if (typeof roh.konfliktPauschal !== "string" || !KONFLIKT_PAUSCHAL_WERTE.has(roh.konfliktPauschal)) {
+        return { ok: false, fehler: "Ungültige pauschale Konfliktentscheidung.", code: "UPLOAD_EINGABE", status: 400 };
+      }
+      konfliktPauschal = roh.konfliktPauschal;
+    }
     const zellEntscheidungen = {};
     if (roh.zellEntscheidungen !== undefined && roh.zellEntscheidungen !== null) {
       if (typeof roh.zellEntscheidungen !== "object" || Array.isArray(roh.zellEntscheidungen)) {
@@ -862,10 +924,21 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         zellEntscheidungen[key] = normVal;
       }
     }
-    return { ok: true, monat: monatRoh, modus, personZuordnungen, zellEntscheidungen };
+    return { ok: true, monat: monatRoh, modus, personZuordnungen, dienstZuordnungen, konfliktPauschal, zellEntscheidungen };
   }
 
-  async function baueEntwurfAusUpload({ aktiverDienst, sitzungKern, store, s, id, eingabe, jetztDate, ocrBeiBedarf = false }) {
+  function scopeAusHeaderLesen(req) {
+    const standortId = (req.headers.get("x-altplan-standort") || "").trim();
+    const vorlageId = (req.headers.get("x-altplan-vorlage") || "").trim();
+    if (!standortId || !vorlageId) return { ok: true, scope: null };
+    if (!SCOPE_ID_MUSTER.test(standortId) || !SCOPE_ID_MUSTER.test(vorlageId)
+      || standortId.includes("..") || vorlageId.includes("..")) {
+      return { ok: false, fehlerAntwort: antwort({ fehler: "Ungültiger Standort- oder Vorlagen-Header.", code: "SCOPE_UNGUELTIG" }, 400) };
+    }
+    return { ok: true, scope: { standortId, vorlageId } };
+  }
+
+  async function baueEntwurfAusUpload({ aktiverDienst, sitzungKern, store, s, id, eingabe, jetztDate, ocrBeiBedarf = false, scope = null }) {
     const arbeitsstand = await aktiverDienst.arbeitsstandLesen(sitzungKern, id);
     const mit = await bestandLesenStreng(store, s.bestand);
     const m = mit && mit.bestand ? eigenerMandant(mit.bestand, s) : null;
@@ -879,6 +952,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     }
     const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, s) : null;
     const personenById = new Map((Array.isArray(m.personen) ? m.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+    const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && typeof d.id === "string").map((d) => d.id));
     for (const [schluessel, zielId] of Object.entries(eingabe.personZuordnungen)) {
       if (zielId === "ueberspringen") continue;
       if (!aktivePerson(m, zielId, heute) || !personenById.has(zielId) || personenById.get(zielId).anonym === true) {
@@ -886,6 +960,18 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           fehlerAntwort: antwort({
             fehler: `Personenzuordnung (${schluessel}) verweist auf keine aktive vorhandene Person.`,
             code: "PERSON_UNGUELTIG",
+          }, 422),
+        };
+      }
+    }
+    const dienstZuordnungenExplizit = eingabe.dienstZuordnungen || {};
+    for (const [code, zielDienst] of Object.entries(dienstZuordnungenExplizit)) {
+      if (zielDienst === "ueberspringen" || zielDienst === "-") continue;
+      if (!dienste.has(zielDienst)) {
+        return {
+          fehlerAntwort: antwort({
+            fehler: `Dienstzuordnung (${code}) verweist auf keine vorhandene Dienstart dieses Betriebs.`,
+            code: "DIENST_UNGUELTIG",
           }, 422),
         };
       }
@@ -981,13 +1067,118 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     }
     const offenePersonen = [...offenePersonenMap.values()];
 
+    let gespeicherteDienstDefaults = null;
+    if (hatTabelle && scope && scope.standortId && scope.vorlageId) {
+      let mappings;
+      try {
+        mappings = await altplanMappingsFuerScope({
+          storeHolen,
+          raum: sitzungKern.bestand,
+          mandantId: m.id,
+          standortId: scope.standortId,
+          vorlageId: scope.vorlageId,
+          nurAktiv: true,
+        });
+      } catch (e) {
+        if (e instanceof AltplanMappingsFehler) {
+          return { fehlerAntwort: antwort({ fehler: "Zuordnungsspeicher derzeit nicht verfügbar.", code: e.code }, 503) };
+        }
+        throw e;
+      }
+      const aktLegendeHash = legendeAusTabelle(tabInfo.tab && Array.isArray(tabInfo.tab.zeilen) ? tabInfo.tab.zeilen : []).legendeHash;
+      gespeicherteDienstDefaults = { mappings, aktLegendeHash };
+    }
+
+    const mehrdeutigeDienstKeys = new Set(
+      (Array.isArray(entwurf.mehrdeutigeDienste) ? entwurf.mehrdeutigeDienste : [])
+        .map((d) => (d && typeof d === "object" ? `${d.personId}|${d.datum}|${normDienstCode(d.quellCode)}` : ""))
+        .filter(Boolean),
+    );
+    const offeneDiensteMap = new Map();
+    const effektiveDienstZuordnungen = {};
+    const registriereOffenenDienst = (codeRoh, art) => {
+      const code = String(codeRoh ?? "").trim();
+      const schluessel = normDienstCode(code);
+      if (!schluessel) return null;
+      if (!offeneDiensteMap.has(schluessel)) {
+        let zugeordnet = null;
+        let quelle = null;
+        if (Object.hasOwn(dienstZuordnungenExplizit, schluessel)) {
+          zugeordnet = dienstZuordnungenExplizit[schluessel];
+          quelle = "explizit";
+        } else if (gespeicherteDienstDefaults) {
+          const mr = mappingAufloesen(gespeicherteDienstDefaults.mappings, {
+            mandantId: m.id,
+            standortId: scope.standortId,
+            vorlageId: scope.vorlageId,
+            typ: "kuerzel",
+            rohCode: code,
+            aktLegendeHash: gespeicherteDienstDefaults.aktLegendeHash,
+          });
+          if (mr.status === "treffer" && mr.ziel && typeof mr.ziel === "object") {
+            if (mr.ziel.rolle === "dienst" && typeof mr.ziel.dienstId === "string" && dienste.has(mr.ziel.dienstId)) {
+              zugeordnet = mr.ziel.dienstId;
+              quelle = "gespeichert";
+            } else if (mr.ziel.rolle === "dienstfrei") {
+              zugeordnet = "-";
+              quelle = "gespeichert";
+            } else if (mr.ziel.rolle === "abwesenheit") {
+              zugeordnet = "ueberspringen";
+              quelle = "gespeichert";
+            }
+          }
+        }
+        if (zugeordnet !== null) effektiveDienstZuordnungen[schluessel] = zugeordnet;
+        offeneDiensteMap.set(schluessel, {
+          schluessel,
+          quellCode: code,
+          art: art === "mehrdeutig" ? "mehrdeutig" : "unbekannt",
+          anzahl: 0,
+          zugeordnet,
+          quelle,
+        });
+      }
+      const eintrag = offeneDiensteMap.get(schluessel);
+      eintrag.anzahl += 1;
+      return eintrag;
+    };
+    for (const d of Array.isArray(entwurf.unbekannteDienste) ? entwurf.unbekannteDienste : []) {
+      const code = typeof d === "string" ? d : (d && typeof d.quellCode === "string" ? d.quellCode : "");
+      if (code) registriereOffenenDienst(code, "unbekannt");
+    }
+    for (const d of Array.isArray(entwurf.mehrdeutigeDienste) ? entwurf.mehrdeutigeDienste : []) {
+      const code = typeof d === "string" ? d : (d && typeof d.quellCode === "string" ? d.quellCode : "");
+      if (code) registriereOffenenDienst(code, "mehrdeutig");
+    }
+    const offeneDienste = [...offeneDiensteMap.values()];
+    const ungeloesteDienste = offeneDienste.filter((d) => !d.zugeordnet);
+
+    let dienstUebersprungenAnzahl = 0;
+    const aufgeloesteZuordnungen = [];
+    for (const z of entwurf.zuordnungen) {
+      if (!z || typeof z.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(z.datum)) continue;
+      const codeNorm = normDienstCode(z.quellCode);
+      const istMehrdeutigZ = Boolean(codeNorm && mehrdeutigeDienstKeys.has(`${z.personId}|${z.datum}|${codeNorm}`));
+      const brauchtDienstMapping = !z.dienstId || !dienste.has(String(z.dienstId)) || istMehrdeutigZ;
+      if (brauchtDienstMapping && codeNorm && Object.hasOwn(effektiveDienstZuordnungen, codeNorm)) {
+        const zielDienst = effektiveDienstZuordnungen[codeNorm];
+        if (zielDienst === "ueberspringen" || zielDienst === "-") {
+          dienstUebersprungenAnzahl += 1;
+          continue;
+        }
+        aufgeloesteZuordnungen.push({ ...z, dienstId: zielDienst });
+      } else {
+        aufgeloesteZuordnungen.push(z);
+      }
+    }
+
     if (!hatTabelle && !tabInfo.ocrBenoetigt) {
       blockerHinzufuegen("KEINE_SCHICHTEN_ERKANNT", "Im hochgeladenen Dokument wurde keine auswertbare Dienstplantabelle erkannt.");
     }
     if (entwurf.unbekanntePersonen.length > 0 || entwurf.mehrdeutigePersonen.length > 0) {
       blockerHinzufuegen("PERSON_OFFEN", "Alle unbekannten oder mehrdeutigen Personen müssen einer aktiven vorhandenen Person zugeordnet oder bewusst übersprungen werden.");
     }
-    if (entwurf.unbekannteDienste.length > 0 || entwurf.mehrdeutigeDienste.length > 0) {
+    if (ungeloesteDienste.length > 0) {
       blockerHinzufuegen("DIENST_OFFEN", "Unbekannte oder mehrdeutige Dienstcodes müssen vor der Übernahme geklärt werden.");
     }
     if (entwurf.ungueltigeDaten.length > 0 || entwurf.doppelteDaten.length > 0) {
@@ -1003,11 +1194,10 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       blockerHinzufuegen("entwurf-unstimmig", "Der bestehende Entwurfsstand dieses Betriebs ist unstimmig und muss zuerst geprüft werden.");
     }
 
-    const dienste = new Set((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && typeof d.id === "string").map((d) => d.id));
     const monateSet = new Set();
     let minDatum = null;
     let maxDatum = null;
-    for (const z of entwurf.zuordnungen) {
+    for (const z of aufgeloesteZuordnungen) {
       if (!z || typeof z.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(z.datum)) continue;
       monateSet.add(z.datum.slice(0, 7));
       if (minDatum === null || z.datum < minDatum) minDatum = z.datum;
@@ -1033,15 +1223,12 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       let sperrgrund = null;
       if (monatAbgeschlossen(m, ym)) sperrgrund = "monat-abgeschlossen";
       else if (letzterTagDesMonats(ym) <= heute) sperrgrund = "vergangen";
-      else if (version < 1) sperrgrund = "keine-version";
       else if (marke === undefined) sperrgrund = "einrichtung-fehlt";
       else if (gespeichertHash && entwurfZellenHash(m, ym) !== gespeichertHash) sperrgrund = "entwurf-unstimmig";
       if (sperrgrund === "monat-abgeschlossen") {
         blockerHinzufuegen(sperrgrund, `Der Monat ${ym} ist abgeschlossen und kann nicht geändert werden.`, { monat: ym });
       } else if (sperrgrund === "vergangen") {
         blockerHinzufuegen(sperrgrund, `Der Monat ${ym} liegt vollständig in der Vergangenheit oder ist heute beendet.`, { monat: ym });
-      } else if (sperrgrund === "keine-version") {
-        blockerHinzufuegen(sperrgrund, `Für den Monat ${ym} liegt noch keine Veröffentlichungsversion (ab 1) vor. Erstpläne ohne Basisversion können hier nicht als Entwurf gespeichert werden.`, { monat: ym });
       } else if (sperrgrund === "einrichtung-fehlt") {
         blockerHinzufuegen(sperrgrund, "Die Entwurfsmarke kann derzeit nicht erzeugt werden (Serverschlüssel fehlt).", { monat: ym });
       } else if (sperrgrund === "entwurf-unstimmig") {
@@ -1049,7 +1236,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       }
       monateMeta.set(ym, {
         ym,
-        basisVersion: version >= 1 ? version : null,
+        basisVersion: version >= 0 ? version : 0,
+        erstplan: version === 0,
         marke: marke === undefined ? null : marke,
         status: sperrgrund ? "gesperrt" : "offen",
         sperrgrund,
@@ -1066,7 +1254,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     let ersetzenAnzahl = 0;
     let unveraendertAnzahl = 0;
     let geschuetztAnzahl = 0;
-    let uebersprungenAnzahl = 0;
+    let uebersprungenAnzahl = dienstUebersprungenAnzahl;
     const geseheneZellKeys = new Set();
     let hatVergangenZelle = false;
     let hatFremdBereich = false;
@@ -1075,7 +1263,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     let hatErsetzenNichtEntwurf = false;
     let hatGeschuetzteErsetzung = false;
 
-    for (const z of entwurf.zuordnungen) {
+    for (const z of aufgeloesteZuordnungen) {
       if (!z || typeof z.datum !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(z.datum)) continue;
       const ym = z.datum.slice(0, 7);
       const pid = String(z.personId ?? "");
@@ -1124,7 +1312,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       const hatKonflikt = geschuetzt || istOffenerEntwurf || veroeffentlicht[key] !== "-";
       const entscheidung = Object.hasOwn(eingabe.zellEntscheidungen, key)
         ? eingabe.zellEntscheidungen[key]
-        : eingabe.modus;
+        : (hatKonflikt && eingabe.konfliktPauschal === "alle_uebernehmen"
+          ? ((istOffenerEntwurf && !geschuetzt) ? "ersetzen" : "ergaenzen")
+          : (hatKonflikt && eingabe.konfliktPauschal === "vorhandene_behalten"
+            ? "ergaenzen"
+            : eingabe.modus));
 
       if (!hatKonflikt) {
         if (entscheidung === "ueberspringen") {
@@ -1216,6 +1408,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     const gekuerzt = Boolean((tabInfo.erg && tabInfo.erg.gekuerzt === true) || (tabInfo.tab && tabInfo.tab.gekuerzt === true));
     const hatWarnungen = plausSaniert.warnungenAnzahl > 0 || plausSaniert.unsichereZellen > 0 || gekuerzt;
     const kanonischePersonen = Object.entries(eingabe.personZuordnungen).sort((a, b) => a[0].localeCompare(b[0]));
+    const kanonischeDienste = Object.entries(effektiveDienstZuordnungen).sort((a, b) => a[0].localeCompare(b[0]));
     const kanonischeEntscheidungen = Object.entries(eingabe.zellEntscheidungen).sort((a, b) => a[0].localeCompare(b[0]));
     const kanonischeZellen = [...geplanteZellen]
       .sort((a, b) => a.tag.localeCompare(b.tag) || a.person.localeCompare(b.person) || a.wert.localeCompare(b.wert));
@@ -1230,7 +1423,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       planRevision: String(mit.stand),
       monate: monateListe.map((x) => [x.ym, x.basisVersion, x.marke]),
       ueberschneidungModus: eingabe.modus,
+      konfliktPauschal: eingabe.konfliktPauschal,
       personZuordnungen: kanonischePersonen,
+      dienstZuordnungen: kanonischeDienste,
       zellEntscheidungen: kanonischeEntscheidungen,
       zellen: kanonischeZellen,
     })).digest("hex");
@@ -1245,11 +1440,14 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         uebernahmeMoeglich: blocker.length === 0 && schreibMonate.length > 0 && geplanteZellen.length > 0,
         blocker,
         ueberschneidungModus: eingabe.modus,
+        konfliktPauschal: eingabe.konfliktPauschal,
         monate: monateListe,
         offenePersonen,
+        offeneDienste,
         konflikte: konflikteAlle.slice(0, MAX_KONFLIKTE_VORSCHAU),
         konflikteGesamt: konflikteAlle.length,
         konflikteGekuerzt,
+        konflikteAbgeschnitten: konflikteGekuerzt,
         zusammenfassung: {
           gesamtZellen: geseheneZellKeys.size,
           geplanteZellenAnzahl: geplanteZellen.length,
@@ -1358,8 +1556,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     if (istBetriebEinstellung && method !== "POST") {
       return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
     }
-    if (istUpload && method !== "POST") {
-      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+    if (istUpload && method !== "GET" && method !== "POST") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, POST" });
     }
     if (objektMatch && method !== "GET" && method !== "DELETE") {
       return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, DELETE" });
@@ -1633,6 +1831,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       const lokalModus = istLokalAktiv();
       const aktiverDienst = lokalModus && dienstLokal ? dienstLokal : dienst;
 
+      if (istUpload && method === "GET") {
+        const uploads = await aktiverDienst.offeneAuflisten(sitzungKern);
+        return antwort({ uploads });
+      }
+
       if (istUpload) {
         const [betriebEinst, globalNot, betriebNot] = await Promise.all([
           leseBetriebEinstellung(store, mHash),
@@ -1872,8 +2075,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               };
             }
           }
-          if (verwendetesOcrErgebnis) {
-            await aktiverDienst.zusatzSpeichern(sitzungKern, eintrag.id, { ocrErgebnis: verwendetesOcrErgebnis });
+          if (verwendetesOcrErgebnis || monat) {
+            await aktiverDienst.zusatzSpeichern(sitzungKern, eintrag.id, {
+              ...(verwendetesOcrErgebnis ? { ocrErgebnis: verwendetesOcrErgebnis } : {}),
+              ...(monat ? { monat } : {}),
+            });
           }
           const mappingErg = await gespeicherteZuordnungenAufloesen(req, {
             storeHolen,
@@ -1991,6 +2197,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             code: "DOK_BETRIEB_NOTSCHALTER",
           }, 503);
         }
+        if (aktion === "verwerfen") {
+          const verworfen = await aktiverDienst.verwerfen(sitzungKern, id);
+          return antwort(verworfen);
+        }
+
         if (aktion === "freigeben") {
           if (!betriebEinst.aktiviert) {
             return antwort({
@@ -2047,6 +2258,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           if (!eingabe.ok) {
             return antwort({ fehler: eingabe.fehler, code: eingabe.code }, eingabe.status);
           }
+          const scopeRes = scopeAusHeaderLesen(req);
+          if (!scopeRes.ok) return scopeRes.fehlerAntwort;
           const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
           const erg = await baueEntwurfAusUpload({
             aktiverDienst,
@@ -2057,18 +2270,21 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             eingabe,
             jetztDate: new Date(jetztMs),
             ocrBeiBedarf: lokalModus,
+            scope: scopeRes.scope,
           });
           if (erg.fehlerAntwort) return erg.fehlerAntwort;
           return antwort(erg.vorschau);
         }
 
         /* POST /api/altplan-upload/:id/uebernommen:
-           - Ohne Rumpf: bestehender F7B-Vertrag (`bytes: null`, `ocrErgebnis: null`, exakt 6 Metadatenfelder).
+           - Leerer Anfragekörper: fail-closed HTTP 422 ENTWURF_UEBERNAHME_ERFORDERLICH
+             (nach Prüfung von Mandant, Zustand und Integrität; kein stilles Verwerfen).
+           - Mit `nurBereinigungNachSpeicherung: true`: löscht das Original ausschließlich dann,
+             wenn `entwurfGespeichert === true` bereits im Quarantäne-Eintrag vermerkt ist.
            - Mit `entwurfSpeichern: true`: E26-D/E Tagesplan-Entwurfsübernahme über `plan-entwurf.mjs`
-             unter genau einer Raumsperre (reproduzierbare serverseitige Auswertung, keine Auto-Personen,
-             keine Auto-Veröffentlichung, kein Direkt-PUT, Original nur nach bestätigter Speicherung gelöscht).
-           - Mit `vorgang`/`momentaufnahme`: bestehender Schichtmodell-Weg über `schichtUebernehmen`
-             (klar getrennt als `uebernahmeArt: "schichtmodelle"`, `tageszellenGespeichert: false`). */
+             unter genau einer Raumsperre (inkl. erstmaliger unveröffentlichter Zukunftsmonate mit
+             basisVersion 0, ohne Auto-Personen, ohne Auto-Veröffentlichung).
+           - Mit `vorgang`/`momentaufnahme`: bestehender Schichtmodell-Weg über `schichtUebernehmen`. */
         let rohText = "";
         try { rohText = (await req.text()).trim(); } catch { return antwort({ fehler: "Anfrage nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
         if (rohText.length > 0) {
@@ -2101,6 +2317,36 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           if (proto !== Object.prototype && proto !== null) {
             return antwort({ fehler: "Unzulässige Felder im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400);
           }
+          if (rumpf.nurBereinigungNachSpeicherung === true) {
+            if (Object.getOwnPropertyNames(rumpf).some((k) => !ERLAUBTE_BEREINIGUNG_FELDER.has(k))) {
+              return antwort({ fehler: "Unzulässige Felder im Anfragekörper.", code: "UPLOAD_EINGABE" }, 400);
+            }
+            const detail = await aktiverDienst.detailLesen(sitzungKern, id);
+            if (detail.entwurfGespeichert !== true) {
+              return antwort({
+                fehler: "Eine Bereinigung über /uebernommen ist erst nach bestätigter Entwurfsspeicherung zulässig.",
+                code: "ENTWURF_UEBERNAHME_ERFORDERLICH",
+                entwurfGespeichert: false,
+              }, 422);
+            }
+            const ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
+            return antwort({
+              id: ergebnis.id,
+              zustand: ergebnis.zustand,
+              typ: ergebnis.typ,
+              groesse: ergebnis.groesse,
+              grund: ergebnis.grund,
+              ablauf: ergebnis.ablauf,
+              entwurf: true,
+              entwurfGespeichert: true,
+              bereinigungOffen: false,
+              veroeffentlicht: false,
+              planStatus: "entwurf",
+              stand: detail.entwurfMeta ? detail.entwurfMeta.stand : null,
+              monate: detail.entwurfMeta ? detail.entwurfMeta.monate : [],
+              zellen: detail.entwurfMeta ? detail.entwurfMeta.zellen : 0,
+            });
+          }
           if (rumpf.entwurfSpeichern === true) {
             const eingabe = entwurfEingabePruefen(rumpf, ERLAUBTE_UEBERNAHME_ENTWURF_FELDER);
             if (!eingabe.ok) {
@@ -2117,11 +2363,13 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             for (const me of rumpf.monate) {
               if (!me || typeof me !== "object" || Array.isArray(me)
                 || typeof me.ym !== "string" || !MONAT_MUSTER.test(me.ym)
-                || !Number.isInteger(me.basisVersion) || me.basisVersion < 1
+                || !Number.isInteger(me.basisVersion) || me.basisVersion < 0
                 || !(me.marke === null || (typeof me.marke === "string" && MARKE.test(me.marke)))) {
                 return antwort({ fehler: "Ungültige Monatsangabe in der Entwurfsbestätigung.", code: "UPLOAD_EINGABE", entwurfGespeichert: false }, 400);
               }
             }
+            const scopeRes = scopeAusHeaderLesen(req);
+            if (!scopeRes.ok) return scopeRes.fehlerAntwort;
             const jetztMs = typeof o.jetzt === "function" ? o.jetzt() : Date.now();
             const jetztDate = new Date(jetztMs);
             const pruefung = await baueEntwurfAusUpload({
@@ -2133,6 +2381,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               eingabe,
               jetztDate,
               ocrBeiBedarf: false,
+              scope: scopeRes.scope,
             });
             if (pruefung.fehlerAntwort) return pruefung.fehlerAntwort;
             const vs = pruefung.vorschau;
@@ -2185,6 +2434,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               monate: pruefung.schreibMonate,
               erwarteterStand: vs.planRevision,
               jetzt: jetztDate,
+              erstplanAlsEntwurfErlauben: true,
             });
             await protokoll(
               schreibErg.status === 200 ? "info" : "warnung",
@@ -2200,6 +2450,15 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                 entwurfGespeichert: false,
               }, schreibErg.status || 409);
             }
+            await aktiverDienst.zusatzSpeichern(sitzungKern, id, {
+              entwurfGespeichert: true,
+              bereinigungOffen: true,
+              entwurfMeta: {
+                stand: schreibErg.daten.stand ?? null,
+                monate: schreibErg.daten.monate ?? [],
+                zellen: schreibErg.daten.zellen ?? 0,
+              },
+            }).catch(() => {});
             let ergebnis;
             try {
               ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
@@ -2271,6 +2530,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
               entwurfGespeichert: false,
             }, (uebErg && uebErg.status) || 409);
           }
+          await aktiverDienst.zusatzSpeichern(sitzungKern, id, {
+            entwurfGespeichert: true,
+            bereinigungOffen: true,
+            entwurfMeta: { stand: uebErg.stand ?? null, monate: [], zellen: 0 },
+          }).catch(() => {});
           let ergebnis;
           try {
             ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
@@ -2308,21 +2572,37 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             zaehler: uebErg.zaehler ?? null,
           });
         }
-        const ergebnis = await aktiverDienst.uebernommen(sitzungKern, id);
+        await aktiverDienst.arbeitsstandLesen(sitzungKern, id);
         return antwort({
-          id: ergebnis.id,
-          zustand: ergebnis.zustand,
-          typ: ergebnis.typ,
-          groesse: ergebnis.groesse,
-          grund: ergebnis.grund,
-          ablauf: ergebnis.ablauf,
-        });
+          fehler: "Direktes Löschen über /uebernommen ohne gespeicherten Entwurf ist nicht zulässig. Bitte speichern Sie zuerst den Entwurf oder nutzen Sie Verwerfen.",
+          code: "ENTWURF_UEBERNAHME_ERFORDERLICH",
+          entwurfGespeichert: false,
+        }, 422);
       }
 
       const id = objektMatch[1];
       if (method === "GET") {
-        const eintrag = await aktiverDienst.lesen(sitzungKern, id);
-        return antwort(eintrag);
+        const detail = await aktiverDienst.detailLesen(sitzungKern, id);
+        let lokaleAuswertung = null;
+        if (lokalModus && (detail.zustand === "geprueft" || detail.zustand === "freigegeben")) {
+          try {
+            const stand = await aktiverDienst.geprueftenInhaltLesen(sitzungKern, id);
+            lokaleAuswertung = verarbeiteAltplanDokumentLokal({
+              mime: stand.mime,
+              bytes: stand.bytes,
+              mandant,
+              monat: stand.monat,
+              ...(stand.ocrErgebnis ? { ocrErgebnis: stand.ocrErgebnis } : {}),
+            });
+          } catch (err) {
+            if (err instanceof UploadFehler) throw err;
+            lokaleAuswertung = null;
+          }
+        }
+        return antwort({
+          ...detail,
+          ...(lokaleAuswertung ? { lokaleAuswertung } : {}),
+        });
       }
       const verworfen = await aktiverDienst.verwerfen(sitzungKern, id);
       return antwort(verworfen);
@@ -2346,12 +2626,29 @@ export async function zaehleQuarantaeneVorgaenge(store, jetztMs) {
   let offeneVorgaenge = 0;
   let ueberfaelligeBereinigungen = 0;
   let inhaltsleereNachweise = 0;
+  let defekteEintraege = 0;
   const res = await store.list({ prefix: SCHLUESSEL_PRAEFIX });
   const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
   for (const b of blobs) {
     if (!b || typeof b.key !== "string" || !b.key.startsWith(SCHLUESSEL_PRAEFIX)) continue;
-    const r = await store.get(b.key, { type: "json" });
-    if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+    let r;
+    try {
+      r = await store.get(b.key, { type: "json" });
+    } catch {
+      defekteEintraege += 1;
+      ueberfaelligeBereinigungen += 1;
+      continue;
+    }
+    const strukturDefekt = !r || typeof r !== "object" || Array.isArray(r)
+      || typeof r.mandant !== "string" || !/^[0-9a-f]{24}$/.test(r.mandant)
+      || typeof r.id !== "string" || !OBJEKT_ID_MUSTER.test(r.id)
+      || b.key !== `${SCHLUESSEL_PRAEFIX}${r.mandant}:${r.id}`
+      || (!HAELT_INHALT.includes(r.zustand) && r.zustand !== "verworfen");
+    if (strukturDefekt) {
+      defekteEintraege += 1;
+      ueberfaelligeBereinigungen += 1;
+      continue;
+    }
     const hatBytes = (r.bytes !== null && r.bytes !== undefined) || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined);
     if (HAELT_INHALT.includes(r.zustand)) {
       offeneVorgaenge += 1;
@@ -2374,6 +2671,7 @@ export async function zaehleQuarantaeneVorgaenge(store, jetztMs) {
     offeneVorgaenge,
     ueberfaelligeBereinigungen,
     inhaltsleereNachweise,
+    defekteEintraege,
   });
 }
 

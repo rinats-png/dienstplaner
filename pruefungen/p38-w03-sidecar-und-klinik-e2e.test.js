@@ -393,9 +393,13 @@ describe("P38-W03: F7B/58 Echtes TCP zINSTREAM + OCR-Sidecar & Klinik-Demo", () 
       expect(frei.daten.zustand).toBe("freigegeben");
 
       const ueb = await anfrage(handler, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token });
-      expect(ueb.http, ueb.text).toBe(200);
-      expect(ueb.daten.zustand).toBe("verworfen");
-      expect(ueb.daten.grund).toBe("uebernommen");
+      expect(ueb.http, ueb.text).toBe(422);
+      expect(ueb.daten.code).toBe("ENTWURF_UEBERNAHME_ERFORDERLICH");
+
+      const vw = await anfrage(handler, `/api/altplan-upload/${id}/verwerfen`, { methode: "POST", token });
+      expect(vw.http, vw.text).toBe(200);
+      expect(vw.daten.zustand).toBe("verworfen");
+      expect(vw.daten.grund).toBe("abbruch");
 
       const erneut = await anfrage(handler, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token });
       expect(erneut.http, erneut.text).toBe(409);

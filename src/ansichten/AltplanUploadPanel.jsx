@@ -20,9 +20,12 @@ import { AltplanVergleich } from "../komponenten/altplan-vergleich.jsx";
 import { abwesend, norm } from "../../server/lib/bezeichnungen.mjs";
 import {
   altplanBetriebEinstellungSetzen,
+  altplanUploadBereinigungNachholen,
   altplanUploadEntwurfUebernehmen,
   altplanUploadEntwurfVorschau,
   altplanUploadFreigeben,
+  altplanUploadLaden,
+  altplanUploadsOffen,
   altplanUploadUebernommen,
   sitzungsToken,
   zugangsdaten,
@@ -147,10 +150,31 @@ const FEHLERCODE_TEXTE = Object.freeze({
   UNBEKANNTE_PERSON: "Unbekannte Person(en) in der Tabelle",
   MEHRDEUTIGE_PERSON: "Mehrdeutige Namenszuordnung(en)",
   UNBEKANNTER_DIENST: "Unbekannte(r) Dienstcode(s)",
+  MEHRDEUTIGER_DIENST: "Mehrdeutige(r) Dienstcode(s)",
   UNGUELTIGES_DATUM: "Ungültige Datumsangabe(n)",
   DOPPELT: "Doppelte Zellen für dieselbe Person/denselben Tag",
   ENTWURF_UNGUELTIG: "Entwurf konnte nicht geprüft werden",
 });
+const AUFLOESBARE_FEHLER_CODES = new Set([
+  "UNBEKANNTE_PERSON",
+  "MEHRDEUTIGE_PERSON",
+  "UNBEKANNTER_DIENST",
+  "MEHRDEUTIGER_DIENST",
+]);
+const PERSON_SCHLUESSEL_RE = /^up:[0-9a-f]{12}$/;
+const PERSON_ZIEL_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+const mergePersonZuordnungen = (sammel, direkt) => {
+  const out = {};
+  for (const quelle of [sammel, direkt]) {
+    if (!quelle || typeof quelle !== "object" || Array.isArray(quelle)) continue;
+    for (const [k, v] of Object.entries(quelle)) {
+      if (PERSON_SCHLUESSEL_RE.test(k) && typeof v === "string" && (v === "ueberspringen" || PERSON_ZIEL_RE.test(v))) {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+};
 
 const WARNUNGSCODE_TEXTE = Object.freeze({
   NIEDRIGE_KONFIDENZ: "Zellen mit niedriger Erkennungssicherheit prüfen",
@@ -340,6 +364,18 @@ export function standardDateiUebernommen(id, status = null) {
   return altplanUploadUebernommen(id, status);
 }
 
+export function standardDateiBereinigungNachholen(id, status = null) {
+  return altplanUploadBereinigungNachholen(id, status);
+}
+
+export function standardOffeneUploadsLaden(status = null) {
+  return altplanUploadsOffen(status);
+}
+
+export function standardUploadLaden(id, status = null) {
+  return altplanUploadLaden(id, status);
+}
+
 export function standardEntwurfVorschauLaden(id, status = null, optionen = {}) {
   return altplanUploadEntwurfVorschau(id, status, optionen);
 }
@@ -462,6 +498,11 @@ const RADIO_INPUT_STYLE = Object.freeze({
   marginTop: 2,
   flexShrink: 0,
 });
+const SELECT_LABEL_STYLE = Object.freeze({
+  display: "grid",
+  gap: 4,
+  fontSize: 12.5,
+});
 const ZUORDNUNG_HINWEIS_STYLE = Object.freeze({
   ...BEFUND_BOX_STYLE,
   border: "1px solid var(--v4-line)",
@@ -471,6 +512,10 @@ const ZUORDNUNG_HINWEIS_STYLE = Object.freeze({
 export const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzung, fehlerCodes = [], warnungCodes = []) => {
   const unbekanntePersonen = sichereAnzahl(auswertung && auswertung.unbekanntePersonenAnzahl);
   const unbekannteDienste = sichereAnzahl(auswertung && auswertung.unbekannteDiensteAnzahl);
+  const mehrdeutigePersonen = sichereAnzahl(auswertung && auswertung.mehrdeutigePersonenAnzahl);
+  const mehrdeutigeDienste = sichereAnzahl(auswertung && auswertung.mehrdeutigeDiensteAnzahl);
+  const ungueltigeDaten = sichereAnzahl(auswertung && auswertung.ungueltigeDatenAnzahl);
+  const doppelteDaten = sichereAnzahl(auswertung && auswertung.doppelteDatenAnzahl);
   const unsichereZellen = sichereAnzahl(
     (plausibilitaet && plausibilitaet.unsichereZellen) ?? (auswertung && auswertung.unsichereZellen),
   );
@@ -495,19 +540,45 @@ export const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzun
       || auswertung.quellreferenzenGekuerzt === true
     ))
   );
-  const hatFehler = !plausibelOk || fehlerAnzahl > 0 || unbekanntePersonen > 0 || unbekannteDienste > 0;
+  const harteFehlerCodes = fehlerCodes.filter((c) => !AUFLOESBARE_FEHLER_CODES.has(c));
+  const aufloesbareFehlerCodes = fehlerCodes.filter((c) => AUFLOESBARE_FEHLER_CODES.has(c));
+  const aufloesbareAnzahl = unbekanntePersonen + unbekannteDienste + mehrdeutigePersonen + mehrdeutigeDienste;
+  const hatAufloesbareZuordnungen = aufloesbareAnzahl > 0 || aufloesbareFehlerCodes.length > 0;
+  const nurAufloesbareFehler = hatAufloesbareZuordnungen
+    && harteFehlerCodes.length === 0
+    && ungueltigeDaten === 0
+    && doppelteDaten === 0
+    && (aufloesbareFehlerCodes.length > 0 || fehlerAnzahl <= aufloesbareAnzahl);
+  const hatFehler = harteFehlerCodes.length > 0
+    || ungueltigeDaten > 0
+    || doppelteDaten > 0
+    || (!nurAufloesbareFehler && (!plausibelOk || fehlerAnzahl > 0));
   const hatWarnung = warnungenAnzahl > 0 || unsichereZellen > 0;
-  const hatWarnungsPruefbedarf = !hatFehler && (hatWarnung || gekappt);
+  const hatWarnungsPruefbedarf = !hatFehler && (hatWarnung || gekappt || hatAufloesbareZuordnungen);
 
-  const fehlerTexte = fehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c));
-  if (unbekanntePersonen > 0 && !fehlerCodes.includes("UNBEKANNTE_PERSON")) {
-    fehlerTexte.push(`${unbekanntePersonen} unbekannte Person(en)`);
+  const fehlerTexte = harteFehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c));
+  if (ungueltigeDaten > 0 && !harteFehlerCodes.includes("UNGUELTIGES_DATUM")) {
+    fehlerTexte.push(`${ungueltigeDaten} ungültige Datumsangabe(n)`);
   }
-  if (unbekannteDienste > 0 && !fehlerCodes.includes("UNBEKANNTER_DIENST")) {
-    fehlerTexte.push(`${unbekannteDienste} unbekannte(r) Dienstcode(s)`);
+  if (doppelteDaten > 0) {
+    fehlerTexte.push(`${doppelteDaten} doppelte Datumsspalte(n)`);
   }
   if (hatFehler && !fehlerTexte.length) {
     fehlerTexte.push("Plausibilitätsprüfung nicht bestanden");
+  }
+
+  const zuordnungsHinweisTexte = aufloesbareFehlerCodes.map((c) => (Object.hasOwn(FEHLERCODE_TEXTE, c) ? FEHLERCODE_TEXTE[c] : c));
+  if (unbekanntePersonen > 0 && !aufloesbareFehlerCodes.includes("UNBEKANNTE_PERSON")) {
+    zuordnungsHinweisTexte.push(`${unbekanntePersonen} unbekannte Person(en)`);
+  }
+  if (mehrdeutigePersonen > 0 && !aufloesbareFehlerCodes.includes("MEHRDEUTIGE_PERSON")) {
+    zuordnungsHinweisTexte.push(`${mehrdeutigePersonen} mehrdeutige Person(en)`);
+  }
+  if (unbekannteDienste > 0 && !aufloesbareFehlerCodes.includes("UNBEKANNTER_DIENST")) {
+    zuordnungsHinweisTexte.push(`${unbekannteDienste} unbekannte(r) Dienstcode(s)`);
+  }
+  if (mehrdeutigeDienste > 0 && !aufloesbareFehlerCodes.includes("MEHRDEUTIGER_DIENST")) {
+    zuordnungsHinweisTexte.push(`${mehrdeutigeDienste} mehrdeutige(r) Dienstcode(s)`);
   }
 
   const warnungTexte = warnungCodes.map((c) => (Object.hasOwn(WARNUNGSCODE_TEXTE, c) ? WARNUNGSCODE_TEXTE[c] : c));
@@ -521,6 +592,9 @@ export const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzun
   return {
     unbekanntePersonen,
     unbekannteDienste,
+    mehrdeutigePersonen,
+    mehrdeutigeDienste,
+    hatAufloesbareZuordnungen,
     unsichereZellen,
     fehlerAnzahl,
     warnungenAnzahl,
@@ -530,6 +604,7 @@ export const berechneUploadPruefstatus = (auswertung, plausibilitaet, schwaerzun
     hatWarnung,
     hatWarnungsPruefbedarf,
     fehlerTexte,
+    zuordnungsHinweisTexte,
     warnungTexte,
   };
 };
@@ -548,11 +623,12 @@ const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung
   const typId = typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ : "dokument";
   const typLabel = typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "Dokument";
   const fehlerGrund = pruefstatus.fehlerTexte.join("; ");
-  const warnungGrund = pruefstatus.warnungTexte.join("; ");
+  const zuordnungGrund = Array.isArray(pruefstatus.zuordnungsHinweisTexte) ? pruefstatus.zuordnungsHinweisTexte.join("; ") : "";
+  const warnungGrund = [zuordnungGrund, ...pruefstatus.warnungTexte].filter(Boolean).join("; ");
   const eintraege = vorschauZeilen.map((zeileText, idx) => {
     const istAbwesenheit = abwesend(norm(zeileText));
     const hatFehler = !istAbwesenheit && pruefstatus.hatFehler;
-    const hatWarnung = !istAbwesenheit && !hatFehler && pruefstatus.hatWarnung;
+    const hatWarnung = !istAbwesenheit && !hatFehler && (pruefstatus.hatWarnung || pruefstatus.hatAufloesbareZuordnungen);
     const gruppe = istAbwesenheit ? "abwesend" : hatFehler ? "konflikt" : hatWarnung ? "unklar" : "sicher";
     const statusText = istAbwesenheit ? "Abwesenheit" : hatFehler ? "Prüfung nötig" : hatWarnung ? "Unklar" : "Geprüft";
     const basisErkannt = istAbwesenheit
@@ -586,7 +662,7 @@ const sichereVergleichEintraegeAusUpload = (ergebnisObj, auswertung, schwaerzung
     };
   });
 
-  if ((pruefstatus.hatFehler || pruefstatus.hatWarnung) && eintraege.every((e) => e.gruppe === "abwesend")) {
+  if ((pruefstatus.hatFehler || pruefstatus.hatWarnung || pruefstatus.hatAufloesbareZuordnungen) && eintraege.every((e) => e.gruppe === "abwesend")) {
     eintraege.push({
       id: "up-befund-1",
       zeile: 0,
@@ -687,6 +763,9 @@ const modusFuerServer = (wert) => (wert === "schuetzen" ? "ergaenzen" : wert);
  *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
  *   dateiFreigeben?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   dateiUebernommen?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
+ *   dateiBereinigungNachholen?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
+ *   offeneUploadsLaden?: ((status: Record<string, any> | null) => Promise<Array<Record<string, any>>>) | null,
+ *   uploadLaden?: ((id: string, status: Record<string, any> | null) => Promise<Record<string, any>>) | null,
  *   entwurfVorschauLaden?: ((id: string, status: Record<string, any> | null, opt?: Record<string, any>) => Promise<Record<string, any>>) | null,
  *   entwurfUebernehmen?: ((id: string, status: Record<string, any> | null, payload?: Record<string, any>) => Promise<Record<string, any>>) | null,
  *   betriebEinstellungSetzen?: ((aktiv: boolean) => Promise<Record<string, any>>) | null,
@@ -711,6 +790,9 @@ export function AltplanUploadPanel({
   dateiVerwerfen = null,
   dateiFreigeben = null,
   dateiUebernommen = null,
+  dateiBereinigungNachholen = null,
+  offeneUploadsLaden = null,
+  uploadLaden = null,
   entwurfVorschauLaden = null,
   entwurfUebernehmen = null,
   betriebEinstellungSetzen = null,
@@ -750,11 +832,14 @@ export function AltplanUploadPanel({
   const [markierteZeile, setMarkierteZeile] = useState(null);
   const [entwurfVorschau, setEntwurfVorschau] = useState(null);
   const [entwurfPersonen, setEntwurfPersonen] = useState({});
+  const [entwurfDienste, setEntwurfDienste] = useState({});
+  const [konfliktPauschal, setKonfliktPauschal] = useState("");
   const [entwurfZellen, setEntwurfZellen] = useState({});
   const [entwurfHinweiseBestaetigt, setEntwurfHinweiseBestaetigt] = useState(false);
   const [entwurfVorschauVeraltet, setEntwurfVorschauVeraltet] = useState(false);
   const [entwurfBereinigungOffen, setEntwurfBereinigungOffen] = useState(null);
   const [entwurfStatusUnklar, setEntwurfStatusUnklar] = useState(false);
+  const wiederhergestelltRef = useRef("");
 
   const effektiverMandant = (sitz && sitz.mandant && sitz.mandant.id) || mandantId || "";
   const effektiveRolle = (sitz && sitz.person && sitz.person.rolle) || rolle || "";
@@ -842,11 +927,14 @@ export function AltplanUploadPanel({
     setMarkierteZeile(null);
     setEntwurfVorschau(null);
     setEntwurfPersonen({});
+    setEntwurfDienste({});
+    setKonfliktPauschal("");
     setEntwurfZellen({});
     setEntwurfHinweiseBestaetigt(false);
     setEntwurfVorschauVeraltet(false);
     setEntwurfBereinigungOffen(null);
     setEntwurfStatusUnklar(false);
+    wiederhergestelltRef.current = "";
     setSitzungAbgelaufen(false);
     setUploadAbgelaufen(false);
     setStatus(STANDARD_STATUS);
@@ -876,6 +964,8 @@ export function AltplanUploadPanel({
       setMarkierteZeile(null);
       setEntwurfVorschau(null);
       setEntwurfPersonen({});
+      setEntwurfDienste({});
+      setKonfliktPauschal("");
       setEntwurfZellen({});
       setEntwurfHinweiseBestaetigt(false);
       setEntwurfVorschauVeraltet(false);
@@ -908,6 +998,8 @@ export function AltplanUploadPanel({
       setMarkierteZeile(null);
       setEntwurfVorschau(null);
       setEntwurfPersonen({});
+      setEntwurfDienste({});
+      setKonfliktPauschal("");
       setEntwurfZellen({});
       setEntwurfHinweiseBestaetigt(false);
       setEntwurfVorschauVeraltet(false);
@@ -938,6 +1030,40 @@ export function AltplanUploadPanel({
     && betriebAktiv
     && !signaturAbgelaufen
     && (status.lokalBereit === true || status.bereit === true));
+
+  useEffect(() => {
+    if (initialErgebnis !== null || ergebnis || !lokalBereit || wiederhergestelltRef.current === zugangsSchluessel) {
+      return undefined;
+    }
+    wiederhergestelltRef.current = zugangsSchluessel;
+    const listeFn = typeof offeneUploadsLaden === "function" ? offeneUploadsLaden : standardOffeneUploadsLaden;
+    const detailFn = typeof uploadLaden === "function" ? uploadLaden : standardUploadLaden;
+    const meinKey = zugangRef.current;
+    const meinGen = genRef.current;
+    let aktiv = true;
+    listeFn(status)
+      .then(async (liste) => {
+        if (!aktiv || zugangRef.current !== meinKey || genRef.current !== meinGen) return;
+        const kandidaten = Array.isArray(liste) ? liste.filter((x) => istObjekt(x) && typeof x.id === "string" && x.id) : [];
+        if (!kandidaten.length) return;
+        const ziel = kandidaten.find((x) => x.bereinigungOffen === true) || kandidaten[0];
+        const detail = await detailFn(ziel.id, status);
+        if (!aktiv || zugangRef.current !== meinKey || genRef.current !== meinGen || !istObjekt(detail) || !detail.id) return;
+        setErgebnis(detail);
+        if (typeof detail.monat === "string" && MONAT_MUSTER.test(detail.monat)) setZielMonat(detail.monat);
+        if (detail.bereinigungOffen === true) {
+          const meta = istObjekt(detail.entwurfMeta) ? detail.entwurfMeta : {};
+          setEntwurfBereinigungOffen({
+            id: detail.id,
+            stand: meta.stand ?? null,
+            monate: Array.isArray(meta.monate) ? meta.monate : [],
+            zellen: sichereAnzahl(meta.zellen),
+          });
+        }
+      })
+      .catch(() => { /* Wiederaufnahme ist best-effort */ });
+    return () => { aktiv = false; };
+  }, [initialErgebnis, ergebnis, lokalBereit, zugangsSchluessel, status, offeneUploadsLaden, uploadLaden]);
   const gesperrt = !lokalBereit || laeuft;
   const ergebnisObj = sitzungAktiv && rolleErlaubt && !zugangAbgelaufen && !uploadAbgelaufen && !ergebnisAbgelaufen
     && istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
@@ -992,6 +1118,8 @@ export function AltplanUploadPanel({
     setMarkierteZeile(null);
     setEntwurfVorschau(null);
     setEntwurfPersonen({});
+    setEntwurfDienste({});
+    setKonfliktPauschal("");
     setEntwurfZellen({});
     setEntwurfHinweiseBestaetigt(false);
     setEntwurfVorschauVeraltet(false);
@@ -1060,6 +1188,8 @@ export function AltplanUploadPanel({
       setMarkierteZeile(null);
       setEntwurfVorschau(null);
       setEntwurfPersonen({});
+      setEntwurfDienste({});
+      setKonfliktPauschal("");
       setEntwurfZellen({});
       setEntwurfHinweiseBestaetigt(false);
       setEntwurfVorschauVeraltet(false);
@@ -1144,9 +1274,11 @@ export function AltplanUploadPanel({
     }
   };
 
-  const aufUebernommen = async () => {
-    if (!kannUebernommen || !ergebnisObj) return;
-    const fn = typeof dateiUebernommen === "function" ? dateiUebernommen : standardDateiUebernommen;
+  const aufBereinigungNachholen = async () => {
+    if (!lokalBereit || !ergebnisObj || ergebnisObj.zustand !== "freigegeben" || !entwurfBereinigungOffen || laeuft) return;
+    const fn = typeof dateiBereinigungNachholen === "function"
+      ? dateiBereinigungNachholen
+      : (typeof dateiUebernommen === "function" ? dateiUebernommen : standardDateiBereinigungNachholen);
     const meinGen = ++genRef.current;
     const meinKey = zugangRef.current;
     setLaeuft(true);
@@ -1156,8 +1288,7 @@ export function AltplanUploadPanel({
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
       if (istObjekt(antwort) && antwort.id === ergebnisObj.id && (antwort.zustand === "verworfen" || antwort.zustand === "uebernommen")) {
         const uebernommeneId = ergebnisObj.id;
-        const warBereinigungNachEntwurf = !!(entwurfBereinigungOffen && entwurfBereinigungOffen.id === uebernommeneId);
-        const geretteterStand = warBereinigungNachEntwurf ? entwurfBereinigungOffen : null;
+        const geretteterStand = entwurfBereinigungOffen;
         setErgebnis(null);
         setZuordnungGeprueft(false);
         setHinweiseGeprueft(false);
@@ -1166,15 +1297,17 @@ export function AltplanUploadPanel({
         setMarkierteZeile(null);
         setEntwurfVorschau(null);
         setEntwurfPersonen({});
+        setEntwurfDienste({});
+        setKonfliktPauschal("");
         setEntwurfZellen({});
         setEntwurfHinweiseBestaetigt(false);
         setEntwurfVorschauVeraltet(false);
         setEntwurfBereinigungOffen(null);
         setEntwurfStatusUnklar(false);
-        setUebernommenHinweis(warBereinigungNachEntwurf
-          ? `Originaldatei gelöscht. Der zuvor gespeicherte Tagesplan-Entwurf (Stand ${geretteterStand.stand ?? "—"}, ${geretteterStand.zellen ?? 0} Zellen, nicht veröffentlicht) bleibt erhalten.`
-          : "Vorschau abgeschlossen. Die Originaldatei wurde gelöscht. Es wurden keine Dienste übernommen.");
-        if (warBereinigungNachEntwurf && typeof onEntwurfGespeichert === "function") {
+        setUebernommenHinweis(
+          `Originaldatei gelöscht. Der zuvor gespeicherte Tagesplan-Entwurf (Stand ${geretteterStand.stand ?? "—"}, ${geretteterStand.zellen ?? 0} Zelle(n), nicht veröffentlicht) bleibt erhalten.`,
+        );
+        if (typeof onEntwurfGespeichert === "function") {
           onEntwurfGespeichert({
             entwurfGespeichert: true,
             bereinigungOffen: false,
@@ -1209,7 +1342,9 @@ export function AltplanUploadPanel({
       const antwort = await fn(ergebnisObj.id, status, {
         monat: MONAT_MUSTER.test(zielMonat) ? zielMonat : null,
         ueberschneidungModus: modusFuerServer(ueberschneidungModus),
-        personZuordnungen: entwurfPersonen,
+        personZuordnungen: mergePersonZuordnungen(sammelZuordnung, entwurfPersonen),
+        dienstZuordnungen: entwurfDienste,
+        konfliktPauschal: konfliktPauschal || null,
         zellEntscheidungen: entwurfZellen,
       });
       if (genRef.current !== meinGen || zugangRef.current !== meinKey) return;
@@ -1259,7 +1394,9 @@ export function AltplanUploadPanel({
         monat: MONAT_MUSTER.test(zielMonat) ? zielMonat : null,
         monate: geplanteMonate,
         ueberschneidungModus: modusFuerServer(ueberschneidungModus),
-        personZuordnungen: entwurfPersonen,
+        personZuordnungen: mergePersonZuordnungen(sammelZuordnung, entwurfPersonen),
+        dienstZuordnungen: entwurfDienste,
+        konfliktPauschal: konfliktPauschal || null,
         zellEntscheidungen: entwurfZellen,
         hinweiseBestaetigt: entwurfHinweiseBestaetigt,
       });
@@ -1277,6 +1414,8 @@ export function AltplanUploadPanel({
         setMarkierteZeile(null);
         setEntwurfVorschau(null);
         setEntwurfPersonen({});
+        setEntwurfDienste({});
+        setKonfliktPauschal("");
         setEntwurfZellen({});
         setEntwurfHinweiseBestaetigt(false);
         setEntwurfVorschauVeraltet(false);
@@ -1326,7 +1465,12 @@ export function AltplanUploadPanel({
   };
 
   const aufZuordnungBestaetigen = () => {
-    if (!ergebnisObj || !auswertung || pruefstatus.hatFehler || !zuordnungGeprueft || (pruefstatus.hatWarnungsPruefbedarf && !hinweiseGeprueft) || laeuft) return;
+    if (!ergebnisObj || !auswertung || pruefstatus.hatFehler || laeuft) return;
+    if (bestaetigt) {
+      setBestaetigt(false);
+      return;
+    }
+    if (!zuordnungGeprueft || (pruefstatus.hatWarnungsPruefbedarf && !hinweiseGeprueft)) return;
     const hash = auswertung && typeof auswertung.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(auswertung.vorschauHash)
       ? auswertung.vorschauHash
       : null;
@@ -1385,16 +1529,37 @@ export function AltplanUploadPanel({
       }))
       .sort((a, b) => a.label.localeCompare(b.label, "de"));
   }, [sitz]);
+  const aktiveDiensteOptionen = useMemo(() => {
+    const liste = sitz && sitz.mandant && Array.isArray(sitz.mandant.dienstarten) ? sitz.mandant.dienstarten : [];
+    return liste
+      .filter((d) => istObjekt(d) && typeof d.id === "string" && d.id.trim())
+      .map((d) => ({
+        id: d.id,
+        label: [d.kurz || d.id, d.name].filter((x) => typeof x === "string" && x.trim()).join(" — "),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "de"));
+  }, [sitz]);
+  const entwurfDienstEintraege = useMemo(() => (
+    entwurfVorschau && Array.isArray(entwurfVorschau.offeneDienste)
+      ? entwurfVorschau.offeneDienste.filter((d) => istObjekt(d) && typeof d.schluessel === "string" && d.schluessel)
+      : []
+  ), [entwurfVorschau]);
   const entwurfPersonEintraege = useMemo(() => {
     const basis = entwurfVorschau && Array.isArray(entwurfVorschau.offenePersonen)
       ? entwurfVorschau.offenePersonen
       : [];
     const seen = new Set(basis.map((x) => x && x.schluessel).filter(Boolean));
-    const extra = Object.keys(entwurfPersonen)
+    const gemischt = mergePersonZuordnungen(sammelZuordnung, entwurfPersonen);
+    const extra = Object.keys(gemischt)
       .filter((k) => !seen.has(k))
-      .map((schluessel) => ({ schluessel, art: "zugeordnet", zeilen: [], seiten: [], kandidatenIds: [], zugeordnet: entwurfPersonen[schluessel] }));
+      .map((schluessel) => ({ schluessel, art: "zugeordnet", zeilen: [], seiten: [], kandidatenIds: [], zugeordnet: gemischt[schluessel] }));
     return [...basis, ...extra];
-  }, [entwurfVorschau, entwurfPersonen]);
+  }, [entwurfVorschau, sammelZuordnung, entwurfPersonen]);
+  const konflikteAbgeschnitten = !!(entwurfVorschau && (
+    entwurfVorschau.konflikteAbgeschnitten === true
+    || entwurfVorschau.konflikteGekuerzt === true
+    || sichereAnzahl(entwurfVorschau.konflikteGesamt) > 200
+  ));
   const kannEntwurfSpeichern = kannUebernommen
     && !entwurfBereinigungOffen
     && !entwurfStatusUnklar
@@ -1908,7 +2073,7 @@ export function AltplanUploadPanel({
                   >
                     <div style={{ ...BEFUND_KOPF_STYLE, color: "var(--v4-danger)" }}>
                       <Icon n="warnung" size={16} />
-                      <span>Plausibilitätsfehler / Mehrdeutigkeiten — Freigabe gesperrt</span>
+                      <span>Strukturelle Plausibilitätsfehler — Freigabe gesperrt</span>
                     </div>
                     <ul style={BEFUND_LISTE_STYLE}>
                       {pruefstatus.fehlerTexte.map((text, idx) => (
@@ -1917,6 +2082,27 @@ export function AltplanUploadPanel({
                     </ul>
                     <p style={{ margin: 0, fontSize: 12.5, color: "var(--v4-dim)" }}>
                       Bitte korrigieren Sie die Ausgangsdatei und laden Sie sie erneut hoch — oder verwerfen Sie diesen Entwurf.
+                    </p>
+                  </div>
+                )}
+
+                {pruefstatus.hatAufloesbareZuordnungen && (
+                  <div
+                    role="note"
+                    data-altplan-zuordnung-offen-hinweis
+                    style={ZUORDNUNG_HINWEIS_STYLE}
+                  >
+                    <div style={BEFUND_KOPF_STYLE}>
+                      <Icon n="warnung" size={16} />
+                      <span>Offene Zuordnungen — vor der Entwurfsspeicherung klären</span>
+                    </div>
+                    <ul style={BEFUND_LISTE_STYLE}>
+                      {pruefstatus.zuordnungsHinweisTexte.map((text, idx) => (
+                        <li key={`${idx}-${text}`}>{text}</li>
+                      ))}
+                    </ul>
+                    <p style={NOTE_ABSATZ_STYLE}>
+                      Sie können diesen Upload trotzdem freigeben und in der Entwurfsvorschau Personen und Dienstcodes zuordnen oder bewusst überspringen.
                     </p>
                   </div>
                 )}
@@ -1952,7 +2138,7 @@ export function AltplanUploadPanel({
                           name={ueberschneidungId}
                           value={opt.id}
                           checked={ueberschneidungModus === opt.id}
-                          disabled={laeuft || bestaetigt || !!entwurfBereinigungOffen}
+                          disabled={laeuft || !!entwurfBereinigungOffen}
                           style={RADIO_INPUT_STYLE}
                           onChange={() => {
                             setUeberschneidungModus(opt.id);
@@ -1983,7 +2169,7 @@ export function AltplanUploadPanel({
                     alignItems: "center",
                     gap: "var(--v4-abstand-2, 8px)",
                     minHeight: 44,
-                    cursor: pruefstatus.hatFehler || laeuft || bestaetigt || ergebnisObj.zustand === "freigegeben" ? "not-allowed" : "pointer",
+                    cursor: pruefstatus.hatFehler || laeuft || ergebnisObj.zustand === "freigegeben" ? "not-allowed" : "pointer",
                     fontSize: 13,
                     color: pruefstatus.hatFehler ? "var(--v4-dim)" : "var(--v4-text)",
                   }}
@@ -1992,8 +2178,11 @@ export function AltplanUploadPanel({
                     id={bestaetigId}
                     type="checkbox"
                     checked={zuordnungGeprueft}
-                    disabled={laeuft || bestaetigt || pruefstatus.hatFehler || ergebnisObj.zustand === "freigegeben"}
-                    onChange={(ev) => setZuordnungGeprueft(ev.target.checked)}
+                    disabled={laeuft || pruefstatus.hatFehler || ergebnisObj.zustand === "freigegeben"}
+                    onChange={(ev) => {
+                      setZuordnungGeprueft(ev.target.checked);
+                      setBestaetigt(false);
+                    }}
                     style={{ width: 20, height: 20, flexShrink: 0 }}
                   />
                   <span>
@@ -2011,7 +2200,7 @@ export function AltplanUploadPanel({
                       alignItems: "center",
                       gap: "var(--v4-abstand-2, 8px)",
                       minHeight: 44,
-                      cursor: laeuft || bestaetigt ? "not-allowed" : "pointer",
+                      cursor: laeuft ? "not-allowed" : "pointer",
                       fontSize: 13,
                       color: "var(--v4-text)",
                     }}
@@ -2020,8 +2209,11 @@ export function AltplanUploadPanel({
                       id={hinweisBestaetigId}
                       type="checkbox"
                       checked={hinweiseGeprueft}
-                      disabled={laeuft || bestaetigt}
-                      onChange={(ev) => setHinweiseGeprueft(ev.target.checked)}
+                      disabled={laeuft}
+                      onChange={(ev) => {
+                        setHinweiseGeprueft(ev.target.checked);
+                        setBestaetigt(false);
+                      }}
                       style={{ width: 20, height: 20, flexShrink: 0 }}
                     />
                     <span>
@@ -2036,13 +2228,15 @@ export function AltplanUploadPanel({
                     <>
                       <Btn
                         kind="primary"
-                        disabled={!zuordnungGeprueft || pruefstatus.hatFehler || (pruefstatus.hatWarnungsPruefbedarf && !hinweiseGeprueft) || laeuft || bestaetigt}
+                        disabled={(!bestaetigt && (!zuordnungGeprueft || (pruefstatus.hatWarnungsPruefbedarf && !hinweiseGeprueft))) || pruefstatus.hatFehler || laeuft}
                         style={TOUCH_STYLE}
-                        aria-label="Zuordnungsvorschau ausdrücklich bestätigen"
+                        aria-label={bestaetigt
+                          ? "Vorschau vorgemerkt — ändern (Auswahl wieder freigeben)"
+                          : "Zuordnung bestätigen (lokal vormerken, noch nicht serverseitig gespeichert)"}
                         onClick={aufZuordnungBestaetigen}
                       >
                         <Icon n={bestaetigt ? "kreis-haken" : "haken"} size={16} />
-                        <span>{bestaetigt ? "Vorschau bestätigt" : "Zuordnung bestätigen"}</span>
+                        <span>{bestaetigt ? "Vorschau vorgemerkt — ändern" : "Zuordnung bestätigen"}</span>
                       </Btn>
                       <Btn
                         kind="plain"
@@ -2056,27 +2250,17 @@ export function AltplanUploadPanel({
                       </Btn>
                     </>
                   )}
-                  {ergebnisObj.zustand === "freigegeben" && (
-                    <Btn
-                      kind="plain"
-                      disabled={!kannUebernommen}
-                      style={TOUCH_STYLE}
-                      aria-label="Vorschau abschließen & Upload löschen (Originaldatei sofort entfernen, kein Produktivplan geändert)"
-                      onClick={aufUebernommen}
-                    >
-                      <Icon n="kreis-haken" size={16} />
-                      <span>Vorschau abschließen &amp; Upload löschen</span>
-                    </Btn>
-                  )}
                   <Btn
                     kind="quiet"
                     disabled={laeuft}
                     style={TOUCH_STYLE}
-                    aria-label="Verwerfen: Entwurf und Datei sofort löschen"
+                    aria-label={ergebnisObj.zustand === "freigegeben"
+                      ? "Upload verwerfen: Entwurf und Originaldatei sofort löschen"
+                      : "Verwerfen: Entwurf und Datei sofort löschen"}
                     onClick={aufVerwerfen}
                   >
                     <Icon n="x" size={16} />
-                    <span>Verwerfen</span>
+                    <span>{ergebnisObj.zustand === "freigegeben" ? "Upload verwerfen" : "Verwerfen"}</span>
                   </Btn>
                 </div>
 
@@ -2103,10 +2287,10 @@ export function AltplanUploadPanel({
                         </p>
                         <Btn
                           kind="primary"
-                          disabled={!kannUebernommen}
+                          disabled={!lokalBereit || !ergebnisObj || ergebnisObj.zustand !== "freigegeben" || !entwurfBereinigungOffen || laeuft}
                           style={TOUCH_STYLE}
                           aria-label="Originaldatei jetzt löschen (nur Bereinigung, kein zweiter Import)"
-                          onClick={aufUebernommen}
+                          onClick={aufBereinigungNachholen}
                         >
                           <Icon n="x" size={16} />
                           <span>Originaldatei jetzt löschen</span>
@@ -2129,11 +2313,11 @@ export function AltplanUploadPanel({
                             kind="primary"
                             disabled={!kannEntwurfSpeichern}
                             style={TOUCH_STYLE}
-                            aria-label="Als Entwurf speichern (nicht veröffentlicht)"
+                            aria-label="Als Entwurf übernehmen (nicht veröffentlicht)"
                             onClick={aufEntwurfSpeichern}
                           >
                             <Icon n="haken" size={16} />
-                            <span>Als Entwurf speichern</span>
+                            <span>Als Entwurf übernehmen</span>
                           </Btn>
                         </div>
 
@@ -2177,7 +2361,9 @@ export function AltplanUploadPanel({
                               <div style={{ display: "grid", gap: "var(--v4-abstand-2, 8px)" }}>
                                 <strong style={{ fontSize: 13 }}>Personenzuordnung (nur vorhandene aktive Personen)</strong>
                                 {entwurfPersonEintraege.map((op) => {
-                                  const aktuellerWert = Object.hasOwn(entwurfPersonen, op.schluessel) ? entwurfPersonen[op.schluessel] : "";
+                                  const aktuellerWert = Object.hasOwn(entwurfPersonen, op.schluessel)
+                                    ? entwurfPersonen[op.schluessel]
+                                    : (Object.hasOwn(sammelZuordnung, op.schluessel) ? sammelZuordnung[op.schluessel] : "");
                                   const kandidaten = Array.isArray(op.kandidatenIds) && op.kandidatenIds.length > 0
                                     ? aktivePersonenOptionen.filter((p) => op.kandidatenIds.includes(p.id))
                                     : aktivePersonenOptionen;
@@ -2214,6 +2400,74 @@ export function AltplanUploadPanel({
                                     </label>
                                   );
                                 })}
+                              </div>
+                            )}
+                            {entwurfDienstEintraege.length > 0 && (
+                              <div data-altplan-dienst-zuordnung style={BEFUND_BOX_STYLE}>
+                                <strong>Dienstzuordnung (nur vorhandene Dienstarten)</strong>
+                                {entwurfDienstEintraege.map((od) => {
+                                  const aktuellerWert = Object.hasOwn(entwurfDienste, od.schluessel)
+                                    ? entwurfDienste[od.schluessel]
+                                    : (od.zugeordnet || "");
+                                  return (
+                                    <label key={od.schluessel} style={SELECT_LABEL_STYLE}>
+                                      <span>
+                                        Kürzel <code>{od.quellCode || od.schluessel}</code> ({od.art}, {sichereAnzahl(od.anzahl)}×)
+                                        {od.quelle === "gespeichert" ? " — gespeicherte Vorlage" : ""}
+                                      </span>
+                                      <select
+                                        className="inp"
+                                        style={INPUT_TOUCH_STYLE}
+                                        value={aktuellerWert}
+                                        disabled={laeuft}
+                                        aria-label={`Dienstzuordnung für ${od.quellCode || od.schluessel}`}
+                                        onChange={(ev) => {
+                                          const val = ev.target.value;
+                                          setEntwurfDienste((alt) => {
+                                            const neu = { ...alt };
+                                            if (val) neu[od.schluessel] = val;
+                                            else delete neu[od.schluessel];
+                                            return neu;
+                                          });
+                                          setEntwurfVorschauVeraltet(true);
+                                          setEntwurfHinweiseBestaetigt(false);
+                                        }}
+                                      >
+                                        <option value="">Bitte wählen …</option>
+                                        <option value="ueberspringen">Bewusst überspringen</option>
+                                        <option value="-">Als dienstfrei behandeln (-)</option>
+                                        {aktiveDiensteOptionen.map((d) => (
+                                          <option key={d.id} value={d.id}>{d.label}</option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {konflikteAbgeschnitten && (
+                              <div data-altplan-konflikt-pauschal style={BEFUND_BOX_STYLE}>
+                                <label style={SELECT_LABEL_STYLE}>
+                                  <span>
+                                    Mehr als 200 Konflikte ({sichereAnzahl(entwurfVorschau.konflikteGesamt)} gesamt) — pauschale Konfliktlösung wählen
+                                  </span>
+                                  <select
+                                    className="inp"
+                                    style={INPUT_TOUCH_STYLE}
+                                    value={konfliktPauschal}
+                                    disabled={laeuft}
+                                    aria-label="Pauschale Konfliktentscheidung für alle abgeschnittenen Konflikte"
+                                    onChange={(ev) => {
+                                      setKonfliktPauschal(ev.target.value);
+                                      setEntwurfVorschauVeraltet(true);
+                                      setEntwurfHinweiseBestaetigt(false);
+                                    }}
+                                  >
+                                    <option value="">Einzelentscheidungen / Standardmodus nutzen</option>
+                                    <option value="vorhandene_behalten">Vorhandene Einträge behalten</option>
+                                    <option value="alle_uebernehmen">Alle offenen Entwürfe übernehmen (geschützte bleiben unverändert)</option>
+                                  </select>
+                                </label>
                               </div>
                             )}
                             {Array.isArray(entwurfVorschau.konflikte) && entwurfVorschau.konflikte.length > 0 && (

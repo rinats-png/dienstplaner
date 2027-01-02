@@ -252,11 +252,11 @@ function pruefeVersion(ym, v) {
   return null;
 }
 
-function pruefeEntwurf(ym, e) {
+function pruefeEntwurf(ym, e, hatVeroeffentlichung = true) {
   const wo = `Entwurf ${ym}`;
   if (!istObjekt(e) || !nurFelder(e, ENTWURF_FELDER)) return `${wo}: unbekannte Felder oder keine Angabe.`;
   if (!ENTWURF_STATUS.includes(e.status)) return `${wo}: Status unbekannt.`;
-  if (!ganz(e.basisVersion, 1)) return `${wo}: Basisversion ab 1.`;
+  if (!ganz(e.basisVersion, hatVeroeffentlichung ? 1 : 0)) return hatVeroeffentlichung ? `${wo}: Basisversion ab 1.` : `${wo}: Basisversion ab 0.`;
   if (typeof e.entwurf !== "string" || !HASH.test(e.entwurf)) return `${wo}: Entwurf als sha256.`;
   if (!gueltigeZeitstempel(e.geaendertAm)) return `${wo}: Zeitpunkt ungültig.`;
   if (e.zurPruefung !== null && e.zurPruefung !== undefined) {
@@ -298,7 +298,9 @@ export function pruefeEntwurfsmodell(m) {
     if (!istObjekt(m[feld])) return `Entwurfsmodell: ${feld} ist kein Objekt.`;
     for (const [ym, v] of Object.entries(m[feld])) {
       if (!MONAT.test(ym)) return `Entwurfsmodell: ${feld} mit Monat „${String(ym).slice(0, 12)}“ (JJJJ-MM).`;
-      const g = pruef(ym, v);
+      const hatVeroeffentlichung = feld !== "entwuerfe"
+        || (istObjekt(m.veroeffentlichung) && hat(m.veroeffentlichung, ym));
+      const g = pruef(ym, v, hatVeroeffentlichung);
       if (g) return g;
     }
   }

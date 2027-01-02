@@ -818,9 +818,13 @@ describe("P34-W01: POST /api/altplan-upload Sidecar-Verdrahtung (lokalModus)", (
     expect(fr.http).toBe(200);
     expect(fr.daten.zustand).toBe("freigegeben");
     const ue = await anfrage(hTest, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.lt });
-    expect(ue.http).toBe(200);
-    expect(ue.daten).toMatchObject({ id, zustand: "verworfen", grund: "uebernommen", ablauf: null });
+    expect(ue.http).toBe(422);
+    expect(ue.daten.code).toBe("ENTWURF_UEBERNAHME_ERFORDERLICH");
     const k = speicher.schluessel("f7b:").find((s) => s.endsWith(`:${id}`));
+    expect(speicher.roh(k).bytes).not.toBeNull();
+    const vw = await anfrage(hTest, `/api/altplan-upload/${id}/verwerfen`, { methode: "POST", token: T.lt });
+    expect(vw.http).toBe(200);
+    expect(vw.daten).toMatchObject({ id, zustand: "verworfen", grund: "abbruch", ablauf: null });
     expect(speicher.roh(k).bytes).toBeNull();
     expect((await anfrage(uploadMod.default, `/api/altplan-upload/${id}/freigeben`, { methode: "POST", token: T.lt })).http).toBe(404);
     expect((await anfrage(uploadMod.default, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.lt })).http).toBe(404);
