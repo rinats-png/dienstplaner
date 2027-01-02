@@ -11,15 +11,17 @@
    SHA-256-verifizierte Unterlagenfassung über server/lib/betreiber-freigaben.mjs
    (FREIGEGEBENE_UNTERLAGEN / CENTRIC_FREIGEGEBENE_UNTERLAGEN) freigegeben und
    CENTRIC_VERTRAGSDATEN eingeschaltet ist. Globaler/einzelner Not-Aus schließt sofort.
-   Die Kündigung ändert den Vertragsstatus NICHT (das tut der Betreiber, vertragsstatus.mjs); nichts wird versendet,
-   gesperrt oder gelöscht.
+   Die reine Bibliotheksfunktion `kuendigen`/`kuendigungZuruecknehmen` verändert die Annahmekette;
+   `vertragsstatusFuerErklaerung` synchronisiert Eingang und Rücknahme mit dem getrennten
+   `vertragsstatus.mjs`-Hashketten-Modell (`aktiv ↔ gekuendigt`). Nichts wird versendet oder gelöscht.
 
    Ablage: Betreiberablage unter `vertragsannahme:<raum>:<betrieb>`, nicht im Betriebsbestand.
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
 import { kuendigungZum, monatsendeVereinbart } from "./vertragslaufzeit.mjs";
-import { vertragPruefen } from "./vertragsstatus.mjs";
+import { vertragPruefen, statusWechseln } from "./vertragsstatus.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 import { freigabeWert, freigabeMeta, freigabeAktiviertAm } from "./betreiber-freigaben-leser.mjs";
 import {
   istFreigabeNotAus,
@@ -415,6 +417,8 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
     return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender, ungekündigter Vertrag erfasst.");
   if (!vertragPruefen(vertrag).ok)
     return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (vertrag.status === "gekuendigt")
+    return absage("SCHON_GEKUENDIGT", "Die Kündigung ist schon erklärt.");
   if (vertrag.status !== "aktiv")
     return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender, ungekündigter Vertrag erfasst.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
@@ -439,6 +443,60 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
   const eintrag = { art: "kuendigung", am, person, fassung: null, dokumente: [], wirksamZum: k && k.ok ? k.wirksamZum : null };
   if (maxZurueckNr > 0) eintrag.nachRuecknahmeNr = maxZurueckNr;
   return { ok: true, kette: anhaengen(kette, eintrag) };
+}
+
+/**
+ * § 11: Synchronisiert eine digitale Kündigung oder Kündigungsrücknahme aus der
+ * Annahmekette (`vertragsannahme`) in die getrennte `vertragsstatus`-Hashkette
+ * (`aktiv ↔ gekuendigt`) mit echtem Eingangsdatum (Europe/Berlin) und wirksamem Enddatum.
+ * Rein und idempotent; bei fehlendem `wirksamZum` oder bereits passendem Status erfolgt keine Änderung.
+ */
+export function vertragsstatusFuerErklaerung(vertrag, kette, { aktion, am, heute, durch }) {
+  if (!vertrag) return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender Vertrag erfasst.");
+  if (!vertragPruefen(vertrag).ok) return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (!kettePruefen(kette)) return absage("VERTRAG_UNGUELTIG", "Die gespeicherte Kette ist nicht unversehrt.", 503);
+  if (!zeitstempelGueltig(am) || !tagGueltig(heute)) return absage("DATUM", "Kein gültiges Datum.", 422);
+  const eingangTag = TAG.test(am) ? am : betriebstag(new Date(am));
+  if (aktion === "kuendigen") {
+    const offen = offeneKuendigung(kette, vertrag, heute);
+    if (!offen || offen.art !== "kuendigung" || !tagGueltig(offen.wirksamZum)) {
+      return { ok: true, geaendert: false, vertrag };
+    }
+    const offenTag = TAG.test(offen.am) ? offen.am : betriebstag(new Date(offen.am));
+    if (vertrag.status === "gekuendigt" && vertrag.vertragsendeAm === offen.wirksamZum) {
+      return { ok: true, geaendert: false, vertrag };
+    }
+    if (vertrag.status !== "aktiv") {
+      return absage("UEBERGANG", `Kündigungsstatus lässt sich aus „${vertrag.status}“ nicht synchronisieren.`, 409);
+    }
+    const r = statusWechseln(vertrag, {
+      nach: "gekuendigt",
+      am: offenTag,
+      heute,
+      durch,
+      vertragsendeAm: offen.wirksamZum,
+      vermerk: "Digitale Kuendigung durch Leitung eingegangen",
+    });
+    return r.ok ? { ok: true, geaendert: true, vertrag: r.vertrag } : r;
+  }
+  if (aktion === "kuendigungZuruecknehmen") {
+    if (vertrag.status === "aktiv") return { ok: true, geaendert: false, vertrag };
+    if (vertrag.status !== "gekuendigt") {
+      return absage("UEBERGANG", `Kündigungsrücknahme lässt sich aus „${vertrag.status}“ nicht synchronisieren.`, 409);
+    }
+    if (typeof vertrag.vertragsendeAm === "string" && heute >= vertrag.vertragsendeAm) {
+      return absage("STICHTAG_ERREICHT", "Das Vertragsende ist bereits erreicht; die Kündigung kann nicht mehr zurückgenommen werden.");
+    }
+    const r = statusWechseln(vertrag, {
+      nach: "aktiv",
+      am: eingangTag,
+      heute,
+      durch,
+      vermerk: "Digitale Kuendigungsruecknahme eingegangen",
+    });
+    return r.ok ? { ok: true, geaendert: true, vertrag: r.vertrag } : r;
+  }
+  return { ok: true, geaendert: false, vertrag };
 }
 
 const schluessel = (raum, mandantId) => `vertragsannahme:${vertragSchluessel(raum, mandantId).slice("vertrag:".length)}`;

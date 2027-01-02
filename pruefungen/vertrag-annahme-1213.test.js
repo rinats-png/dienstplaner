@@ -138,7 +138,7 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     expect((await senden(t, { ...zustimmen, preisversion })).code).toBe("SCHON_ANGENOMMEN");
     expect((await holen(t)).historie).toHaveLength(1);
   });
-  it("Kündigung: nur beim aktiven Vertrag, einmal, ändert den Status nicht; der Betreiber sieht sie ohne Personenkennung", async () => {
+  it("Kündigung: nur beim aktiven Vertrag, einmal, synchronisiert den Vertragsstatus (§ 11); der Betreiber sieht sie ohne Personenkennung", async () => {
     offen(); await raumAnlegen("va-r");
     const t = await leitung("va-r");
     expect((await senden(t, kuendigen)).code).toBe("KEIN_LAUFENDER_VERTRAG");
@@ -149,7 +149,8 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     expect(r.status, r.roh).toBe(200);
     expect(r.historie[0]).toMatchObject({ art: "kuendigung", wirksamZum: "2026-12-31" });
     expect((await senden(t, kuendigen)).code).toBe("SCHON_GEKUENDIGT");
-    expect((await VA.vertragLesen(laden(), "va-r", "m1", { mitAnker: true })).vertrag.status).toBe("aktiv");
+    expect((await VA.vertragLesen(laden(), "va-r", "m1", { mitAnker: true })).vertrag)
+      .toMatchObject({ status: "gekuendigt", kuendigungAm: "2026-12-06", vertragsendeAm: "2026-12-31" });
     const b = await betreiber("va-r");
     const e = await anfrage("/api/vertraege?raum=va-r&mandantId=m1", { methode: "GET", token: b.t });
     expect(e.erklaerungen).toEqual([{ nr: 1, art: "kuendigung", am: r.historie[0].am, fassung: null, wirksamZum: "2026-12-31" }]);
@@ -179,14 +180,14 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     });
     const nach = await senden(t, kuendigen);
     expect(nach.vertrag).toEqual({
-      status: "aktiv", kuendigungMoeglich: false, ruecknahmeMoeglich: true, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31",
+      status: "gekuendigt", kuendigungMoeglich: false, ruecknahmeMoeglich: true, kuendigungZum: null, kuendigungGrund: null, offeneKuendigung: true, offeneKuendigungZum: "2026-12-31",
     });
     expect(VM.offeneKuendigung(nach.historie, v, "2026-12-06")).toMatchObject({ art: "kuendigung", wirksamZum: "2026-12-31" });
     expect(VM.offeneKuendigung(nach.historie, v, "2027-01-01")).toBeNull();
     const vZurueck = { ...v, historie: [...v.historie, { nr: 3, von: "gekuendigt", nach: "aktiv", am: "2026-12-07T09:00:00.000Z" }] };
     expect(VM.offeneKuendigung(nach.historie, vZurueck, "2026-12-08")).toBeNull();
   });
-  it("W47: Kündigungsrücknahme — Kündigen → Zurücknehmen → erneut Kündigen, Hashkette intakt, Vertragsstatus unverändert", async () => {
+  it("W47: Kündigungsrücknahme — Kündigen → Zurücknehmen → erneut Kündigen, Hashkette intakt, Vertragsstatus synchronisiert (§ 11)", async () => {
     offen(); await raumAnlegen("va-r");
     const t = await leitung("va-r");
     let v = VS.vertragAnlegen({ raum: "va-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
@@ -231,10 +232,13 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     const k2 = await senden(t, kuendigen);
     expect(k2.status, k2.roh).toBe(200);
     expect(k2.historie).toHaveLength(3);
-    expect(k2.historie[2]).toMatchObject({ nr: 3, art: "kuendigung", wirksamZum: "2026-12-31" });
+    expect(k2.historie[2]).toMatchObject({ nr: 3, art: "kuendigung", wirksamZum: "2026-12-31", nachRuecknahmeNr: 4 });
     expect(k2.vertrag.offeneKuendigung).toBe(true);
     expect(k2.vertrag.ruecknahmeMoeglich).toBe(true);
+    expect(k2.vertrag.status).toBe("gekuendigt");
     expect(VM.kettePruefen(k2.historie)).toBe(true);
+    expect((await VA.vertragLesen(laden(), "va-r", "m1", { mitAnker: true })).vertrag)
+      .toMatchObject({ status: "gekuendigt", kuendigungAm: "2026-12-06", vertragsendeAm: "2026-12-31" });
 
     // Betreiber sieht alle drei Erklärungen ohne Personenkennung
     const b = await betreiber("va-r");
@@ -267,5 +271,26 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-31", vertrag: vEnde, vertretungsberechtigt: true }).status).toBe(409);
     vEnde = VS.statusWechseln(vEnde, { nach: "vertragsende", am: "2026-12-31", heute: "2026-12-31", durch: "betreiber-x" }).vertrag;
     expect(VM.kuendigungZuruecknehmen(k2.historie, { person: "l1", am: JETZT, heute: "2026-12-31", vertrag: vEnde, vertretungsberechtigt: true }).status).toBe(409);
+  });
+
+  it("§ 11: vertragsstatusFuerErklaerung synchronisiert idempotent und speist kuendigungsVorgangId", () => {
+    let v = VS.vertragAnlegen({ raum: "va-sync", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
+    v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
+    const k1 = VM.kuendigen([], { person: "l1", am: "2026-12-06T09:00:00.000Z", heute: "2026-12-06", vertrag: v, jahresAb: null, vertretungsberechtigt: true });
+    expect(k1.ok).toBe(true);
+    const s1 = VM.vertragsstatusFuerErklaerung(v, k1.kette, { aktion: "kuendigen", am: "2026-12-06T09:00:00.000Z", heute: "2026-12-06", durch: "leitung-000000000001" });
+    expect(s1.ok).toBe(true);
+    expect(s1.geaendert).toBe(true);
+    expect(s1.vertrag).toMatchObject({ status: "gekuendigt", kuendigungAm: "2026-12-06", vertragsendeAm: "2026-12-31" });
+    expect(VS.kuendigungsVorgangId(s1.vertrag)).toMatch(/^k-3-2026-12-06-2026-12-31$/);
+    const s1Wdh = VM.vertragsstatusFuerErklaerung(s1.vertrag, k1.kette, { aktion: "kuendigen", am: "2026-12-06T09:00:00.000Z", heute: "2026-12-06", durch: "leitung-000000000001" });
+    expect(s1Wdh).toMatchObject({ ok: true, geaendert: false });
+    const r1 = VM.kuendigungZuruecknehmen(k1.kette, { person: "l1", am: "2026-12-07T09:00:00.000Z", heute: "2026-12-07", vertrag: s1.vertrag, vertretungsberechtigt: true });
+    expect(r1.ok).toBe(true);
+    const s2 = VM.vertragsstatusFuerErklaerung(s1.vertrag, r1.kette, { aktion: "kuendigungZuruecknehmen", am: "2026-12-07T09:00:00.000Z", heute: "2026-12-07", durch: "leitung-000000000001" });
+    expect(s2.ok).toBe(true);
+    expect(s2.geaendert).toBe(true);
+    expect(s2.vertrag).toMatchObject({ status: "aktiv", kuendigungAm: null, vertragsendeAm: null });
+    expect(VS.kuendigungsVorgangId(s2.vertrag)).toBeNull();
   });
 });

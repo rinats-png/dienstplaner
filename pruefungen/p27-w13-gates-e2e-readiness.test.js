@@ -470,7 +470,7 @@ describe("P27-W13 Teil 3: Vertragsannahme-Kette & Vertragsanker (/api/vertragsun
     expect(ok2.status).toBe(200);
     expect(ok2.json.historie).toHaveLength(2);
     expect(ok2.json.historie[1].vorher).toBe(ok2.json.historie[0].hash);
-    expect(ok2.json.vertrag.status).toBe("aktiv"); // Kündigung aendert Vertragsstatus nicht
+    expect(ok2.json.vertrag.status).toBe("gekuendigt"); // § 11: Kündigung synchronisiert Vertragsstatus
 
     const dupK = await anfrage(daten, "/api/vertragsunterlagen", {
       token: tL,
@@ -484,6 +484,7 @@ describe("P27-W13 Teil 3: Vertragsannahme-Kette & Vertragsanker (/api/vertragsun
       rumpf: { aktion: "kuendigungZuruecknehmen", vertretungsberechtigt: true },
     });
     expect(ok3.status).toBe(200);
+    expect(ok3.json.vertrag.status).toBe("aktiv");
     expect(ok3.json.historie).toHaveLength(3);
     expect(VA_M.kettePruefen(ok3.json.historie)).toBe(true);
 

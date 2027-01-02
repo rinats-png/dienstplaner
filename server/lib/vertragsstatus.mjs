@@ -28,6 +28,7 @@ import {
   exportUebergabePruefen,
   pilotBetriebsKontaktePruefen,
 } from "./betriebs-richtlinien.mjs";
+import { EXPORT_BIS_TAG } from "./vertragsfristen.mjs";
 
 export const VERTRAG_FORMAT = 1;
 export const VERTRAG_FORMAT_ERWEITERT = 2;
@@ -1063,6 +1064,211 @@ export function vertragPruefen(v) {
     return { ok: true };
   }
   return f("Aufbau");
+}
+
+const EXPORT_FENSTER_LESEN_ROLLEN = Object.freeze(["leitung", "planer", "betriebsrat", "kunde"]);
+const EXPORT_FENSTER_BERICHT_ROLLEN = Object.freeze(["leitung", "planer", "betriebsrat", "kunde"]);
+const EXPORT_FENSTER_EXPORT_ROLLEN = Object.freeze(["leitung", "kunde"]);
+
+/**
+ * § 12 (Technischer Abgleich § 4): Zentrale, reine Zugriffsentscheidung nach Vertragsende.
+ * Prüft Zielbetrieb, Rolle, fachlichen Zweck, Quelle der Berechtigung und Europe/Berlin-Kalendertag.
+ * Trennt sauber zwischen:
+ *   - ausgenommenen Pfaden (Abmeldung, Betreiber, Demo, automatische Server-Sicherung),
+ *   - unlesbarem Vertrag / unlesbarem oder fehlendem Anker (`503 VERTRAG_UNLESBAR`, fail-closed, nie Löschen),
+ *   - fehlendem Altvertrag (`altvertrag_fehlt`),
+ *   - abgeschlossenem Vertrag (`403 VERTRAG_ABGESCHLOSSEN`),
+ *   - zurückgenommener Kündigung / laufendem Vertrag (`laufend`, `kuendigung_zurueckgenommen`),
+ *   - Exportfenster ab Folgetag nach `vertragsendeAm` bis einschließlich `vertragsendeAm + 30 + genehmigteTage`
+ *     (nur individuell berechtigtes Lesen/Exportieren; ein offener Antrag verlängert nichts),
+ *   - abgelaufenem Exportfenster (`403 VERTRAGSENDE_EXPORT_BEENDET`).
+ * Vertragsende und Zahlungsverzug bleiben strikt getrennt.
+ *
+ * @param {{
+ *   vertragLesung?: any,
+ *   raum?: string,
+ *   mandantId?: string,
+ *   rolle?: string,
+ *   zweck?: string,
+ *   quelle?: string,
+ *   heute?: string,
+ *   nurSicherung?: boolean,
+ *   demo?: boolean,
+ *   sonderZugang?: boolean,
+ *   exportBerechtigt?: boolean,
+ *   schalterAn?: boolean,
+ * }} eingabe
+ */
+export function vertragszugriffPruefen(eingabe) {
+  const a = objekt(eingabe) ? eingabe : {};
+  const zweck = typeof a.zweck === "string" ? a.zweck : "";
+  const quelle = typeof a.quelle === "string" ? a.quelle : "sitzung";
+  const rolle = typeof a.rolle === "string" ? a.rolle : "";
+  const nurSicherung = a.nurSicherung === true;
+  const demo = a.demo === true;
+  const sonderZugang = a.sonderZugang === true;
+  const schalterAn = a.schalterAn !== false;
+
+  const ok = (fall, extra = {}) => ({
+    erlaubt: true,
+    status: 200,
+    code: null,
+    grund: null,
+    fall,
+    statusName: null,
+    schreibGesperrt: false,
+    leseUndExportNur: false,
+    vertragsendeAm: null,
+    exportEnde: null,
+    genehmigteTage: 0,
+    ...extra,
+  });
+  const nein = (status, code, grund, fall, extra = {}) => ({
+    erlaubt: false,
+    status,
+    code,
+    grund,
+    fall,
+    statusName: null,
+    schreibGesperrt: true,
+    leseUndExportNur: false,
+    vertragsendeAm: null,
+    exportEnde: null,
+    genehmigteTage: 0,
+    ...extra,
+  });
+
+  if (zweck === "abmelden" || zweck === "betreiber" || zweck === "sicherung_auto"
+    || rolle === "betreiber" || demo) {
+    return ok(zweck === "abmelden" ? "abmelden" : (rolle === "betreiber" || zweck === "betreiber" ? "betreiber" : (demo ? "demo" : "sicherung_auto")));
+  }
+  if (!schalterAn) return ok("schalter_aus");
+
+  const raum = typeof a.raum === "string" ? a.raum : "";
+  const mandantId = typeof a.mandantId === "string" ? a.mandantId : "";
+  if (!kennungGueltig(raum) || !kennungGueltig(mandantId)) {
+    return nein(503, "VERTRAG_UNLESBAR", "Zielbetrieb für die Vertragsprüfung ist nicht eindeutig.", "anker_unlesbar");
+  }
+
+  const lesung = a.vertragLesung;
+  if (!objekt(lesung) || lesung.ok !== true) {
+    return nein(503, "VERTRAG_UNLESBAR", "Der Vertragsstatus oder sein Anker ist nicht lesbar. Es wurden keine weiteren Daten ausgeliefert.", "anker_unlesbar");
+  }
+
+  const v = lesung.vertrag;
+  if (v === null || v === undefined) {
+    return ok("altvertrag_fehlt");
+  }
+
+  if (!vertragPruefen(v).ok || v.raum !== raum || v.mandantId !== mandantId) {
+    return nein(503, "VERTRAG_UNLESBAR", "Der Vertragsdatensatz ist nicht unversehrt oder passt nicht zu diesem Betrieb.", "anker_unlesbar");
+  }
+
+  const statusName = v.status;
+  if (!tagGueltig(a.heute)) {
+    return nein(503, "VERTRAG_UNLESBAR", "Der maßgebliche Kalendertag (Europe/Berlin) ist nicht prüfbar.", "anker_unlesbar", { statusName });
+  }
+  const heute = a.heute;
+
+  if (zweck === "auskunft_selbst" || zweck === "loeschung_recht") {
+    return ok(zweck, { statusName, schreibGesperrt: statusName === "abgeschlossen" });
+  }
+
+  if (statusName === "abgeschlossen") {
+    return nein(403, "VERTRAG_ABGESCHLOSSEN", "Der Vertrag ist abgeschlossen. Es besteht kein Kundenzugriff mehr.", "abgeschlossen", { statusName });
+  }
+
+  if (!VERTRAG_EXPORT_AKTIV_STATUS.includes(statusName)) {
+    const hatRuecknahme = statusName === "aktiv" && Array.isArray(v.historie)
+      && v.historie.some((e) => e && e.von === "gekuendigt" && e.nach === "aktiv");
+    return ok(hatRuecknahme ? "kuendigung_zurueckgenommen" : "laufend", { statusName });
+  }
+
+  const vertragsendeAm = typeof v.vertragsendeAm === "string" && tagGueltig(v.vertragsendeAm) ? v.vertragsendeAm : null;
+  if (!vertragsendeAm) {
+    if (statusName === "gekuendigt" || statusName === "vertragsende") {
+      return nein(503, "VERTRAG_UNLESBAR", "Das Vertragsende ist nicht eindeutig prüfbar.", "anker_unlesbar", { statusName });
+    }
+    return nein(403, "VERTRAGSENDE_EXPORT_BEENDET", "Dieser Vertrag befindet sich ohne gültiges Exportfenster in der Abwicklung.", "abwicklung_ohne_ende", { statusName });
+  }
+
+  const genehmigteTage = genehmigteExportVerlaengerungTage(v);
+  const endeMs = Date.parse(`${vertragsendeAm}T00:00:00Z`);
+  const exportEndeDate = new Date(endeMs + (EXPORT_BIS_TAG + genehmigteTage) * 86400000);
+  if (exportEndeDate.getUTCFullYear() > 9999) {
+    return nein(503, "VERTRAG_UNLESBAR", "Die Exportfrist ist nicht prüfbar.", "anker_unlesbar", { statusName, vertragsendeAm });
+  }
+  const exportEnde = exportEndeDate.toISOString().slice(0, 10);
+
+  if (heute <= vertragsendeAm) {
+    return ok("gekuendigt_aktiv", { statusName, vertragsendeAm, exportEnde, genehmigteTage });
+  }
+
+  if (heute > exportEnde) {
+    return nein(
+      403,
+      "VERTRAGSENDE_EXPORT_BEENDET",
+      "Der Vertrag und die Exportfrist sind beendet. Es werden keine weiteren Kundendaten ausgeliefert.",
+      "export_beendet",
+      { statusName, vertragsendeAm, exportEnde, genehmigteTage },
+    );
+  }
+
+  if (zweck === "schreiben") {
+    return nein(
+      403,
+      "VERTRAGSENDE_NUR_LESEN",
+      "Der Vertrag ist beendet. Eine Exportfrist berechtigt nicht zur Bearbeitung.",
+      "export_fenster",
+      { statusName, leseUndExportNur: true, vertragsendeAm, exportEnde, genehmigteTage },
+    );
+  }
+  if (zweck === "feed" || quelle === "feed") {
+    return nein(
+      403,
+      "VERTRAGSENDE_NUR_LESEN",
+      "Der Vertrag ist beendet. Automatisierte Kalender-Feeds werden nach dem Vertragsende nicht mehr ausgeliefert.",
+      "export_fenster",
+      { statusName, leseUndExportNur: true, vertragsendeAm, exportEnde, genehmigteTage },
+    );
+  }
+  if (sonderZugang) {
+    return nein(
+      403,
+      "VERTRAGSENDE_NUR_LESEN",
+      "Nach dem Vertragsende sind Sonderzugänge im Exportfenster gesperrt.",
+      "export_fenster",
+      { statusName, leseUndExportNur: true, vertragsendeAm, exportEnde, genehmigteTage },
+    );
+  }
+
+  const explizitExport = typeof a.exportBerechtigt === "boolean" ? a.exportBerechtigt : null;
+  let darfImFenster = false;
+  if (nurSicherung && quelle === "sicherungsschluessel" && zweck === "export") {
+    darfImFenster = explizitExport !== false;
+  } else if (quelle === "sitzung") {
+    if (zweck === "lesen") darfImFenster = EXPORT_FENSTER_LESEN_ROLLEN.includes(rolle);
+    else if (zweck === "bericht") darfImFenster = EXPORT_FENSTER_BERICHT_ROLLEN.includes(rolle);
+    else if (zweck === "export") darfImFenster = explizitExport !== false && EXPORT_FENSTER_EXPORT_ROLLEN.includes(rolle);
+  }
+  if (!darfImFenster) {
+    return nein(
+      403,
+      "VERTRAGSENDE_NUR_LESEN",
+      "Nach dem Vertragsende sind nur individuell berechtigte Lese- und Exportzugriffe im Exportfenster zulässig.",
+      "export_fenster",
+      { statusName, leseUndExportNur: true, vertragsendeAm, exportEnde, genehmigteTage },
+    );
+  }
+
+  return ok("export_fenster", {
+    statusName,
+    schreibGesperrt: true,
+    leseUndExportNur: true,
+    vertragsendeAm,
+    exportEnde,
+    genehmigteTage,
+  });
 }
 
 /** Was folgt aus dem Stand? Nie eine Löschung. */

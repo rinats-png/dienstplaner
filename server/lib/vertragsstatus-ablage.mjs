@@ -10,7 +10,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { constants } from "node:fs";
 import { lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { vertragPruefen, kennungNormalisieren } from "./vertragsstatus.mjs";
+import { vertragPruefen, kennungNormalisieren, vertragszugriffPruefen } from "./vertragsstatus.mjs";
 
 const TEIL = /^[A-Za-z0-9._-]{1,120}$/;
 const PRAEFIX = "vertrag:";
@@ -503,4 +503,59 @@ export async function vertraegeAuflisten(store, opt = {}) {
     }
   }
   return { vertraege: vertraege.sort((a, b) => `${a.raum}/${a.mandantId}`.localeCompare(`${b.raum}/${b.mandantId}`)), unlesbar };
+}
+
+/**
+ * § 12: Lädt den Vertragsstand (mit externer Ankerprüfung) und trifft die zentrale
+ * Zugriffsentscheidung nach Vertragsende. Gibt `vertragLesung` zurück, damit Aufrufer
+ * denselben gelesenen Stand wiederverwenden können ohne doppelt zu lesen.
+ * @param {any} store
+ * @param {{
+ *   raum?: string,
+ *   mandantId?: string,
+ *   rolle?: string,
+ *   zweck: string,
+ *   quelle?: string,
+ *   heute?: string,
+ *   nurSicherung?: boolean,
+ *   demo?: boolean,
+ *   sonderZugang?: boolean,
+ *   exportBerechtigt?: boolean,
+ *   schalterAn?: boolean,
+ *   mitAnker?: boolean,
+ *   ankerPfad?: string,
+ *   zustandVerz?: string,
+ *   pfeffer?: string,
+ * }} a
+ */
+export async function vertragszugriffLaden(store, a) {
+  const schalterAn = a && a.schalterAn !== false;
+  const ausgenommen = !a || a.zweck === "abmelden" || a.zweck === "betreiber"
+    || a.zweck === "sicherung_auto" || a.rolle === "betreiber" || a.demo === true;
+  if (ausgenommen || !schalterAn) {
+    return {
+      ...vertragszugriffPruefen({ ...a, schalterAn, vertragLesung: null }),
+      vertragLesung: null,
+    };
+  }
+  try {
+    vertragSchluessel(a.raum, a.mandantId);
+  } catch {
+    const vertragLesung = { ok: false, grund: "Kennung" };
+    return {
+      ...vertragszugriffPruefen({ ...a, schalterAn: true, vertragLesung }),
+      vertragLesung,
+    };
+  }
+  const opt = {
+    mitAnker: a.mitAnker !== false,
+    ...(a.ankerPfad ? { ankerPfad: a.ankerPfad } : {}),
+    ...(a.zustandVerz ? { zustandVerz: a.zustandVerz } : {}),
+    ...(a.pfeffer !== undefined ? { pfeffer: a.pfeffer } : {}),
+  };
+  const vertragLesung = await vertragLesen(store, a.raum, a.mandantId, opt);
+  return {
+    ...vertragszugriffPruefen({ ...a, schalterAn: true, vertragLesung }),
+    vertragLesung,
+  };
 }

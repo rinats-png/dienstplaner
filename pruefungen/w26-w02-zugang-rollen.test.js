@@ -438,6 +438,10 @@ describe("08.01, 08.02, 08.04 und 69 (2FA fail-closed)", () => {
       const rEscMail = await call(zustellungHandler, "/zustellung/mailbestaetigung", { token: TOK.escMaToLt });
       expect(rEscMail.status).toBe(401);
       expect(rEscMail.json?.zweifaktor).toBe("neu-anmelden");
+
+      const rEscStatus = await call(zustellungHandler, "/zustellung/status", { token: TOK.escMaToLt });
+      expect(rEscStatus.status).toBe(401);
+      expect(rEscStatus.json?.zweifaktor).toBe("neu-anmelden");
     } finally {
       delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
     }

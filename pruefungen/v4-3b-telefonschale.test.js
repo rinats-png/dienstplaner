@@ -547,7 +547,115 @@ function rueckgerechnetMobil() {
       + '              {!gemeldet && !gleich && a.personId !== ich.id && <TauschVorwarnung m={m} ich={ich} oben={9}',
     ],
   ];
+  /* § 15: E-Mail-Bestätigung in MobilSchale/MMehr für persönlichen BR lesbar, Demo/ohne Person gegated, Input-Key (1:1-Rückrechnung, SHA-256-Sperre bleibt aktiv). */
+  const NACHTRAG_S15_MAILBEST = [
+    [
+      'import { darf, nurPruefzugang } from "../lib/berechtigung.js";\n'
+      + 'import { ohnePersonenbezug } from "../lib/tour.js";',
+      'import { darf } from "../lib/berechtigung.js";',
+    ],
+    [
+      'export function MMehr({ sitz, akt, oeffnen, aufRechner }) {\n'
+      + '  const m = sitz.mandant, p = sitz.person;\n'
+      + '  const zugangInfo = (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()) || null;\n'
+      + '  const istPruefzugang = nurPruefzugang(sitz) || !!(zugangInfo && zugangInfo.rolle === "betriebsrat") || !!(sitz && sitz.zugangRolle === "betriebsrat");\n'
+      + '  const istDemo = !!(sitz && sitz.demo === true) || !!(zugangInfo && zugangInfo.demo === true);\n'
+      + '  const zugangOhnePerson = !!zugangInfo && (zugangInfo.person === null || zugangInfo.person === undefined || zugangInfo.person === "");\n'
+      + '  const kannMailBestaetigung = !!m && sitz.rolle !== "betreiber" && !istDemo && !ohnePersonenbezug(sitz) && !zugangOhnePerson;\n'
+      + '  const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;\n'
+      + '  const nachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))',
+      'export function MMehr({ sitz, akt, oeffnen, aufRechner }) {\n'
+      + '  const m = sitz.mandant, p = sitz.person;\n'
+      + '  const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;\n'
+      + '  const nachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))',
+    ],
+    [
+      '          (!istPruefzugang || kannMailBestaetigung) && { key: "melden", icon: "glocke", ton: "blau",\n'
+      + '            titel: istPruefzugang ? "E-Mail-Bestätigung" : "Benachrichtigungen",\n'
+      + '            unten: istPruefzugang ? "Eigene E-Mail-Adresse bestätigen" : "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },',
+      '          { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },',
+    ],
+    [
+      '  const m = sitz.mandant, p = sitz.person;\n'
+      + '  const zugangInfo = (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()) || null;\n'
+      + '  const istPruefzugang = nurPruefzugang(sitz) || !!(zugangInfo && zugangInfo.rolle === "betriebsrat") || !!(sitz && sitz.zugangRolle === "betriebsrat");\n'
+      + '  const istDemo = !!(sitz && sitz.demo === true) || !!(zugangInfo && zugangInfo.demo === true);\n'
+      + '  const zugangOhnePerson = !!zugangInfo && (zugangInfo.person === null || zugangInfo.person === undefined || zugangInfo.person === "");\n'
+      + '  const kannMailBestaetigung = !!m && sitz.rolle !== "betreiber" && !istDemo && !ohnePersonenbezug(sitz) && !zugangOhnePerson;\n'
+      + '  const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;\n'
+      + '  const oeffnen = (was) => setBlatt(was);',
+      '  const m = sitz.mandant, p = sitz.person;\n'
+      + '  const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;\n'
+      + '  const oeffnen = (was) => setBlatt(was);',
+    ],
+    [
+      '      <MBlatt offen={blatt === "melden" && (!istPruefzugang || kannMailBestaetigung)} onClose={() => setBlatt(null)} titel={istPruefzugang ? "E-Mail-Bestätigung" : "Benachrichtigungen"}>\n'
+      + '        {!istPruefzugang && (<>\n'
+      + '        <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, marginBottom: 20 }}>',
+      '      <MBlatt offen={blatt === "melden"} onClose={() => setBlatt(null)} titel="Benachrichtigungen">\n'
+      + '        <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, marginBottom: 20 }}>',
+    ],
+    [
+      '        </MKarte>\n'
+      + '        </>)}\n'
+      + '\n'
+      + '        {/* E-Mail-Adresse */}',
+      '        </MKarte>\n'
+      + '\n'
+      + '        {/* E-Mail-Adresse */}',
+    ],
+    [
+      '          <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 12, lineHeight: 1.5 }}>\n'
+      + '            {istPruefzugang\n'
+      + '              ? (p.email ? `Hinterlegte Adresse: ${p.email}` : "Es ist keine E-Mail-Adresse hinterlegt.")\n'
+      + '              : (p.email ? "Entscheidungen zu deinen Anträgen gehen hierhin."\n'
+      + '                : "Ohne Adresse bekommst du keine E-Mails. Das ist in Ordnung — im Postfach steht alles.")}\n'
+      + '          </div>\n'
+      + '          {!istPruefzugang && (\n'
+      + '          <input key={`${p.id || ""}|${p.email || ""}`} type="email" aria-label="E-Mail-Adresse" defaultValue={p.email || ""} placeholder="name@betrieb.de"\n'
+      + '            onBlur={(e) => { const w = e.target.value.trim();\n'
+      + '              if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }\n'
+      + '              if ((p.email || "") !== w) akt.setzeAnmeldeadresse(w); }}\n'
+      + '            style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",\n'
+      + '              border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",\n'
+      + '              background: C.bg, color: C.text, minHeight: 48 }} />\n'
+      + '          )}\n'
+      + '          {kannMailBestaetigung && <MailBestaetigung email={p.email || ""} />}\n'
+      + '        </MKarte>\n'
+      + '\n'
+      + '        {!istPruefzugang && (<>\n'
+      + '        {/* Je Art getrennt */}',
+      '          <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 12, lineHeight: 1.5 }}>\n'
+      + '            {p.email ? "Entscheidungen zu deinen Anträgen gehen hierhin."\n'
+      + '              : "Ohne Adresse bekommst du keine E-Mails. Das ist in Ordnung — im Postfach steht alles."}\n'
+      + '          </div>\n'
+      + '          <input type="email" aria-label="E-Mail-Adresse" defaultValue={p.email || ""} placeholder="name@betrieb.de"\n'
+      + '            onBlur={(e) => { const w = e.target.value.trim();\n'
+      + '              if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }\n'
+      + '              if ((p.email || "") !== w) akt.setzeAnmeldeadresse(w); }}\n'
+      + '            style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",\n'
+      + '              border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",\n'
+      + '              background: C.bg, color: C.text, minHeight: 48 }} />\n'
+      + '          <MailBestaetigung email={p.email || ""} />\n'
+      + '        </MKarte>\n'
+      + '\n'
+      + '        {/* Je Art getrennt */}',
+    ],
+    [
+      '            </MKarte>);\n'
+      + '        })}\n'
+      + '        </>)}\n'
+      + '      </MBlatt>',
+      '            </MKarte>);\n'
+      + '        })}\n'
+      + '      </MBlatt>',
+    ],
+  ];
   let rohMobil = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_S15_MAILBEST) {
+    if (rohMobil.split(neu).length !== 2) throw new Error("Nachtrag S15 Mailbestätigung nicht genau einmal: " + neu.slice(0, 60));
+    rohMobil = rohMobil.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_W40_S234_TAUSCH) {
     if (rohMobil.split(neu).length !== 2) throw new Error("Nachtrag W40 S2-34 nicht genau einmal: " + neu.slice(0, 60));
     rohMobil = rohMobil.replace(neu, () => alt);

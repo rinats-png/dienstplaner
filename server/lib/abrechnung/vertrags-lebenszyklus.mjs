@@ -31,6 +31,7 @@ import {
   statusWechseln,
   vertragPruefen,
   abrechnungPruefen,
+  genehmigteExportVerlaengerungTage,
 } from "../vertragsstatus.mjs";
 import { JAHRES_MONATE, LAUFZEIT_HINWEIS, laufzeitAm, kuendigungZum } from "../vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../vertragsfristen.mjs";
@@ -923,7 +924,7 @@ export function vertragsAenderungPlanen(lz, aenderung) {
     }
     vertragsendeAm = ende;
     gueltigBis = ende;
-    if (vertragBasis.status === "aktiv" && gueltigAb <= heute) {
+    if ((vertragBasis.status === "aktiv" || vertragBasis.status === "pausiert") && gueltigAb <= heute) {
       const gek = statusWechseln(vertragBasis, {
         nach: "gekuendigt",
         am: gueltigAb,
@@ -940,6 +941,10 @@ export function vertragsAenderungPlanen(lz, aenderung) {
   } else if (aenderung.grund === "kuendigung_zurueckgenommen") {
     if (vertragBasis.status !== "gekuendigt" && letzte.geplanterStatus !== "gekuendigt") {
       return absage("KEINE_OFFENE_KUENDIGUNG", "Keine offene oder geplante Kündigung zur Rücknahme vorhanden.", 409);
+    }
+    if ((typeof letzte.vertragsendeAm === "string" && heute >= letzte.vertragsendeAm)
+      || (typeof vertragBasis.vertragsendeAm === "string" && heute >= vertragBasis.vertragsendeAm)) {
+      return absage("STICHTAG_ERREICHT", "Das Vertragsende ist bereits erreicht; die Kündigung kann nicht mehr zurückgenommen werden.", 409);
     }
     vertragsendeAm = null;
     gueltigBis = null;
@@ -1030,7 +1035,9 @@ export function vertragStandAm(lz, datum) {
     rabattProzent: v.rabattProzent,
   });
   const laufzeit = laufzeitAm({ vertragsbeginn: lz.versionen[0].gueltigAb, jahresAb: v.jahresAb }, tag);
-  const fristen = v.vertragsendeAm ? vertragsendeFristen(v.vertragsendeAm, tag) : null;
+  const fristen = v.vertragsendeAm
+    ? vertragsendeFristen(v.vertragsendeAm, tag, genehmigteExportVerlaengerungTage(v.vertragBasis))
+    : null;
 
   return tiefFrieren({
     ok: true,

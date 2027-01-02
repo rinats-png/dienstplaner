@@ -177,7 +177,7 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
       "server/lib/sicherungen.mjs", "server/lib/provisionierung.mjs", "server/lib/bestand.mjs", "server/funktionen/registrierung.mjs"])
       expect(lies(p), p).not.toMatch(/vertragsstatus/);
   });
-  it("U4b daten.mjs (W215): das Modell kommt nur in den Importzeilen und im Block der Betreiberwege „vertraege“ und „vertrag-aendern“ vor, nie in Löschlauf, Datenschutz, Auskunft oder Vollausgabe (Quelltextschnitt)", () => {
+  it("U4b daten.mjs (§ 11/§ 12): Vertragsmodell nur in Importen, zentraler Zugriffssperre, vertraege/vertrag-aendern, s9-Nachweis, vertragsunterlagen (§ 11-Sync) und selbstbuchung (nie in Löschlauf/raeumen)", () => {
     const q = lies("server/funktionen/daten.mjs");
     const a = q.indexOf("/* ------ W215 (N-07 c)");
     const s9Start = q.indexOf("/* ------ S-9-Persistenz:");
@@ -193,7 +193,7 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     expect(s9Block).toContain('pfad === "s9-genehmigung"');
     expect(s9Block).toContain('pfad === "s9-nachweis-erfassen"');
     expect(s9Block).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|loeschlauf\(|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
-    /* Nr. 75 (13.12.2026): Der Kündigungsweg der Leitung direkt davor LIEST den Vertragsstand des eigenen Betriebs, genau einmal, und schreibt ihn nie. */
+    /* Nr. 75 / § 11: Kündigungsweg liest den Vertragsstand und synchronisiert Kündigung/Rücknahme über vertragSchreiben (nie vertragAnlegen/bestandSchreiben). */
     const n = q.indexOf("/* ------ Nr. 75:");
     expect(n).toBeGreaterThan(0);
     expect(n).toBeLessThan(a);
@@ -205,17 +205,23 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     expect(selbst.match(/vertragLesen\(store, s\.bestand, betriebS, \{ mitAnker: true \}\)/g)).toHaveLength(1);
     expect(selbst).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
     const annahme = q.slice(n, buchung);
-    // W46/W47: GET (!schreibtU) und POST (unter Raumsperre) lesen je genau einmal, schließen sich aus und schreiben nie.
     expect(annahme.match(/vertragLesen\(store, s\.bestand, betriebU, \{ mitAnker: true \}\)/g)).toHaveLength(2);
-    expect(annahme).not.toMatch(/vertragsstatus|vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|bestandSchreiben\(/);
-    /* OP-09: zahlungsverzugSchreibsperre liest den Vertragsstand ebenfalls genau einmal (VERTRAGSENDE_NUR_LESEN) und schreibt ihn nie. */
+    expect(annahme).toContain("vertragsstatusFuerErklaerung(");
+    expect(annahme).toContain("vertragSchreiben(");
+    expect(annahme).not.toMatch(/vertragAnlegen|statusWechseln|vertraegeAuflisten|bestandSchreiben\(/);
+    /* § 12: vertragsZugriffSperre delegiert zentral an vertragszugriffLaden; zahlungsverzugSchreibsperre ruft vertragsZugriffSperre zuerst auf. */
+    const vzsStart = q.indexOf("async function vertragsZugriffSperre(");
     const vsStart = q.indexOf("async function zahlungsverzugSchreibsperre(");
     const vsEnde = q.indexOf("async function tarifZugriffPruefen(", vsStart);
-    expect(vsStart).toBeGreaterThan(0);
+    expect(vzsStart).toBeGreaterThan(0);
+    expect(vsStart).toBeGreaterThan(vzsStart);
     expect(vsEnde).toBeGreaterThan(vsStart);
     expect(vsEnde).toBeLessThan(n);
+    const vzsBlock = q.slice(vzsStart, vsStart);
+    expect(vzsBlock).toContain("vertragszugriffLaden(");
+    expect(vzsBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
     const vsBlock = q.slice(vsStart, vsEnde);
-    expect(vsBlock.match(/vertragLesen\(store,\s*s\.bestand,\s*String\(mandantId\),\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
+    expect(vsBlock).toContain("vertragsZugriffSperre(");
     expect(vsBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
     /* S-9-Persistenz: nach erfolgreicher Raumloeschung liest der Nachweis-Anschluss den verankerten Vertrag einmalig (nur lesend, keine Mutation). */
     const s9NachweisStart = q.indexOf("if (vertragsdatenAn() && Array.isArray(geloeschteMandanten)");
@@ -226,8 +232,48 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     const s9NachweisBlock = q.slice(s9NachweisStart, s9NachweisEnde);
     expect(s9NachweisBlock.match(/vertragLesen\(store,\s*raum,\s*mid,\s*\{\s*mitAnker:\s*true\s*\}\)/g)).toHaveLength(1);
     expect(s9NachweisBlock).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
-    const rest = (q.slice(0, vsStart) + q.slice(vsEnde, s9NachweisStart) + q.slice(s9NachweisEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
-    expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
+    const rest = (q.slice(0, vzsStart) + q.slice(vsEnde, s9NachweisStart) + q.slice(s9NachweisEnde, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    expect(rest).not.toMatch(/vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
+  });
+  it("U5 § 12 vertragszugriffPruefen: trennt Altvertrag, Ankerfehler, Abschluss, Rücknahme, Exportfenster und Verlängerung", () => {
+    let v = ok(neu());
+    v = ok(schritt(v, "aktiv", { vertragsbeginn: "2026-10-01" }));
+    const basis = { raum: BETRIEB.raum, mandantId: BETRIEB.mandantId, rolle: "leitung", quelle: "sitzung", schalterAn: true };
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "schreiben", heute: "2027-01-05", vertragLesung: { ok: true, vertrag: null } }))
+      .toMatchObject({ erlaubt: true, fall: "altvertrag_fehlt" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "lesen", heute: "2027-01-05", vertragLesung: { ok: false, grund: "Anker" } }))
+      .toMatchObject({ erlaubt: false, status: 503, code: "VERTRAG_UNLESBAR", fall: "anker_unlesbar" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "abmelden", heute: "2027-01-05", vertragLesung: { ok: false, grund: "Anker" } }))
+      .toMatchObject({ erlaubt: true, fall: "abmelden" });
+    expect(V.vertragszugriffPruefen({ ...basis, rolle: "betreiber", zweck: "betreiber", heute: "2027-01-05", vertragLesung: { ok: false, grund: "Anker" } }))
+      .toMatchObject({ erlaubt: true, fall: "betreiber" });
+    const gek = ok(schritt(v, "gekuendigt", { am: "2026-12-06", heute: "2026-12-06", vertragsendeAm: "2026-12-31" }));
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "schreiben", heute: "2026-12-31", vertragLesung: { ok: true, vertrag: gek } }))
+      .toMatchObject({ erlaubt: true, fall: "gekuendigt_aktiv" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "schreiben", heute: "2027-01-01", vertragLesung: { ok: true, vertrag: gek } }))
+      .toMatchObject({ erlaubt: false, status: 403, code: "VERTRAGSENDE_NUR_LESEN" });
+    expect(V.vertragszugriffPruefen({ ...basis, rolle: "mitarbeiter", zweck: "lesen", heute: "2027-01-01", vertragLesung: { ok: true, vertrag: gek } }))
+      .toMatchObject({ erlaubt: false, status: 403, code: "VERTRAGSENDE_NUR_LESEN" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "feed", quelle: "feed", heute: "2027-01-01", vertragLesung: { ok: true, vertrag: gek } }))
+      .toMatchObject({ erlaubt: false, status: 403, code: "VERTRAGSENDE_NUR_LESEN" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "export", heute: "2027-01-30", vertragLesung: { ok: true, vertrag: gek } }))
+      .toMatchObject({ erlaubt: true, leseUndExportNur: true, exportEnde: "2027-01-30" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "export", heute: "2027-01-31", vertragLesung: { ok: true, vertrag: gek } }))
+      .toMatchObject({ erlaubt: false, status: 403, code: "VERTRAGSENDE_EXPORT_BEENDET" });
+    const verl = ok(V.exportVerlaengerungSetzen(gek, { tage: 14, grund: "Datenuebernahme genehmigt", am: "2026-12-06", heute: "2026-12-06", durch: "betreiber-ab12" }));
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "export", heute: "2027-02-13", vertragLesung: { ok: true, vertrag: verl } }))
+      .toMatchObject({ erlaubt: true, genehmigteTage: 14, exportEnde: "2027-02-13" });
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "export", heute: "2027-02-14", vertragLesung: { ok: true, vertrag: verl } }))
+      .toMatchObject({ erlaubt: false, status: 403, code: "VERTRAGSENDE_EXPORT_BEENDET" });
+    const zurueck = ok(schritt(gek, "aktiv", { am: "2026-12-07", heute: "2026-12-07", vermerk: "Kuendigung zurueckgenommen" }));
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "schreiben", heute: "2027-02-14", vertragLesung: { ok: true, vertrag: zurueck } }))
+      .toMatchObject({ erlaubt: true, fall: "kuendigung_zurueckgenommen" });
+    let abg = ok(schritt(gek, "vertragsende", { am: "2026-12-31", heute: "2027-01-05" }));
+    abg = ok(schritt(abg, "abwicklung", { am: "2027-01-05", heute: "2027-01-05" }));
+    abg = ok(schritt(abg, "pruefung", { am: "2027-01-05", heute: "2027-01-05" }));
+    abg = ok(schritt(abg, "abgeschlossen", { am: "2027-01-05", heute: "2027-01-05", vermerk: "Pruefung dokumentiert" }));
+    expect(V.vertragszugriffPruefen({ ...basis, zweck: "export", heute: "2027-01-05", vertragLesung: { ok: true, vertrag: abg } }))
+      .toMatchObject({ erlaubt: false, status: 403, code: "VERTRAG_ABGESCHLOSSEN", fall: "abgeschlossen" });
   });
 });
 

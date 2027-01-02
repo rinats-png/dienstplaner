@@ -834,14 +834,22 @@ export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
  * Ein Sicherungsschlüssel trägt seit Oktober 2026 die Kennung seines
  * Betriebs. Ältere Schlüssel ohne Kennung gelten nur in einem Raum mit
  * genau einem Betrieb — sonst wäre unklar, welchen sie meinen.
- * Optional (`o.pilotRichtlinie`, Beschlüsse #29/#31/#32): fail-closed Prüfung
+ * Trennt automatisierte technische Backups (`sitzung.nurSicherung === true`)
+ * sauber von vollständigen Kundenexporten (`kunden_vollausgabe`).
+ * Bei `o.pilotRichtlinie` (auch `null` oder unvollständigem Profil) oder
+ * `o.freigabePflicht === true` (Beschlüsse #29/#31/#32): fail-closed Prüfung
  * auf Betreiber-Abwicklung, ausdrücklich exportberechtigte Person, zweiten
  * Kontaktweg und zulässige Übergabeart.
  */
 export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
+  const istTechnischesBackup = Boolean(sitzung && sitzung.nurSicherung === true);
+  const exportArt = istTechnischesBackup ? "technische_sicherung" : "kunden_vollausgabe";
   let freigabe = null;
-  if (o && o.pilotRichtlinie) {
-    const fr = vollausgabeFreigabePruefen(o.pilotRichtlinie.profil, o.pilotRichtlinie.antrag);
+  const hatRichtlinienAuftrag = Boolean(o && Object.hasOwn(o, "pilotRichtlinie") && o.pilotRichtlinie !== undefined);
+  const freigabePflicht = Boolean(o && o.freigabePflicht === true && !istTechnischesBackup);
+  if (hatRichtlinienAuftrag) {
+    const pr = o.pilotRichtlinie;
+    const fr = vollausgabeFreigabePruefen(pr ? pr.profil : null, pr ? pr.antrag : null);
     if (!fr.ok) {
       return {
         verweigert: "Die Vollausgabe erfüllt die Freigaberichtlinie nicht.",
@@ -851,12 +859,19 @@ export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
       };
     }
     freigabe = fr;
+  } else if (freigabePflicht) {
+    return {
+      verweigert: "Die Vollausgabe erfordert eine vollständige Freigaberichtlinie, Betreiber-Abwicklung, ausdrücklich exportberechtigte Person und Bestätigung über einen zweiten Kontaktweg.",
+      status: 403,
+      code: "BETREIBER_ABWICKLUNG_ERFORDERLICH",
+      fehler: ["Vollständige Vollausgabe ohne gültige Freigaberichtlinie und Betreiber-Abwicklung ist gesperrt."],
+    };
   }
   const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   let zielBetrieb = null;
   let zielModus = "leitung";
   let zielAn = undefined;
-  if (sitzung.nurSicherung) {
+  if (istTechnischesBackup) {
     /* Nr. 46: Umfang des Schlüssels (sicherungsschluessel.mjs, SK_UMFAENGE). „betrieb" liefert den Katalog der Leitung,
        ohne die Felder des Entwurfsmodells; ohne Angabe (älterer Schlüssel) bleibt es beim Katalog „sicherung". */
     zielModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";
@@ -887,6 +902,6 @@ export function vollausgabeBetrieb(bestand, sitzung, o = undefined) {
     ? exportBetrieb(zielBetrieb, { modus: zielModus, an: false })
     : exportBetrieb(zielBetrieb, { modus: zielModus });
   return freigabe
-    ? { betrieb, modus: zielModus, uebergabe: freigabe.uebergabe }
-    : { betrieb, modus: zielModus };
+    ? { betrieb, modus: zielModus, exportArt, uebergabe: freigabe.uebergabe }
+    : { betrieb, modus: zielModus, exportArt };
 }
