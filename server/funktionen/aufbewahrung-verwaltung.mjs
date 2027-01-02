@@ -78,6 +78,60 @@ const ERLAUBTE_AKTIONEN = new Set([
   "sperre_aufheben",
 ]);
 
+const SPERRE_UMFANG_ZUORDNUNG = Object.freeze({
+  betrieb: "betrieb",
+  mandant: "betrieb",
+  datenklasse: "datenklasse",
+  klasse: "datenklasse",
+  person: "person",
+  vorgang: "vorgang",
+});
+
+/** Normiert und validiert Eingaben für `sperre_anlegen` (inkl. UI-Aliase `mandant`/`klasse`). */
+export function sperreEingabePruefen(d) {
+  if (!istObjekt(d)) return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "Ungültige Eingabe für Löschsperre." };
+  if (!istText(d.grund, 5, 400)) {
+    return { ok: false, code: "GRUND_FEHLT", fehler: "Bitte einen Sperrgrund (5 bis 400 Zeichen) angeben." };
+  }
+  if (!istText(d.umfang, 2, 120)) {
+    return { ok: false, code: "UMFANG_FEHLT", fehler: "Bitte den Umfang der Löschsperre angeben." };
+  }
+  const umfang = SPERRE_UMFANG_ZUORDNUNG[d.umfang.trim()];
+  if (!umfang) {
+    return { ok: false, code: "UMFANG_UNGUELTIG", fehler: "Unbekannter Umfang der Löschsperre." };
+  }
+  let klassen;
+  if (umfang === "betrieb" && (d.klassen === undefined || d.klassen === null || (Array.isArray(d.klassen) && d.klassen.length === 0))) {
+    klassen = [];
+  } else if (!Array.isArray(d.klassen) || d.klassen.length === 0 || d.klassen.length > 50 || d.klassen.some((k) => !istText(k, 1, 80))) {
+    return { ok: false, code: "KLASSEN_FEHLEN", fehler: "Bitte mindestens eine betroffene Datenklasse wählen." };
+  } else {
+    klassen = d.klassen.map((k) => k.trim());
+  }
+  if (!istText(d.verantwortlicheRolle, 2, 120)) {
+    return { ok: false, code: "ROLLE_FEHLT", fehler: "Bitte die verantwortliche Rolle für die Löschsperre angeben." };
+  }
+  if (d.gueltigAb !== undefined && d.gueltigAb !== null && d.gueltigAb !== "" && !istTag(d.gueltigAb)) {
+    return { ok: false, code: "DATUM_UNGUELTIG", fehler: "Gültig-ab muss ein gültiges Datum (JJJJ-MM-TT) sein." };
+  }
+  if (d.gueltigBis !== undefined && d.gueltigBis !== null && d.gueltigBis !== "" && !istTag(d.gueltigBis)) {
+    return { ok: false, code: "DATUM_UNGUELTIG", fehler: "Gültig-bis muss ein gültiges Datum (JJJJ-MM-TT) sein." };
+  }
+  if (!istTag(d.wiedervorlageAm)) {
+    return { ok: false, code: "WIEDERVORLAGE_FEHLT", fehler: "Bitte ein gültiges Wiedervorlagedatum (JJJJ-MM-TT) angeben." };
+  }
+  return {
+    ok: true,
+    grund: d.grund.trim(),
+    umfang,
+    klassen,
+    verantwortlicheRolle: d.verantwortlicheRolle.trim(),
+    gueltigAb: d.gueltigAb || null,
+    gueltigBis: d.gueltigBis || null,
+    wiedervorlageAm: d.wiedervorlageAm,
+  };
+}
+
 const ERLAUBTE_FELDER_JE_AKTION = Object.freeze({
   vorschau: new Set(["aktion", "fristen", "zielAktion"]),
   fristen_setzen: new Set(["aktion", "fristen", "rechtsgrundlage", "bestaetigt", "code", "zweifaktor", "vorschauToken"]),
@@ -943,27 +997,8 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
   }
 
   if (aktion === "sperre_anlegen") {
-    if (!istText(d.grund, 5, 400)) {
-      return fehlerAntwort(422, "GRUND_FEHLT", "Bitte einen Sperrgrund (5 bis 400 Zeichen) angeben.");
-    }
-    if (!istText(d.umfang, 2, 120)) {
-      return fehlerAntwort(422, "UMFANG_FEHLT", "Bitte den Umfang der Löschsperre angeben.");
-    }
-    if (!Array.isArray(d.klassen) || d.klassen.length === 0 || d.klassen.length > 50 || d.klassen.some((k) => !istText(k, 1, 80))) {
-      return fehlerAntwort(422, "KLASSEN_FEHLEN", "Bitte mindestens eine betroffene Datenklasse wählen.");
-    }
-    if (!istText(d.verantwortlicheRolle, 2, 120)) {
-      return fehlerAntwort(422, "ROLLE_FEHLT", "Bitte die verantwortliche Rolle für die Löschsperre angeben.");
-    }
-    if (d.gueltigAb !== undefined && d.gueltigAb !== null && d.gueltigAb !== "" && !istTag(d.gueltigAb)) {
-      return fehlerAntwort(422, "DATUM_UNGUELTIG", "Gültig-ab muss ein gültiges Datum (JJJJ-MM-TT) sein.");
-    }
-    if (d.gueltigBis !== undefined && d.gueltigBis !== null && d.gueltigBis !== "" && !istTag(d.gueltigBis)) {
-      return fehlerAntwort(422, "DATUM_UNGUELTIG", "Gültig-bis muss ein gültiges Datum (JJJJ-MM-TT) sein.");
-    }
-    if (!istTag(d.wiedervorlageAm)) {
-      return fehlerAntwort(422, "WIEDERVORLAGE_FEHLT", "Bitte ein gültiges Wiedervorlagedatum (JJJJ-MM-TT) angeben.");
-    }
+    const gepr = sperreEingabePruefen(d);
+    if (!gepr.ok) return fehlerAntwort(422, gepr.code, gepr.fehler);
 
     const ergebnis = await unterRaumsperre(auth.raum, async () => {
       const frischGelesen = await bestandLesenStreng(store, auth.raum);
@@ -977,13 +1012,13 @@ export async function aufbewahrungVerwaltungBehandeln(req, optionen = {}) {
       const sperrErg = sperreAnlegen(leseSperren(mandant), {
         id: `sp-${heuteTag.replace(/-/g, "")}-${randomUUID().slice(0, 8)}`,
         mandantId: auth.mandantId,
-        grund: d.grund.trim(),
-        umfang: ["betrieb", "datenklasse", "person", "vorgang"].includes(d.umfang.trim()) ? d.umfang.trim() : "datenklasse",
-        datenklassen: d.klassen.map((k) => k.trim()),
-        verantwortlich: d.verantwortlicheRolle.trim(),
-        gueltigAb: d.gueltigAb || heuteTag,
-        gueltigBis: d.gueltigBis || null,
-        wiedervorlageAm: d.wiedervorlageAm,
+        grund: gepr.grund,
+        umfang: gepr.umfang,
+        datenklassen: gepr.klassen,
+        verantwortlich: gepr.verantwortlicheRolle,
+        gueltigAb: gepr.gueltigAb || heuteTag,
+        gueltigBis: gepr.gueltigBis || null,
+        wiedervorlageAm: gepr.wiedervorlageAm,
         art: "weisung",
       }, { heuteIso: heuteTag, mandantId: auth.mandantId });
       if (istObjekt(sperrErg) && sperrErg.ok === false) {

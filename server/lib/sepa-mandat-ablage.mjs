@@ -1181,7 +1181,7 @@ export async function mandatAusRuecklastschriftAktualisieren(store, {
   if (mandatReferenz) {
     const gefunden = await mandatAusAblageLesen(store, { raum: r, mandantId: m, mandatReferenz, vertragId });
     if (gefunden.ok) kandidat = gefunden.mandat;
-    else if (gefunden.code === SEPA_ABLAGE_FEHLERCODES.STORE_BESCHAEDIGT) {
+    else if (gefunden.code !== SEPA_ABLAGE_FEHLERCODES.MANDAT_NICHT_GEFUNDEN) {
       return { ok: false, dokumentiert: false, code: gefunden.code, grund: gefunden.fehler };
     }
   } else {
