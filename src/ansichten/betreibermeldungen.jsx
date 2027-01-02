@@ -67,12 +67,12 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
       <span style={{ fontWeight: 600 }}>{meldungName(e.kennung)}</span>
       <span style={{ color: C.dim }}>
         {`seit ${zeit(e.beginn)}${e.ende ? `, beendet ${zeit(e.ende)}` : ""}${e.anzahl > 1 ? `, ${e.anzahl}-mal` : ""}`}
+        {e.kanalAnnahme && typeof e.kanalAnnahme === "object" && (
+          <span>
+            {` · Kanalannahme: E-Mail ${KANAL_LABEL[e.kanalAnnahme.mail] || e.kanalAnnahme.mail || "offen"}, Android-Push ${KANAL_LABEL[e.kanalAnnahme.push] || e.kanalAnnahme.push || "offen"} · Persönlicher Empfang: ${e.quittiert ? "bestätigt" : "offen"}`}
+          </span>
+        )}
       </span>
-      {e.kanalAnnahme && typeof e.kanalAnnahme === "object" && (
-        <span style={{ color: C.dim }}>
-          {`Kanalannahme: E-Mail ${KANAL_LABEL[e.kanalAnnahme.mail] || e.kanalAnnahme.mail || "offen"}, Android-Push ${KANAL_LABEL[e.kanalAnnahme.push] || e.kanalAnnahme.push || "offen"} · Persönlicher Empfang: ${e.quittiert ? "bestätigt" : "offen"}`}
-        </span>
-      )}
       {e.quittiert
         ? <span style={{ color: C.dim }}>{`bestätigt ${zeit(e.quittiert)}`}</span>
         : <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "quittieren", id: e.id })}>Bestätigen</Btn>}

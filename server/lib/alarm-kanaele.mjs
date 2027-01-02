@@ -109,9 +109,9 @@ export function meldungsText(n) {
  * Ein Sender für alle eingerichteten Kanäle.
  * Gibt ausschließlich Kanalannahme-Zustände zurück; `persoenlicherEmpfang` ist immer `false`,
  * weil nur die Quittung in der Betreiberkonsole persönlichen Empfang belegt.
- * @param {{store: any, webhook?: ((n: any) => Promise<unknown>) | null, mail?: typeof sendeMail, push?: typeof sendePush, pushBatch?: ((geraete: any[], titel: string, text: string, pfad: string, opt?: any) => Promise<any>) | null, kundenAdressen?: Iterable<unknown>, kundenAdressenLaden?: (() => Promise<Iterable<unknown>>) | null, nurAndroidPush?: boolean}} o
+ * @param {{store: any, webhook?: ((n: any) => Promise<unknown>) | null, mail?: typeof sendeMail, mailAusfuehren?: ((ausfuehren: () => Promise<any>) => Promise<any>) | null, push?: typeof sendePush, pushBatch?: ((geraete: any[], titel: string, text: string, pfad: string, opt?: any) => Promise<any>) | null, kundenAdressen?: Iterable<unknown>, kundenAdressenLaden?: (() => Promise<Iterable<unknown>>) | null, nurAndroidPush?: boolean}} o
  */
-export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = sendePush, pushBatch = null, kundenAdressen = [], kundenAdressenLaden = null, nurAndroidPush = undefined }) {
+export function kanaeleSender({ store, webhook = null, mail = sendeMail, mailAusfuehren = null, push = sendePush, pushBatch = null, kundenAdressen = [], kundenAdressenLaden = null, nurAndroidPush = undefined }) {
   return async (n) => {
     /* Beschlüsse #25–#27: Pilot-Meldungen (insbesondere Entwarnungen) dürfen nur
        mit geprüfter Behebung und gleichzeitiger Benachrichtigung von Hauptkontakt
@@ -224,11 +224,12 @@ export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = 
           empfaenger: vid === "ki_kostenwarnung" ? an : undefined,
         }, alarmEnv);
         kanalAnnahme.mail = "unklar";
-        wege.push(Promise.resolve().then(() => mail(an, gerendert.betreff || betreff, gerendert.text || text, {
+        const mailSenden = () => mail(an, gerendert.betreff || betreff, gerendert.text || text, {
           html: gerendert.html,
           inlineBilder: gerendert.inlineBilder,
           dringend: n.stufe === "kritisch",
-        })).then((r) => {
+        });
+        wege.push(Promise.resolve().then(() => (typeof mailAusfuehren === "function" ? mailAusfuehren(mailSenden) : mailSenden())).then((r) => {
           kanalAnnahme.mail = kanalErgebnisBewerten(r);
           if (!r || !r.ok) console.error(`Alarm: Mail nicht angenommen (${(r && r.klasse) || "Fehler"})`);
         }));

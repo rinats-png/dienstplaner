@@ -72,7 +72,6 @@ import { MIKRO_JE_EURO } from "../lib/intelligence/credits-vorgaben.mjs";
 import { istProduktion } from "../lib/umgebung.mjs";
 import { qaModusAktiv } from "../lib/qa-raum.mjs";
 import { randomBytes } from "node:crypto";
-import { sendeMail } from "../lib/post.mjs";
 import { sendePush } from "../lib/webpush.mjs";
 import { historieAendern } from "../lib/alarm-historie.mjs";
 import { pilotWarnungenBearbeiten } from "../lib/intelligence/monitoring/pilot-budget.mjs";
@@ -1610,10 +1609,10 @@ export async function pilotWarnTakt(store, stop) {
       webhook: null,
       kundenAdressenLaden: () => kundenAdressenAusStore(store),
       nurAndroidPush: true,
-      mail: async (an, betreff, text, opt) => {
+      mailAusfuehren: async (ausfuehren) => {
         const ergebnis = await kanal("mail", async () => {
           mailAufgerufen = true;
-          return sendeMail(an, betreff, text, opt);
+          return ausfuehren();
         });
         if (mailAufgerufen) {
           kanalUpdate.mail = ergebnis?.trocken === true
@@ -1830,7 +1829,7 @@ export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
         ? uebersicht.piloten.filter((p) => p && p.raum === qa.raum && qa.allowedMandantIds.has(p.mandantId))
         : [];
       const warnungenUndSperrgruende = Array.isArray(uebersicht.warnungenUndSperrgruende)
-        ? uebersicht.warnungenUndSperrgruende.filter((w) => w && w.ebene === "betrieb" && w.raum === qa.raum && qa.allowedMandantIds.has(w.mandantId))
+        ? uebersicht.warnungenUndSperrgruende.filter((w) => w && w.ebene === "betrieb" && "raum" in w && w.raum === qa.raum && "mandantId" in w && typeof w.mandantId === "string" && qa.allowedMandantIds.has(w.mandantId))
         : [];
       const aktivePiloten = piloten.filter((p) => !p.abgelaufen && !p.pausiert).length;
       const abgelaufenePiloten = piloten.filter((p) => p.abgelaufen).length;
@@ -1876,7 +1875,7 @@ export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
     }
     return jsonAntwort(ausgabeBereinigen({
       ...uebersicht,
-      ok: uebersicht.ok !== false,
+      ok: true,
       standTag: betriebstag(new Date(jetztMs)),
       kostenTrennung: baueKostenTrennung({ pilotUebersicht: uebersicht, qa: false }),
     }), 200);
@@ -1907,7 +1906,9 @@ export async function kiKostenPilotExportHandler(req, deps = {}) {
     });
     if (!exportErg || exportErg.ok !== true) return pilotFehlerAntwort(exportErg);
     const datumMarke = betriebstag(new Date(jetztMs));
-    const rohDaten = exportErg.daten && typeof exportErg.daten === "object" ? exportErg.daten : {};
+    const rohDaten = /** @type {Record<string, any>} */ (
+      "daten" in exportErg && exportErg.daten && typeof exportErg.daten === "object" ? exportErg.daten : {}
+    );
     const piloten = Array.isArray(rohDaten.piloten)
       ? (qa
         ? rohDaten.piloten.filter((p) => p && p.raum === qa.raum && qa.allowedMandantIds.has(p.mandantId))
@@ -2051,13 +2052,13 @@ export async function kiKostenPilotKonfigHandler(req, deps = {}) {
   }
   const eingabe = { von: auth.kennung, begruendung: begr.wert, jetzt: () => jetztMs };
   const geaenderteFelder = [];
-  for (const [feld, max] of [
+  for (const [feld, max] of /** @type {Array<[string, number]>} */ ([
     ["standardCredits", PILOT_MAX_CREDITS],
     ["standardKostenLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
     ["globalesMonatsLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
     ["gesamtBetriebsLimitMikroEuro", PILOT_MAX_MIKRO_EURO],
     ["zugewiesenePilotFinanzierungMikroEuro", PILOT_MAX_MIKRO_EURO],
-  ]) {
+  ])) {
     if (!Object.hasOwn(rumpf, feld) || rumpf[feld] === undefined) continue;
     const p = pilotIntPruefen(rumpf[feld], { max, pflicht: true });
     if (!p.ok) return jsonAntwort({ fehler: `Ungültiger Ganzzahlwert für ${feld}.`, code: "KI_PILOT_EINGABE" }, 400);

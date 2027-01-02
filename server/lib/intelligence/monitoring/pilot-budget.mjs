@@ -2392,7 +2392,7 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
   const z = zeitstempel(jetzt);
   if (!store || typeof store.get !== "function") {
     return {
-      ok: false,
+      ok: /** @type {const} */ (false),
       grund: "store_nicht_verfuegbar",
       fehlerStatus: "store_nicht_verfuegbar",
       lesefehlerAnzahl: 1,
@@ -2431,6 +2431,7 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
   const anfRes = await leseJsonStreng(store, PILOT_ANFRAGEN_KEY);
   const schluesselRes = await ladePilotSchluesselStreng(store);
 
+  /** @type {Array<{ ebene: string, code: string, text: string, raum?: string, mandantId?: string }>} */
   const warnungenUndSperrgruende = [];
   const abgleichDifferenzen = [];
   let lesefehlerAnzahl = 0;
@@ -2680,9 +2681,7 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
       : Number((BigInt(globalMonat.verbrauchtMikroEuro) * BigInt(tageGesamt)) / BigInt(tagImMonat)))
     : null;
 
-  return {
-    ok: lesefehlerAnzahl === 0,
-    ...(fehlerStatus ? { grund: fehlerStatus, fehlerStatus } : {}),
+  const ergebnis = {
     lesefehlerAnzahl,
     abgleichOffen: abgleichDifferenzen.length > 0,
     abgleichDifferenzen,
@@ -2728,6 +2727,17 @@ export async function pilotBudgetUebersicht(store, { guthabenStatus = null, jetz
       aktualisiertVon: konfig.aktualisiertVon,
     } : null,
     piloten,
+  };
+  if (lesefehlerAnzahl > 0) {
+    return {
+      ok: /** @type {const} */ (false),
+      ...(fehlerStatus ? { grund: fehlerStatus, fehlerStatus } : {}),
+      ...ergebnis,
+    };
+  }
+  return {
+    ok: /** @type {const} */ (true),
+    ...ergebnis,
   };
 }
 
@@ -2818,7 +2828,7 @@ export async function pilotBudgetKundenSicht(store, { raum, mandantId, jetzt = u
  */
 export async function pilotBudgetExportDaten(store, { format = "json", jetzt = undefined } = /** @type {any} */ ({})) {
   if (format !== "json" && format !== "csv") {
-    return { ok: false, grund: "format_ungueltig" };
+    return { ok: /** @type {const} */ (false), grund: "format_ungueltig" };
   }
   const z = zeitstempel(jetzt);
   const uebersicht = await pilotBudgetUebersicht(store, { jetzt: z.ms });
@@ -2830,15 +2840,15 @@ export async function pilotBudgetExportDaten(store, { format = "json", jetzt = u
     if (d) details.push(d);
   }
   const anfRes = await leseJsonStreng(store, PILOT_ANFRAGEN_KEY);
-  if (!anfRes.ok) return { ok: false, grund: "anfragen_lesefehler" };
+  if (!anfRes.ok) return { ok: /** @type {const} */ (false), grund: "anfragen_lesefehler" };
   if (anfRes.status === "vorhanden" && !Array.isArray(anfRes.daten)) {
-    return { ok: false, grund: "anfragen_ungueltig" };
+    return { ok: /** @type {const} */ (false), grund: "anfragen_ungueltig" };
   }
   const anfragen = anfRes.status === "vorhanden" ? klon(anfRes.daten) : [];
 
   if (format === "json") {
     return {
-      ok: true,
+      ok: /** @type {const} */ (true),
       format: "json",
       contentType: "application/json; charset=utf-8",
       dateiname: `ki-pilotbudget-${z.heute}.json`,
@@ -2911,7 +2921,7 @@ export async function pilotBudgetExportDaten(store, { format = "json", jetzt = u
     ].map(csvZelle).join(","));
   }
   return {
-    ok: true,
+    ok: /** @type {const} */ (true),
     format: "csv",
     contentType: "text/csv; charset=utf-8",
     dateiname: `ki-pilotbudget-${z.heute}.csv`,

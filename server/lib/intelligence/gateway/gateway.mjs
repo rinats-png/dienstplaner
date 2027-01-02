@@ -1155,7 +1155,7 @@ export function erzeugeGateway(o) {
             audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: letzterCode, dauerMs: 0 });
             break;
           }
-          if (versucheStufe > 0 && (hatUnbekannteVersuchKosten || versuchEndeStufe < versucheStufe)) {
+          if (versucheStufe > 0) {
             kostenUnbekannt = true;
           }
           if (e instanceof GatewayFehler) throw e;
@@ -1165,8 +1165,6 @@ export function erzeugeGateway(o) {
             && (f.klasse === "nicht_freigegeben" || f.klasse === "begrenzt" || f.klasse === "nicht_verfuegbar")) {
             verbraucht = false;
             kostenUnbekannt = false;
-          } else if (versucheStufe > 0 && !hatPostTransportVersuch) {
-            kostenUnbekannt = true;
           }
           /* I15 (#158): Ausgabe über der Grenze (zu_gross, auch aus der Nachprüfung im Adapter-Rahmen) → KI_GROESSE. */
           letzterCode = f.klasse === "zeit" ? "KI_ZEIT" : f.klasse === "nicht_freigegeben" ? "KI_NICHT_FREIGEGEBEN"
