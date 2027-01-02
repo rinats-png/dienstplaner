@@ -211,7 +211,8 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
     }));
     expect(html).toContain("Deaktiviert");
     expect(html).toMatch(/aria-disabled="true"/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[\s\S]*?Vorschau abschließen &amp; Upload löschen/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Als Entwurf übernehmen \(nicht veröffentlicht\)"/);
+    expect(html).not.toContain("Vorschau abschließen &amp; Upload löschen");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -255,7 +256,7 @@ describe("P36-W02: Client-Helfer in src/speicher.js (fail-closed, 0 Netzanfragen
 });
 
 describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 1.5", () => {
-  it("rendert Freigeben nur bei geprueft (initial gesperrt) und Vorschau abschließen & Upload löschen nur bei freigegeben", () => {
+  it("rendert Freigeben nur bei geprueft (initial gesperrt) und trennt Als Entwurf übernehmen von Upload verwerfen bei freigegeben", () => {
     const htmlGeprueft = renderToStaticMarkup(h(AltplanUploadPanel, {
       rolle: "leitung",
       initialStatus: AKTIVER_STATUS,
@@ -264,6 +265,7 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
     expect(htmlGeprueft).toContain("Freigeben");
     expect(htmlGeprueft).toContain('aria-label="Freigeben für die bestätigte Übernahme"');
     expect(htmlGeprueft).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Freigeben für die bestätigte Übernahme"/);
+    expect(htmlGeprueft).not.toContain("Als Entwurf übernehmen");
     expect(htmlGeprueft).not.toContain("Vorschau abschließen &amp; Upload löschen");
 
     const htmlFreigegeben = renderToStaticMarkup(h(AltplanUploadPanel, {
@@ -271,8 +273,11 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
       initialStatus: AKTIVER_STATUS,
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
-    expect(htmlFreigegeben).toContain("Vorschau abschließen &amp; Upload löschen");
-    expect(htmlFreigegeben).toContain('aria-label="Vorschau abschließen &amp; Upload löschen (Originaldatei sofort entfernen, kein Produktivplan geändert)"');
+    expect(htmlFreigegeben).toContain("Als Entwurf übernehmen");
+    expect(htmlFreigegeben).toContain('aria-label="Als Entwurf übernehmen (nicht veröffentlicht)"');
+    expect(htmlFreigegeben).toContain("Upload verwerfen");
+    expect(htmlFreigegeben).toContain('aria-label="Upload verwerfen: Entwurf und Originaldatei sofort löschen"');
+    expect(htmlFreigegeben).not.toContain("Vorschau abschließen &amp; Upload löschen");
     expect(htmlFreigegeben).not.toContain('aria-label="Freigeben für die bestätigte Übernahme"');
 
     const htmlInaktiv = renderToStaticMarkup(h(AltplanUploadPanel, {
@@ -280,11 +285,12 @@ describe("P36-W02: AltplanUploadPanel.jsx Zustandsbuttons, WCAG 2.5.3 & Crystal 
       initialStatus: { aktiviert: false, bereit: true, lokalBereit: true },
       initialErgebnis: { id: GUELTIGE_ID, zustand: "freigegeben", typ: "csv", groesse: 120, lokaleAuswertung: { plausibel: true } },
     }));
-    expect(htmlInaktiv).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Vorschau abschließen &amp; Upload löschen \(Originaldatei sofort entfernen, kein Produktivplan geändert\)"/);
+    expect(htmlInaktiv).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Als Entwurf übernehmen \(nicht veröffentlicht\)"/);
     for (const [markup, sichtbar, minTreffer] of [
       [htmlGeprueft, "Freigeben", 1],
       [htmlGeprueft, "Verwerfen", 2],
-      [htmlFreigegeben, "Vorschau abschließen &amp; Upload löschen", 1],
+      [htmlFreigegeben, "Als Entwurf übernehmen", 1],
+      [htmlFreigegeben, "Upload verwerfen", 1],
     ]) {
       const treffer = [...markup.matchAll(new RegExp(`<button[^>]*aria-label="([^"]+)"[^>]*>(?:(?!</button>).)*?<span>${sichtbar}</span>`, "g"))];
       expect(treffer.length, `Button ${sichtbar} braucht aria-label (${minTreffer}x)`).toBe(minTreffer);

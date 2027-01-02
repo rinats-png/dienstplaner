@@ -56,10 +56,30 @@ const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint
 const ERLAUBTE_DATEI_FELDER = new Set(["mime", "bytes"]);
 const OCR_ERGEBNIS_MAX_BYTES = 2 * 1024 * 1024;
 const OCR_ERGEBNIS_QUELLEN = new Set(["ocr_sidecar", "gemischt_pdf", "pdftotext_bbox"]);
+const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MANDANT_HASH_MUSTER = /^[0-9a-f]{24}$/;
 const TABELLEN_TYPEN = Object.freeze({
   "text/csv": "csv",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 });
+const entwurfMetaBereinigen = (roh) => {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
+  const stand = typeof roh.stand === "string" || (typeof roh.stand === "number" && Number.isFinite(roh.stand))
+    ? String(roh.stand).slice(0, 40)
+    : null;
+  const zellen = Number.isInteger(roh.zellen) && roh.zellen >= 0 ? roh.zellen : 0;
+  const monate = Array.isArray(roh.monate)
+    ? roh.monate
+      .filter((x) => x && typeof x === "object" && !Array.isArray(x) && typeof x.ym === "string" && MONAT_MUSTER.test(x.ym))
+      .slice(0, 24)
+      .map((x) => ({
+        ym: x.ym,
+        basisVersion: Number.isInteger(x.basisVersion) && x.basisVersion >= 0 ? x.basisVersion : 0,
+        zellen: Number.isInteger(x.zellen) && x.zellen >= 0 ? x.zellen : 0,
+      }))
+    : [];
+  return Object.freeze({ stand, monate: Object.freeze(monate), zellen });
+};
 const inhaltIntakt = (r) => !!r
   && r.bytes instanceof Uint8Array
   && r.bytes.length >= 1
@@ -254,12 +274,15 @@ export function erzeugeUploadDienst(o) {
   /** Löscht die Bytes sofort und setzt verworfen (U7). Der Eintrag ohne Inhalt bleibt als Nachweis bis zur Aufräumung. */
   async function verwerfenIntern(k, r, anlass) {
     if (r.zustand === "verworfen") {
-      if ((r.bytes !== null && r.bytes !== undefined) || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined)) {
+      if ((r.bytes !== null && r.bytes !== undefined)
+        || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined)
+        || r.bereinigungOffen === true) {
         const schluessel = schluesselFuer(k.mandant, r.id);
         const bereinigt = {
           ...r,
           bytes: null,
           ocrErgebnis: null,
+          bereinigungOffen: false,
           ende: typeof r.ende === "number" && Number.isFinite(r.ende) ? r.ende : aktuelleZeit(),
         };
         try {
@@ -274,7 +297,7 @@ export function erzeugeUploadDienst(o) {
     }
     if (!uebergangErlaubt(r.zustand, "verworfen", anlass)) throw new UploadFehler("UPLOAD_ZUSTAND");
     const schluessel = schluesselFuer(k.mandant, r.id);
-    const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ocrErgebnis: null, ende: aktuelleZeit() };
+    const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ocrErgebnis: null, bereinigungOffen: false, ende: aktuelleZeit() };
     try {
       await speicherSchreiben(schluessel, neu);
     } catch {
@@ -295,11 +318,74 @@ export function erzeugeUploadDienst(o) {
   const ansicht = (r) => Object.freeze({ id: r.id, zustand: r.zustand, typ: r.kurz, groesse: r.groesse, grund: r.grund ?? null,
     ablauf: r.zustand === "verworfen" ? null : r.ablauf });
 
+  const detailAnsicht = (r) => Object.freeze({
+    id: r.id,
+    zustand: r.zustand,
+    typ: r.kurz,
+    groesse: r.groesse,
+    grund: r.grund ?? null,
+    ablauf: r.zustand === "verworfen" ? null : r.ablauf,
+    fristBis: r.zustand === "verworfen" ? null : r.ablauf,
+    angelegt: typeof r.angelegt === "number" && Number.isFinite(r.angelegt) ? r.angelegt : null,
+    monat: typeof r.monat === "string" && MONAT_MUSTER.test(r.monat) ? r.monat : null,
+    entwurfGespeichert: r.entwurfGespeichert === true,
+    bereinigungOffen: r.zustand !== "verworfen" && r.bereinigungOffen === true,
+    entwurfMeta: entwurfMetaBereinigen(r.entwurfMeta),
+    dateiname: null,
+  });
+
   /** Zustand lesen ohne Inhalt. */
   async function lesen(sitzung, id) {
     const k = sitzungPruefen(sitzung);
     const r = await nacheinander(`${k.mandant}:${id}`, async () => fristPruefen(k, await holen(k, id)));
     return ansicht(r);
+  }
+
+  /** Erweiterte Metadaten lesen (ohne Dateibytes, ohne OCR-Rohtext, ohne Dateinamen). */
+  async function detailLesen(sitzung, id) {
+    const k = sitzungPruefen(sitzung);
+    const r = await nacheinander(`${k.mandant}:${id}`, async () => fristPruefen(k, await holen(k, id)));
+    return detailAnsicht(r);
+  }
+
+  /** Offene, nicht abgelaufene Quarantäne-Einträge des eigenen Mandanten auflisten (ohne Bytes/OCR). */
+  async function offeneAuflisten(sitzung) {
+    const k = sitzungPruefen(sitzung);
+    await aufraeumenFuer(k);
+    const ergebnis = [];
+    for (const s of await speicherSchluessel(praefixFuer(k.mandant))) {
+      const r = await speicherLesen(s);
+      if (!r || typeof r !== "object" || Array.isArray(r) || r.mandant !== k.mandant
+        || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
+        || s !== schluesselFuer(r.mandant, r.id)) {
+        continue;
+      }
+      if (!HAELT_INHALT.includes(r.zustand) || abgelaufen(r)) continue;
+      ergebnis.push(detailAnsicht(r));
+    }
+    ergebnis.sort((a, b) => (b.angelegt ?? 0) - (a.angelegt ?? 0) || a.id.localeCompare(b.id));
+    return Object.freeze(ergebnis);
+  }
+
+  /** Geprüften oder freigegebenen Inhalt serverintern zur Wiederherstellung der geschwärzten Vorschau lesen. */
+  async function geprueftenInhaltLesen(sitzung, id) {
+    const k = sitzungPruefen(sitzung);
+    return nacheinander(`${k.mandant}:${id}`, async () => {
+      const r = await fristPruefen(k, await holen(k, id));
+      if (r.zustand !== "geprueft" && r.zustand !== "freigegeben") throw new UploadFehler("UPLOAD_ZUSTAND");
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
+      const ocr = r.ocrErgebnis && typeof r.ocrErgebnis === "object" && r.ocrErgebnis.hash === r.hash
+        ? ocrErgebnisBereinigen(r.ocrErgebnis, r.hash)
+        : null;
+      return Object.freeze({
+        id,
+        zustand: r.zustand,
+        mime: r.mime,
+        bytes: Buffer.from(r.bytes),
+        monat: typeof r.monat === "string" && MONAT_MUSTER.test(r.monat) ? r.monat : null,
+        ocrErgebnis: ocr ? Object.freeze({ format: ocr.format, inhalt: ocr.inhalt, quelle: ocr.quelle }) : null,
+      });
+    });
   }
 
   const neueId = () => {
@@ -474,19 +560,40 @@ export function erzeugeUploadDienst(o) {
   }
 
   /**
-   * Speichert einen lokal erzeugten, an den Dateihash gebundenen OCR-Zwischenstand
-   * im selben Quarantäne-Datensatz (gleiche 24-h-Frist, keine Fristverlängerung,
-   * sofortige Löschung zusammen mit den Originalbytes).
+   * Speichert einen lokal erzeugten, an den Dateihash gebundenen OCR-Zwischenstand,
+   * den gewählten Zielmonat oder den bestätigten Entwurfs-Speicherstatus im selben
+   * Quarantäne-Datensatz (gleiche 24-h-Frist, keine Fristverlängerung, sofortige
+   * Löschung zusammen mit den Originalbytes).
    */
-  async function zusatzSpeichern(sitzung, id, { ocrErgebnis } = {}) {
+  async function zusatzSpeichern(sitzung, id, { ocrErgebnis, monat, entwurfGespeichert, bereinigungOffen, entwurfMeta } = {}) {
     const k = sitzungPruefen(sitzung);
     return nacheinander(`${k.mandant}:${id}`, async () => {
       const r = await fristPruefen(k, await holen(k, id));
       if (!HAELT_INHALT.includes(r.zustand)) throw new UploadFehler("UPLOAD_ZUSTAND");
       if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
-      const sauber = ocrErgebnisBereinigen(ocrErgebnis, r.hash);
-      if (!sauber) return ansicht(r);
-      const neu = { ...r, ocrErgebnis: sauber };
+      let geaendert = false;
+      const neu = { ...r };
+      if (ocrErgebnis !== undefined) {
+        const sauber = ocrErgebnisBereinigen(ocrErgebnis, r.hash);
+        if (sauber) { neu.ocrErgebnis = sauber; geaendert = true; }
+      }
+      if (typeof monat === "string" && MONAT_MUSTER.test(monat)) {
+        neu.monat = monat;
+        geaendert = true;
+      }
+      if (entwurfGespeichert === true && r.zustand === "freigegeben") {
+        neu.entwurfGespeichert = true;
+        geaendert = true;
+      }
+      if (typeof bereinigungOffen === "boolean" && neu.entwurfGespeichert === true) {
+        neu.bereinigungOffen = bereinigungOffen;
+        geaendert = true;
+      }
+      if (entwurfMeta !== undefined && neu.entwurfGespeichert === true) {
+        const metaSauber = entwurfMetaBereinigen(entwurfMeta);
+        if (metaSauber) { neu.entwurfMeta = metaSauber; geaendert = true; }
+      }
+      if (!geaendert) return ansicht(r);
       await speicherSchreiben(schluesselFuer(k.mandant, id), neu);
       return ansicht(neu);
     });
@@ -626,18 +733,54 @@ export function erzeugeUploadDienst(o) {
   }
   async function aufraeumen(sitzung) { const k = sitzungPruefen(sitzung); return aufraeumenFuer(k); }
 
+  /** Altersmarker für beschädigte/unlesbare f7b:-Einträge ohne eigene gültige Zeitangabe. */
+  const defektGesehenSeit = new Map();
+  const speicherMetaLesen = async (k) => {
+    if (typeof speicher.metadaten !== "function") return null;
+    try { return await speicher.metadaten(k); } catch { return null; }
+  };
+  const istDefektEintrag = (s, r) => (
+    !r || typeof r !== "object" || Array.isArray(r)
+    || typeof r.mandant !== "string" || !MANDANT_HASH_MUSTER.test(r.mandant)
+    || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
+    || s !== schluesselFuer(r.mandant, r.id)
+    || (!HAELT_INHALT.includes(r.zustand) && r.zustand !== "verworfen")
+  );
+  async function defektAlterBestimmen(s, r, jetztMs) {
+    if (r && typeof r === "object" && !Array.isArray(r)) {
+      if (typeof r.angelegt === "number" && Number.isFinite(r.angelegt)) return r.angelegt;
+      if (typeof r.ende === "number" && Number.isFinite(r.ende)) return r.ende;
+    }
+    const meta = await speicherMetaLesen(s);
+    if (meta && typeof meta === "object" && typeof meta.angelegt === "number" && Number.isFinite(meta.angelegt)) {
+      return meta.angelegt;
+    }
+    if (!defektGesehenSeit.has(s)) defektGesehenSeit.set(s, jetztMs);
+    return defektGesehenSeit.get(s);
+  }
+
   /** Mandantenübergreifender Aufräumlauf (nur serverintern, z. B. für periodischen Timer inaktiver Mandanten). */
   async function aufraeumenAlle() {
     let n = 0;
     let unvollstaendig = false;
+    const geseheneDefekte = new Set();
     for (const s of await speicherSchluessel(SCHLUESSEL_PRAEFIX)) {
       try {
         const r = await speicherLesen(s);
-        if (!r || typeof r !== "object" || typeof r.mandant !== "string" || !/^[0-9a-f]{24}$/.test(r.mandant)
-          || typeof r.id !== "string" || !ID_MUSTER.test(r.id)
-          || s !== schluesselFuer(r.mandant, r.id)) {
+        if (istDefektEintrag(s, r)) {
+          geseheneDefekte.add(s);
+          const jetztMs = aktuelleZeit();
+          const bezugsZeit = await defektAlterBestimmen(s, r, jetztMs);
+          if (jetztMs - bezugsZeit >= originalDeckelMs) {
+            await speicherLoeschen(s);
+            defektGesehenSeit.delete(s);
+            n += 1;
+          } else if (typeof o.fristMelden === "function") {
+            try { o.fristMelden(Math.max(0, originalDeckelMs - (jetztMs - bezugsZeit))); } catch { /* s. o. */ }
+          }
           continue;
         }
+        defektGesehenSeit.delete(s);
         if (abgelaufen(r) || r.zustand === "verworfen") {
           const kPseudo = { mandant: r.mandant, rolle: "system", betrieb12: r.mandant.slice(0, 12) };
           await nacheinander(`${r.mandant}:${r.id}`, async () => {
@@ -650,7 +793,7 @@ export function erzeugeUploadDienst(o) {
               const ende = typeof aktuell.ende === "number" && Number.isFinite(aktuell.ende) ? aktuell.ende : 0;
               if (aktuelleZeit() - ende >= nachweisDeckelMs) await speicherLoeschen(s);
               else if ((aktuell.bytes !== null && aktuell.bytes !== undefined) || (aktuell.ocrErgebnis !== null && aktuell.ocrErgebnis !== undefined)) {
-                await speicherSchreiben(s, { ...aktuell, bytes: null, ocrErgebnis: null });
+                await speicherSchreiben(s, { ...aktuell, bytes: null, ocrErgebnis: null, bereinigungOffen: false });
               } else {
                 meldeFrist(aktuell);
               }
@@ -666,9 +809,30 @@ export function erzeugeUploadDienst(o) {
         unvollstaendig = true;
       }
     }
+    for (const key of [...defektGesehenSeit.keys()]) {
+      if (!geseheneDefekte.has(key)) defektGesehenSeit.delete(key);
+    }
     if (unvollstaendig) throw new UploadFehler("UPLOAD_INTERN");
     return n;
   }
 
-  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, zusatzSpeichern, arbeitsstandLesen, bereinigtenInhalt, aufraeumen, aufraeumenAlle, status, statusFuerSitzung });
+  return Object.freeze({
+    hochladen,
+    pruefen,
+    freigeben,
+    verwerfen,
+    uebernommen,
+    lesen,
+    detailLesen,
+    offeneAuflisten,
+    geprueftenInhaltLesen,
+    freigegebenenInhalt,
+    zusatzSpeichern,
+    arbeitsstandLesen,
+    bereinigtenInhalt,
+    aufraeumen,
+    aufraeumenAlle,
+    status,
+    statusFuerSitzung,
+  });
 }

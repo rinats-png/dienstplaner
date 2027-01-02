@@ -4103,12 +4103,137 @@ export function altplanUploadUebernommen(id, status) {
 }
 
 /**
+ * E26: Listet offene, nicht abgelaufene Quarantäne-Uploads des eigenen Mandanten
+ * zur Wiederaufnahme nach Seitenreload oder Unterbrechung (ohne Dateibytes).
+ * @param {Record<string, any> | null | undefined} status
+ */
+export async function altplanUploadsOffen(status) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (!altplanUploadStatusErlaubt(status)) {
+    throw Object.assign(new Error("Der Altplan-Upload ist derzeit deaktiviert."), { status: 404, code: "UPLOAD_AUS" });
+  }
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch("/api/altplan-upload", {
+      method: "GET",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json" }),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, code: "UPLOAD_NETZ" });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : "Offene Uploads konnten nicht geladen werden.";
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), { status: a.status, code });
+  }
+  return d && typeof d === "object" && !Array.isArray(d) && Array.isArray(d.uploads) ? d.uploads : [];
+}
+
+/**
+ * E26: Lädt Metadaten und geschwärzte lokale Auswertung eines offenen Uploads
+ * (nur eigener Mandant, niemals rohe Dateibytes).
+ * @param {string} id
+ * @param {Record<string, any> | null | undefined} status
+ */
+export async function altplanUploadLaden(id, status) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (!altplanUploadStatusErlaubt(status)) {
+    throw Object.assign(new Error("Der Altplan-Upload ist derzeit deaktiviert."), { status: 404, code: "UPLOAD_AUS" });
+  }
+  const sauberId = typeof id === "string" ? id.trim() : "";
+  if (!ALTPLAN_UPLOAD_ID_MUSTER.test(sauberId)) {
+    throw Object.assign(new Error("Ungültige Kennung."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/altplan-upload/${encodeURIComponent(sauberId)}`, {
+      method: "GET",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json" }),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, code: "UPLOAD_NETZ" });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : "Der Upload-Status konnte nicht geladen werden.";
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), { status: a.status, code });
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.id !== "string" || !d.id) {
+    throw Object.assign(new Error("Die Serverantwort konnte nicht verarbeitet werden."), { status: a.status, code: "UPLOAD_FEHLER" });
+  }
+  return d;
+}
+
+/**
+ * E26: Holt nach bestätigter Entwurfsspeicherung ausschließlich die Löschung der
+ * Originaldatei nach (`nurBereinigungNachSpeicherung: true`, kein zweiter Import).
+ * @param {string} id
+ * @param {Record<string, any> | null | undefined} status
+ */
+export async function altplanUploadBereinigungNachholen(id, status) {
+  if (zugang && zugang.demo === true) {
+    throw Object.assign(new Error("Im Demo-Modus nicht verfügbar."), { status: 403, code: "UPLOAD_AUS" });
+  }
+  if (!altplanUploadStatusErlaubt(status)) {
+    throw Object.assign(new Error("Der Altplan-Upload ist derzeit deaktiviert."), { status: 404, code: "UPLOAD_AUS" });
+  }
+  const sauberId = typeof id === "string" ? id.trim() : "";
+  if (!ALTPLAN_UPLOAD_ID_MUSTER.test(sauberId)) {
+    throw Object.assign(new Error("Ungültige Kennung."), { status: 400, code: "UPLOAD_EINGABE" });
+  }
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/altplan-upload/${encodeURIComponent(sauberId)}/uebernommen`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf({ accept: "application/json", "content-type": "application/json" }),
+      body: JSON.stringify({ nurBereinigungNachSpeicherung: true }),
+    });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0, code: "UPLOAD_NETZ", unklar: true });
+  }
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => null);
+  if (!a.ok) {
+    const okObj = !!d && typeof d === "object" && !Array.isArray(d);
+    const nachricht = okObj && typeof d.fehler === "string" && d.fehler.trim()
+      ? d.fehler.trim()
+      : "Die Löschung der Originaldatei konnte nicht bestätigt werden.";
+    const code = okObj && typeof d.code === "string" && d.code.trim() ? d.code.trim() : "UPLOAD_FEHLER";
+    throw Object.assign(new Error(nachricht), { status: a.status, code });
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d) || typeof d.id !== "string" || !d.id) {
+    throw Object.assign(new Error("Die Serverantwort konnte nicht verarbeitet werden."), { status: a.status, code: "UPLOAD_FEHLER" });
+  }
+  return d;
+}
+
+/**
  * E26-D/E: Fordert eine serverseitige, reproduzierbare Tagesplan-Entwurfsvorschau
  * für einen freigegebenen Altplan-Upload an (keine Klarnamen, keine Rekonstruktion
  * aus gekürzter Vorschau).
  * @param {string} id
  * @param {Record<string, any> | null | undefined} status
- * @param {{ monat?: string | null, ueberschneidungModus?: string, personZuordnungen?: Record<string, string>, zellEntscheidungen?: Record<string, string> }} [opt]
+ * @param {{ monat?: string | null, ueberschneidungModus?: string, personZuordnungen?: Record<string, string>, dienstZuordnungen?: Record<string, string>, konfliktPauschal?: string | null, zellEntscheidungen?: Record<string, string> }} [opt]
  */
 export async function altplanUploadEntwurfVorschau(id, status, opt = {}) {
   if (zugang && zugang.demo === true) {
@@ -4129,6 +4254,13 @@ export async function altplanUploadEntwurfVorschau(id, status, opt = {}) {
   }
   if (o.personZuordnungen && typeof o.personZuordnungen === "object" && !Array.isArray(o.personZuordnungen)) {
     rumpf.personZuordnungen = o.personZuordnungen;
+  }
+  if (o.dienstZuordnungen && typeof o.dienstZuordnungen === "object" && !Array.isArray(o.dienstZuordnungen)
+    && Object.keys(o.dienstZuordnungen).length > 0) {
+    rumpf.dienstZuordnungen = o.dienstZuordnungen;
+  }
+  if (o.konfliktPauschal === "alle_uebernehmen" || o.konfliktPauschal === "vorhandene_behalten") {
+    rumpf.konfliktPauschal = o.konfliktPauschal;
   }
   if (o.zellEntscheidungen && typeof o.zellEntscheidungen === "object" && !Array.isArray(o.zellEntscheidungen)) {
     rumpf.zellEntscheidungen = o.zellEntscheidungen;
@@ -4188,6 +4320,12 @@ export async function altplanUploadEntwurfUebernehmen(id, status, payload = {}) 
     monate: Array.isArray(p.monate) ? p.monate : [],
     ueberschneidungModus: p.ueberschneidungModus === "schuetzen" ? "ergaenzen" : (p.ueberschneidungModus || "ergaenzen"),
     personZuordnungen: p.personZuordnungen && typeof p.personZuordnungen === "object" && !Array.isArray(p.personZuordnungen) ? p.personZuordnungen : {},
+    ...(p.dienstZuordnungen && typeof p.dienstZuordnungen === "object" && !Array.isArray(p.dienstZuordnungen) && Object.keys(p.dienstZuordnungen).length > 0
+      ? { dienstZuordnungen: p.dienstZuordnungen }
+      : {}),
+    ...(p.konfliktPauschal === "alle_uebernehmen" || p.konfliktPauschal === "vorhandene_behalten"
+      ? { konfliktPauschal: p.konfliktPauschal }
+      : {}),
     zellEntscheidungen: p.zellEntscheidungen && typeof p.zellEntscheidungen === "object" && !Array.isArray(p.zellEntscheidungen) ? p.zellEntscheidungen : {},
     hinweiseBestaetigt: p.hinweiseBestaetigt === true,
   };

@@ -150,12 +150,13 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
     standardStatusLaden()
       .then((d) => {
         if (!aktiv) return;
-        if (d && typeof d === "object" && (d.lokalBereit === true || d.bereit === true)) setAltplanUploadStatus(d);
+        const kannBetriebEinstellen = sitz?.person?.rolle === "leitung" && d && d.varianteC === true;
+        if (d && typeof d === "object" && (d.lokalBereit === true || d.bereit === true || kannBetriebEinstellen)) setAltplanUploadStatus(d);
         else { setAltplanUploadStatus(null); setAltplanVorschauBestaetigt(null); }
       })
       .catch(() => { if (aktiv) { setAltplanUploadStatus(null); setAltplanVorschauBestaetigt(null); } });
     return () => { aktiv = false; };
-  }, [darfAltplanUpload]);
+  }, [darfAltplanUpload, sitz?.person?.rolle]);
 
   /* Wer heute eingeteilt ist, nach Einheit. Dieselbe Antwort wie im Plan
      (personTag), nur nach Einheiten gruppiert; eine Uhrzeit wird nicht
