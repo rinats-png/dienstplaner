@@ -121,10 +121,10 @@ if (echtes && !globalThis.__betreiberFaktorVorlauf) {
       }
       return echtes(url, bekannt ? mit(bekannt) : opts);
     }
-    /* SI-P6: POST /api/zugaenge verlangt einen FRISCHEN Code im Rumpf (nie einen schon verbrauchten Schritt).
+    /* SI-P6: POST /api/zugaenge und POST /api/vertrag-aendern verlangen einen FRISCHEN Code im Rumpf (nie einen schon verbrauchten Schritt).
        Für Betreibertoken, die dieser Vorlauf selbst angemeldet hat: nächster ungenutzter Schritt im erlaubten
        Fenster; ist keiner frei, bis zum nächsten Schritt warten (höchstens 30 s). Fremde Token bleiben unberührt. */
-    if (/\/api\/zugaenge(\?|$)/.test(adresse) && opts && typeof opts.body === "string"
+    if (/\/api\/(zugaenge|vertrag-aendern)(\?|$)/.test(adresse) && opts && typeof opts.body === "string"
       && String(opts.method || "GET").toUpperCase() === "POST" && opts.headers) {
       const kopf = kopfMit(opts, {});
       const token = String(kopf.authorization || kopf.Authorization || "").replace(/^Bearer\s+/i, "");

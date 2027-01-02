@@ -152,3 +152,99 @@ export async function vollausgabeFreigabeEinrichten(store, opt) {
   });
   return { freigabe: fr.freigabe, qs: params.toString(), params, bestaetigtAm };
 }
+
+/**
+ * Richtet Vertrag (`pilotRichtlinie`) und Betreiber-Exportfreigabe (`vollausgabeFreigabe`)
+ * über die echte Betreiber-API (`POST /api/vertrag-aendern`) ein — für HTTP-Containerproben
+ * ohne direkten Zugriff auf den Server-Dateispeicher.
+ * @param {{
+ *   basis: string,
+ *   token: string,
+ *   raum: string,
+ *   mandantId: string,
+ *   headers?: Record<string, string>,
+ *   berechtigtePersonId?: string,
+ *   betreiberRef?: string,
+ *   bestaetigungsRef?: string,
+ *   primaerKanal?: string,
+ *   bestaetigungsKanal?: string,
+ * }} opt
+ */
+export async function vollausgabeFreigabeUeberApi(opt) {
+  const {
+    basis,
+    token,
+    raum,
+    mandantId,
+    headers = {},
+    berechtigtePersonId = `exp-${mandantId}`,
+    betreiberRef = `op-export-${mandantId}`,
+    bestaetigungsRef = `call-export-${mandantId}`,
+    primaerKanal = "email",
+    bestaetigungsKanal = "telefon",
+  } = opt;
+  const jetztMs = Date.now();
+  const heuteTag = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date(jetztMs));
+  const bestaetigtAm = new Date(jetztMs - 60_000).toISOString();
+  const gueltigBis = new Date(jetztMs + 24 * 3600 * 1000).toISOString();
+  const apiHeaders = {
+    ...headers,
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+  };
+
+  const anlegen = await fetch(`${basis}/api/vertrag-aendern`, {
+    method: "POST",
+    headers: apiHeaders,
+    body: JSON.stringify({
+      aktion: "anlegen",
+      raum,
+      mandantId,
+      pilotRichtlinie: testPilotProfil(mandantId, {
+        exportId: berechtigtePersonId,
+        heuteTag,
+        zweiterKanal: bestaetigungsKanal,
+      }),
+    }),
+  });
+  const anlegenText = await anlegen.text();
+  /** @type {any} */
+  let anlegenDaten = {};
+  try { anlegenDaten = JSON.parse(anlegenText); } catch { /* leer */ }
+  if (anlegen.status !== 200 && !(anlegen.status === 409 && anlegenDaten.code === "VERTRAG_VORHANDEN")) {
+    throw new Error(`Vertrag anlegen fehlgeschlagen (${anlegen.status}): ${anlegenText.slice(0, 240)}`);
+  }
+
+  const freigabe = await fetch(`${basis}/api/vertrag-aendern`, {
+    method: "POST",
+    headers: apiHeaders,
+    body: JSON.stringify({
+      aktion: "vollausgabeFreigabe",
+      raum,
+      mandantId,
+      betreiberRef,
+      bestaetigungsRef,
+      berechtigtePersonId,
+      primaerKanal,
+      bestaetigungsKanal,
+      bestaetigtAm,
+      gueltigBis,
+    }),
+  });
+  const freigabeText = await freigabe.text();
+  if (freigabe.status !== 200) {
+    throw new Error(`Exportfreigabe fehlgeschlagen (${freigabe.status}): ${freigabeText.slice(0, 240)}`);
+  }
+
+  const params = new URLSearchParams({
+    betreiberAbwicklung: "true",
+    betreiberRef,
+    berechtigtePersonId,
+    primaerKanal,
+    bestaetigungsKanal,
+    bestaetigungsRef,
+    zweiterKontaktwegBestaetigt: "true",
+    bestaetigtAm,
+  });
+  return { qs: params.toString(), params, bestaetigtAm };
+}

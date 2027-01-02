@@ -12,6 +12,7 @@
    ========================================================================== */
 
 import { LOHNARTEN_STD } from "../server/lib/lohnrechnung.mjs";
+import { vollausgabeFreigabeUeberApi } from "./hilfen/vollausgabe-freigabe.mjs";
 
 /* W60: Seit W14 I-4 prüft bestand-anlegen die Lohnarten wie der Editor (vollständiges Objekt mit Quelle); die alte
    Listenform wies der Server mit 422 ab, und der Raum entstand nicht. */
@@ -83,8 +84,8 @@ const tA1 = await anmelden(codeTA1);
 
 const NIE = ["kal-geheim-", "https://kal/", "push-", "interne Betreibernotiz", "Kundenweg", "DE123", "BETREIBER-IBAN",
   "raum-intern", "darf-nicht-raus", "f1@x.de", "Haus Zwei", "rg-eigen"];
-async function ausgabe(name, token, inhalt, hr) {
-  const v = await rufe(token, "vollausgabe");
+async function ausgabe(name, token, inhalt, hr, qs = "") {
+  const v = await rufe(token, qs ? `vollausgabe?${qs}` : "vollausgabe");
   pruef(`${name}: Vollausgabe 200, Umfang ${inhalt}`, v.status === 200 && v.inhalt === inhalt, `Status ${v.status} ${v.fehler || ""}`);
   const text = JSON.stringify(v);
   const lecks = NIE.filter((s) => text.includes(s));
@@ -98,7 +99,11 @@ async function ausgabe(name, token, inhalt, hr) {
     && v.bestand.mandanten[0].abweichungen["a1|2026-12-01"] === "F");
 }
 
-await ausgabe("Leitung", tL, "leitung", false);
+const vLOhne = await rufe(tL, "vollausgabe");
+pruef("Leitung: Vollausgabe ohne Betreiberfreigabe abgewiesen (403 BETREIBER_FREIGABE_FEHLT)",
+  vLOhne.status === 403 && vLOhne.code === "BETREIBER_FREIGABE_FEHLT", `Status ${vLOhne.status} ${vLOhne.code || ""}`);
+const vaL = await vollausgabeFreigabeUeberApi({ basis: BASIS, token: tB, raum: RAUM, mandantId: "export-probe" });
+await ausgabe("Leitung", tL, "leitung", false, vaL.qs);
 const sk = await rufe(tL, "sicherungsschluessel", "POST", { tage: 30 });
 pruef("Leitung legt einen Sicherungsschlüssel an", sk.status === 200 && !!sk.schluessel, `Status ${sk.status}`);
 /* Ohne Angabe von Umfang und Zweck enthält der Schlüssel keine Personaldaten (Nr. 46). Der Umfang mit Personaldaten braucht

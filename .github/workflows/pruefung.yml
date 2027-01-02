@@ -1175,6 +1175,7 @@ jobs:
             -e CENTRIC_DEMO=true \
             -e CENTRIC_BASIS=http://127.0.0.1:3000 \
             -e CENTRIC_VERTRAUTE_PROXYS=127.0.0.1,::1,172.16.0.0/12 \
+            ${CENTRIC_VERTRAGSDATEN:+-e "CENTRIC_VERTRAGSDATEN=$CENTRIC_VERTRAGSDATEN"} \
             -e CENTRIC_SICHERUNG_STATUS=/run/ci-sicherung-status.json \
             -v "$SICHERUNG_STATUS_DATEI:/run/ci-sicherung-status.json:ro" \
             --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL \
@@ -1239,7 +1240,7 @@ jobs:
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.8.6
       - name: Container frisch starten
-        run: $RUNNER_TEMP/container-neu.sh
+        run: CENTRIC_VERTRAGSDATEN=true $RUNNER_TEMP/container-neu.sh
       - name: Sicherungen (HTTP)
         run: npm run pruefung:sicherungen-http
         env:
@@ -1295,7 +1296,7 @@ jobs:
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.1.
       - name: Container frisch starten
-        run: $RUNNER_TEMP/container-neu.sh
+        run: CENTRIC_VERTRAGSDATEN=true $RUNNER_TEMP/container-neu.sh
       - name: Vollausgabe (HTTP)
         run: npm run pruefung:vollausgabe-http
         env:
@@ -1409,7 +1410,7 @@ jobs:
           CENTRIC_ADMIN: ci-geheim
           CENTRIC_HERKUNFT: 10.9.8.7
       - name: Container frisch starten
-        run: $RUNNER_TEMP/container-neu.sh
+        run: CENTRIC_VERTRAGSDATEN=true $RUNNER_TEMP/container-neu.sh
       - name: Sicherung außer Haus
         run: npm run pruefung:sicherung
         env:
