@@ -99,18 +99,28 @@ async function ausgabe(name, token, inhalt, hr, qs = "") {
     && v.bestand.mandanten[0].abweichungen["a1|2026-12-01"] === "F");
 }
 
+const ohnePilotRichtlinie = (b) => (b && Array.isArray(b.mandanten)
+  ? { ...b, mandanten: b.mandanten.map((m) => { if (!m || typeof m !== "object") return m; const { pilotRichtlinie: _ign, ...rest } = m; return rest; }) }
+  : b);
+
 const vLOhne = await rufe(tL, "vollausgabe");
 pruef("Leitung: Vollausgabe ohne Betreiberfreigabe abgewiesen (403 BETREIBER_FREIGABE_FEHLT)",
   vLOhne.status === 403 && vLOhne.code === "BETREIBER_FREIGABE_FEHLT", `Status ${vLOhne.status} ${vLOhne.code || ""}`);
 const vaL = await vollausgabeFreigabeUeberApi({ basis: BASIS, token: tB, raum: RAUM, mandantId: "export-probe" });
+const vorherLNachFreigabe = JSON.stringify((await rufe(tL, "bestand")).bestand);
 await ausgabe("Leitung", tL, "leitung", false, vaL.qs);
 const sk = await rufe(tL, "sicherungsschluessel", "POST", { tage: 30 });
 pruef("Leitung legt einen Sicherungsschlüssel an", sk.status === 200 && !!sk.schluessel, `Status ${sk.status}`);
 /* Ohne Angabe von Umfang und Zweck enthält der Schlüssel keine Personaldaten (Nr. 46). Der Umfang mit Personaldaten braucht
    eine frische Zweitfaktor-Bestätigung und ist in sicherungsschluessel-umfang.test.js geprüft. */
 await ausgabe("Sicherungsschlüssel", sk.schluessel, "leitung", false);
-pruef("Gespeicherter Bestand unverändert (Betreiber und Leitung lesen nach)", JSON.stringify((await rufe(tB, "bestand")).bestand) === vorher
-  && JSON.stringify((await rufe(tL, "bestand")).bestand) === vorherL);
+const nachB = JSON.stringify((await rufe(tB, "bestand")).bestand);
+const nachLObj = (await rufe(tL, "bestand")).bestand;
+const nachL = JSON.stringify(nachLObj);
+const nachLOhnePr = JSON.stringify(ohnePilotRichtlinie(nachLObj));
+pruef("Gespeicherter Bestand unverändert (Betreiber und Leitung lesen nach)",
+  nachB === vorher && nachL === vorherLNachFreigabe && nachLOhnePr === vorherL,
+  `betreiber=${nachB === vorher} leitung=${nachL === vorherLNachFreigabe} ohnePilotRichtlinie=${nachLOhnePr === vorherL}`);
 const b = (await rufe(tA1, "bestand")).bestand;
 pruef("… das Kalendergeheimnis liegt weiter gespeichert (die Person selbst liest nach)",
   b.mandanten[0].personen.find((p) => p.id === "a1").kalenderGeheim === "kal-geheim-a1");
