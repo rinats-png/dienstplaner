@@ -1106,12 +1106,46 @@ export async function tagesberichtZeilen(zustandVerz) {
   return zeilen;
 }
 
+// Nur im lesenden Tagesbericht. Ohne Schalter bleiben alle bisherigen Wege unverändert.
+async function bezugLesen(verz, jetzt) {
+  const fehler = { code: 2, zeilen: ["  Sicherungsbezug nicht auswertbar. Lokale Berichtsgrundlage klären."] };
+  const datei = fileURLToPath(new URL("./sicherung-alarm/bezug/tagesbezug.py", import.meta.url));
+  return new Promise((resolve) => {
+    execFile("/usr/bin/python3", ["-I", "-B", "-S", datei, path.resolve(verz), iso(jetzt)],
+      { timeout: 15000, maxBuffer: 33554432, encoding: "utf8", env: { PATH: "/usr/bin:/bin", LC_ALL: "C.UTF-8" } },
+      async (err, stdout) => {
+        if (err) return resolve(fehler);
+        try {
+          const b = JSON.parse(stdout);
+          if (![0, 1, 2].includes(b.code) || !Array.isArray(b.zeilen) || b.zeilen.length !== 2 ||
+              !b.zeilen.every(z => typeof z === "string" && z.length <= 280 && !/[\x00-\x1f\x7f]/.test(z))) { // eslint-disable-line no-control-regex
+            return resolve(fehler);
+          }
+          if (Object.hasOwn(b, "monitoring")) {
+            try {
+              const { monitoringZeilen } = await import("./sicherung-alarm/monitoring-passiv.mjs");
+              const z = monitoringZeilen(b.monitoring, jetzt);
+              if (!Array.isArray(z) || !z.length || z.length > 16 ||
+                  !z.every(s => typeof s === "string" && s.length <= 180 && !/[\x00-\x1f\x7f]/.test(s))) throw new Error(); // eslint-disable-line no-control-regex
+              b.zeilen.push(...z);
+            } catch {
+              b.zeilen.push("  Monitoringbericht unvollständig oder ungültig. Zuordnung getrennt klären.");
+              b.code = 2;
+            }
+          }
+          // Nur freigegebene Zeilen an den Aufrufer geben.
+          resolve({ code: b.code, zeilen: b.zeilen });
+        } catch { resolve(fehler); }
+      });
+  });
+}
+
 /* ------------------------------------------------------------ Kommandozeile */
 
 function argumente(argv) {
   const o = { _: [] };
   const mitWert = new Set(["status-verz", "zustand-verz", "an", "schluessel-modul", "abholung-status", "lagebericht", "abruf", "timer", "fenster", "post-modul", "jetzt", "lagebericht-ausgabe"]);
-  const ohneWert = new Set(["senden", "probe", "schluessel-pflicht", "erwartet"]);
+  const ohneWert = new Set(["senden", "probe", "schluessel-pflicht", "erwartet", "sicherungsbezug"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { o._.push(a); continue; }
@@ -1131,6 +1165,11 @@ export async function haupt(argv, { env = process.env, ausgabe = (z) => console.
   const a = argumente(argv);
   if (a.fehler) { ausgabe(`Aufruf: ${a.fehler}`); return 2; }
   const befehl = a._[0];
+  if (a.sicherungsbezug && (befehl !== "tagesbericht" || Object.keys(a).some(
+      k => !["_", "zustand-verz", "sicherungsbezug"].includes(k)))) {
+    ausgabe("Sicherungsbezug nur beim Tagesbericht mit --zustand-verz und ohne weitere Optionen.");
+    return 2;
+  }
   if (a.jetzt !== undefined) {
     const t = zeitMs(a.jetzt);
     if (t === null) { ausgabe("Aufruf: --jetzt muss eine UTC-Zeit der Form 2026-12-15T07:00:00Z sein."); return 2; }
@@ -1168,6 +1207,11 @@ export async function haupt(argv, { env = process.env, ausgabe = (z) => console.
   if (befehl === "tagesbericht") {
     if (!a["zustand-verz"]) { ausgabe("Aufruf: --zustand-verz ist Pflicht."); return 2; }
     for (const z of await tagesberichtZeilen(a["zustand-verz"])) ausgabe(z);
+    if (a.sicherungsbezug) {
+      const bezug = await bezugLesen(a["zustand-verz"], jetzt);
+      for (const z of bezug.zeilen) ausgabe(z);
+      return bezug.code;
+    }
     return 0;
   }
   ausgabe("Aufruf: Befehl server, lenovo oder tagesbericht.");

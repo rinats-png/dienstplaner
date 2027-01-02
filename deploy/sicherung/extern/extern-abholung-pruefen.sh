@@ -597,6 +597,7 @@ if kind == "wb":
         "widerrufstand-protokoll.jsonl",
         "betreiber-wiedererteilungen.jsonl",
         "supportzugriff-audit.jsonl",
+        "op09-zustellreferenz.jsonl",
     ]
     json_sets = ["lohnfreigabe-widerruf.json"]
     meta_files = ["widerrufstand-hoechststand.json"]
@@ -604,6 +605,9 @@ if kind == "wb":
         "widerrufstand-sperre.json",
         "loeschbuch-ausnahmen.json",
         "vertragsstatus-anker.json",
+        "regelregister-anker.json",
+        "vertragsannahme-anker.json",
+        "s9-anker.json",
     ]
     all_known = set(core + extra + json_sets + meta_files + opt_json)
     found = {}
@@ -774,11 +778,15 @@ OPT_APPEND_NAMES = (
     "widerrufstand-protokoll.jsonl",
     "betreiber-wiedererteilungen.jsonl",
     "supportzugriff-audit.jsonl",
+    "op09-zustellreferenz.jsonl",
 )
 OPT_JSON_NAMES = (
     "widerrufstand-sperre.json",
     "loeschbuch-ausnahmen.json",
     "vertragsstatus-anker.json",
+    "regelregister-anker.json",
+    "vertragsannahme-anker.json",
+    "s9-anker.json",
 )
 GEN_RE = re.compile(r"^g-[0-9a-f]{16}$")
 

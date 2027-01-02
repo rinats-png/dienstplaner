@@ -98,8 +98,8 @@ Quelle: `server/lib/loeschregeln.mjs` (`LOESCHREGELN`, `datenklassenUebersicht()
 
 ## 10. Offene Pflichtnachweise vor Freigabe
 
-- [ ] **ACRONIS-Q4:** Schriftliche IONOS-/Acronis-Bestätigung zur Aufbewahrung und endgültigen Löschwirkung inkl. Governance-Sperren (aktuell `maxEndloeschungBelegt: false`, keine 14-/28-/60-Tage-Zusage zulässig).
-- [ ] **ACRONIS-Q5:** Schriftliche Bestätigung zu Wiederherstellbarkeit, Replikatstandorten (bisher nur Region `Europa`, Kennungen `BER1-ARP-01`, `FRA2` ohne unbelegte Stadtzuordnung) und ausnehmbaren Pfaden (`deploy-sicherungen/`).
+- [ ] **ACRONIS-Q4:** Schriftliche IONOS-/Acronis-Bestätigung zu den geografischen Standorten von Primärspeicher und sämtlichen Replikaten (bisher nur Region `Europa`, Kennungen `BER1-ARP-01`, `FRA2` ohne unbelegte Stadtzuordnung).
+- [ ] **ACRONIS-Q5:** Schriftliche Bestätigung zur maximalen Dauer bis zur endgültigen Löschung einschließlich unveränderlicher Kopien, Governance-Sperren und Replikaten (aktuell `maxEndloeschungBelegt: false`, keine 14-/28-/60-Tage-Zusage zulässig).
 - [ ] **OP-02 / OP-03:** Offene Betreiber-Pflichtnachweise dokumentiert und abgeschlossen.
 - [ ] **S-2 / S-5 / S-6 / S-8 Einzelfreigaben:** `restic-loeschvorschau.sh` + `restic prune --dry-run` (S-2), Löschbuch-/Restore-Abnahme (S-5), verschlüsselte Kopien/Schlüsselablage (S-6), Zählvorschau auf Kopie (S-8).
 - [ ] **E-26 (`O-6`):** Live-Löschprobe für lokale Upload-Originale (≤ 24 h) und inhaltsfreie Nachweise (≤ 7 T.).
