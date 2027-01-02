@@ -339,7 +339,7 @@ function offeneNachweiseErmitteln({ acronisNachweisStatus, staffelStatus, vorlae
       id: "ACRONIS-Q4",
       bereich: "backup_nachweis",
       status: "offen",
-      hinweis: "Acronis-Nachweis Q4 (Aufbewahrung/Löschung externer Sicherungen) steht aus.",
+      hinweis: "Acronis-Nachweis Q4 (geografische Standorte von Primärspeicher und sämtlichen Replikaten) steht aus.",
     });
   }
   if (!q5Ok) {
@@ -347,7 +347,7 @@ function offeneNachweiseErmitteln({ acronisNachweisStatus, staffelStatus, vorlae
       id: "ACRONIS-Q5",
       bereich: "backup_nachweis",
       status: "offen",
-      hinweis: "Acronis-Nachweis Q5 (Wiederherstellbarkeit und Löschwirkung nach Restore) steht aus.",
+      hinweis: "Acronis-Nachweis Q5 (maximale Dauer bis zur endgültigen Löschung einschließlich unveränderlicher Kopien und Replikate) steht aus.",
     });
   }
 

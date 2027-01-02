@@ -54,9 +54,9 @@ readonly ZUSATZ_BUECHER=(betreiber-wiederherstellungen.jsonl verlust-eingeloest.
 # JSON-Mengen-Widerrufbücher unter CENTRIC_ZUSTAND (wie widerrufbuch-sicherung.sh: Struktur, Generation, Teilmenge).
 readonly JSON_SET_BUECHER=(lohnfreigabe-widerruf.json)
 # Optionale Append-Only-Protokolle (JSONL) unter CENTRIC_ZUSTAND (B-1, wie widerrufbuch-sicherung.sh).
-readonly OPTIONALE_APPEND_BUECHER=(widerrufstand-protokoll.jsonl betreiber-wiedererteilungen.jsonl supportzugriff-audit.jsonl)
+readonly OPTIONALE_APPEND_BUECHER=(widerrufstand-protokoll.jsonl betreiber-wiedererteilungen.jsonl supportzugriff-audit.jsonl op09-zustellreferenz.jsonl)
 # Optionale JSON-Zustands-/Ankerdateien unter CENTRIC_ZUSTAND (B-1, wie widerrufbuch-sicherung.sh).
-readonly OPTIONALE_JSON_DATEIEN=(widerrufstand-hoechststand.json widerrufstand-sperre.json loeschbuch-ausnahmen.json vertragsstatus-anker.json)
+readonly OPTIONALE_JSON_DATEIEN=(widerrufstand-hoechststand.json widerrufstand-sperre.json loeschbuch-ausnahmen.json vertragsstatus-anker.json regelregister-anker.json vertragsannahme-anker.json s9-anker.json)
 readonly CODE_RUECKSPRUNG=3
 readonly CODE_RESTIC=4
 
