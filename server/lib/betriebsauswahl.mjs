@@ -15,6 +15,7 @@ import { stelleDerKennung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
+import { vertragszugriffLaden } from "./vertragsstatus-ablage.mjs";
 
 /* ==========================================================================
    VOM ACCOUNT IN EINEN BETRIEB
@@ -122,9 +123,22 @@ const anzeigbar = (m) => m && m.status === "aktiv" && !!m.person;
  */
 export async function mitgliedschaftenFuerAuswahl(store, accountId, { vorLesen = null } = {}) {
   const alle = await mitgliedschaftenDesAccounts(store, accountId, { nurAktive: true });
+  const heute = heuteBerlin();
   const aus = [];
   for (const m of alle) {
     if (!anzeigbar(m)) continue;
+    if (m.mandantId !== undefined && m.mandantId !== null && m.mandantId !== "") {
+      const zugM = await vertragszugriffLaden(store, {
+        raum: m.raum,
+        mandantId: String(m.mandantId),
+        rolle: m.rolle,
+        zweck: "lesen",
+        quelle: "sitzung",
+        heute,
+        schalterAn: true,
+      }).catch(() => null);
+      if (zugM && !zugM.erlaubt && (zugM.fall === "abgeschlossen" || zugM.fall === "export_beendet")) continue;
+    }
     let name = m.raum;
     /* `vorLesen` (Lesegrenze) belegt vor dem Lesen und gibt die Freigabe zurück; seine Absage wird nicht verschluckt. */
     const frei = vorLesen ? await vorLesen(m.raum) : null;
@@ -177,7 +191,7 @@ function kennungZulaessig(felder, m, rolle, mandant) {
  *   vorLesen?: (((raum: string) => Promise<unknown>)|null)}} o
  * @returns {Promise<{ok: true, token: string, gueltigBis: number, raum: string,
  *     name: string, rolle: string, person: string, betrieb: number}
- *   |{ok: false, grund: string}>}
+ *   |{ok: false, grund: string, vertragsSperre?: {status: number, code: (string|null), fehler: (string|null), leseUndExportNur?: boolean, exportEnde?: string}}>}
  */
 export async function betriebWaehlen(store,
   { accountId, raum, kontoSitzung = null, jetzt = Date.now, kontoAblage = null, vorLesen = null } = {}) {
@@ -291,6 +305,30 @@ export async function betriebWaehlen(store,
      eine Oberfläche weiß, was sie anzeigen darf; verbindlich ist sie
      ohnehin erst wieder bei der nächsten Anfrage. */
   const rolle = wirksameRolle(felder, gelesen.bestand) || m.rolle;
+
+  /* § 11 (BE19): Nach Vertragsende / Abschluss kein Betriebsbeitritt; im Exportfenster nur berechtigte Lese-/Exportrollen. */
+  const zugW = await vertragszugriffLaden(store, {
+    raum,
+    mandantId: String(mandant.id),
+    rolle,
+    zweck: "lesen",
+    quelle: "sitzung",
+    heute: heuteBerlin(new Date(jetzt())),
+    schalterAn: true,
+  });
+  if (!zugW.erlaubt) {
+    return {
+      ok: false,
+      grund: zugW.code || "VERTRAG_UNLESBAR",
+      vertragsSperre: {
+        status: zugW.status,
+        code: zugW.code,
+        fehler: zugW.grund,
+        ...(zugW.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(zugW.exportEnde ? { exportEnde: zugW.exportEnde } : {}),
+      },
+    };
+  }
 
   /* SI-P4, Review-Auflage M1: Ein Konto kennt (noch) keinen zweiten Faktor. Unter Pflicht
      (CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1) öffnet dieser Weg deshalb keinen Betrieb mit den Rechten von Leitung,

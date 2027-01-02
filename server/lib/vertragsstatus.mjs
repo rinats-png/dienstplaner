@@ -1142,7 +1142,9 @@ export function vertragszugriffPruefen(eingabe) {
     || rolle === "betreiber" || demo) {
     return ok(zweck === "abmelden" ? "abmelden" : (rolle === "betreiber" || zweck === "betreiber" ? "betreiber" : (demo ? "demo" : "sicherung_auto")));
   }
-  if (!schalterAn) return ok("schalter_aus");
+  const hatPersistiertenVertrag = objekt(a.vertragLesung) && a.vertragLesung.ok === true
+    && a.vertragLesung.vertrag !== null && a.vertragLesung.vertrag !== undefined;
+  if (!schalterAn && !hatPersistiertenVertrag) return ok("schalter_aus");
 
   const raum = typeof a.raum === "string" ? a.raum : "";
   const mandantId = typeof a.mandantId === "string" ? a.mandantId : "";
@@ -1170,15 +1172,14 @@ export function vertragszugriffPruefen(eingabe) {
   }
   const heute = a.heute;
 
-  if (zweck === "auskunft_selbst" || zweck === "loeschung_recht") {
-    return ok(zweck, { statusName, schreibGesperrt: statusName === "abgeschlossen" });
-  }
-
   if (statusName === "abgeschlossen") {
     return nein(403, "VERTRAG_ABGESCHLOSSEN", "Der Vertrag ist abgeschlossen. Es besteht kein Kundenzugriff mehr.", "abgeschlossen", { statusName });
   }
 
   if (!VERTRAG_EXPORT_AKTIV_STATUS.includes(statusName)) {
+    if (zweck === "auskunft_selbst" || zweck === "loeschung_recht") {
+      return ok(zweck, { statusName, schreibGesperrt: false });
+    }
     const hatRuecknahme = statusName === "aktiv" && Array.isArray(v.historie)
       && v.historie.some((e) => e && e.von === "gekuendigt" && e.nach === "aktiv");
     return ok(hatRuecknahme ? "kuendigung_zurueckgenommen" : "laufend", { statusName });
@@ -1200,10 +1201,6 @@ export function vertragszugriffPruefen(eingabe) {
   }
   const exportEnde = exportEndeDate.toISOString().slice(0, 10);
 
-  if (heute <= vertragsendeAm) {
-    return ok("gekuendigt_aktiv", { statusName, vertragsendeAm, exportEnde, genehmigteTage });
-  }
-
   if (heute > exportEnde) {
     return nein(
       403,
@@ -1212,6 +1209,14 @@ export function vertragszugriffPruefen(eingabe) {
       "export_beendet",
       { statusName, vertragsendeAm, exportEnde, genehmigteTage },
     );
+  }
+
+  if (zweck === "auskunft_selbst" || zweck === "loeschung_recht") {
+    return ok(zweck, { statusName, schreibGesperrt: false, vertragsendeAm, exportEnde, genehmigteTage });
+  }
+
+  if (heute <= vertragsendeAm) {
+    return ok("gekuendigt_aktiv", { statusName, vertragsendeAm, exportEnde, genehmigteTage });
   }
 
   if (zweck === "schreiben") {

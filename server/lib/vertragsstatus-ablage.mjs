@@ -532,7 +532,7 @@ export async function vertragszugriffLaden(store, a) {
   const schalterAn = a && a.schalterAn !== false;
   const ausgenommen = !a || a.zweck === "abmelden" || a.zweck === "betreiber"
     || a.zweck === "sicherung_auto" || a.rolle === "betreiber" || a.demo === true;
-  if (ausgenommen || !schalterAn) {
+  if (ausgenommen) {
     return {
       ...vertragszugriffPruefen({ ...a, schalterAn, vertragLesung: null }),
       vertragLesung: null,
@@ -541,6 +541,12 @@ export async function vertragszugriffLaden(store, a) {
   try {
     vertragSchluessel(a.raum, a.mandantId);
   } catch {
+    if (!schalterAn) {
+      return {
+        ...vertragszugriffPruefen({ ...a, schalterAn: false, vertragLesung: null }),
+        vertragLesung: null,
+      };
+    }
     const vertragLesung = { ok: false, grund: "Kennung" };
     return {
       ...vertragszugriffPruefen({ ...a, schalterAn: true, vertragLesung }),
@@ -554,8 +560,51 @@ export async function vertragszugriffLaden(store, a) {
     ...(a.pfeffer !== undefined ? { pfeffer: a.pfeffer } : {}),
   };
   const vertragLesung = await vertragLesen(store, a.raum, a.mandantId, opt);
+  if (!schalterAn) {
+    if (vertragLesung.ok === true && (vertragLesung.vertrag === null || vertragLesung.vertrag === undefined)) {
+      return {
+        ...vertragszugriffPruefen({ ...a, schalterAn: false, vertragLesung }),
+        vertragLesung,
+      };
+    }
+    return {
+      ...vertragszugriffPruefen({ ...a, schalterAn: true, vertragLesung }),
+      vertragLesung,
+    };
+  }
   return {
     ...vertragszugriffPruefen({ ...a, schalterAn: true, vertragLesung }),
     vertragLesung,
   };
+}
+
+/**
+ * § 11 (BE19): Hintergrundlauf-Prüfung für einen Mandanten.
+ * Gibt `true` zurück, wenn kein Vertragsdatensatz existiert (`altvertrag_fehlt`)
+ * oder der Vertrag aktiv/laufend bzw. gekündigt noch vor Vertragsende ist.
+ * Gibt `false` zurück bei Vertragsende/Exportfenster, abgelaufenem Exportfenster,
+ * abgeschlossenem Vertrag oder unlesbarem/beschädigtem Vertrags-/Ankerstand.
+ * @param {any} store
+ * @param {string | null | undefined} raum
+ * @param {string | number | null | undefined} mandantId
+ * @param {string} heute
+ * @returns {Promise<boolean>}
+ */
+export async function vertragLaufendFuerHintergrund(store, raum, mandantId, heute) {
+  if (!store || typeof store.get !== "function") return true;
+  if (!raum || mandantId === null || mandantId === undefined || mandantId === "") return false;
+  try {
+    const zug = await vertragszugriffLaden(store, {
+      raum: String(raum),
+      mandantId: String(mandantId),
+      rolle: "leitung",
+      zweck: "schreiben",
+      quelle: "sitzung",
+      heute,
+      schalterAn: false,
+    });
+    return zug.erlaubt === true;
+  } catch {
+    return false;
+  }
 }

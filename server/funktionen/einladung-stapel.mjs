@@ -7,6 +7,8 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung } from "../lib/einladungen.mjs";
 import { kandidaten, stapelStarten, stapelStand, stapelSteuern, STAPEL_MAX } from "../lib/einladung-stapel.mjs";
 import { leitungSitzung } from "./einladung.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
+import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 
 /* ==========================================================================
    STAPELEINLADUNG (Schalter CENTRIC_EINLADUNG_STAPEL; Vorgabe aus, dann gibt es den Weg nicht)
@@ -57,10 +59,38 @@ export default async (req) => {
 
   try {
     /* Authentifizierung vor Rumpflesen und Aktionsprüfung (fail-closed: unauthentifiziert immer 401 statt 400). */
-    const vorab = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
+    const vorabLese = await arbeitssitzungLesen(req, { store: ablage });
+    if (vorabLese.vertragsSperre) {
+      return antwort({
+        fehler: vorabLese.vertragsSperre.fehler,
+        code: vorabLese.vertragsSperre.code,
+        ...(vorabLese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(vorabLese.vertragsSperre.exportEnde ? { exportEnde: vorabLese.vertragsSperre.exportEnde } : {}),
+      }, vorabLese.vertragsSperre.status);
+    }
+    const vorab = vorabLese.sitzung;
     if (!vorab) return antwort({ fehler: "Nicht angemeldet." }, 401);
     const tor = await sitzungsRaumTor(ablage, vorab);
     if (tor) return tor;
+    if (vorab.rolle !== "betreiber" && vorab.demo !== true && vorab.mandantId) {
+      const zugV = await vertragszugriffLaden(ablage, {
+        raum: vorab.bestand,
+        mandantId: String(vorab.mandantId),
+        rolle: vorab.rolle,
+        zweck: "schreiben",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        schalterAn: true,
+      });
+      if (!zugV.erlaubt) {
+        return antwort({
+          fehler: zugV.grund,
+          code: zugV.code,
+          ...(zugV.leseUndExportNur ? { leseUndExportNur: true } : {}),
+          ...(zugV.exportEnde ? { exportEnde: zugV.exportEnde } : {}),
+        }, zugV.status);
+      }
+    }
     const r = await rumpfLesen(req);
     if (r.antwort) return r.antwort;
     const rumpf = r.daten;
