@@ -48,7 +48,7 @@ const HR = ["iban", "steuerId", "sozialversicherung", "lohn", "gehalt", "notfall
 
 for (const [name, sitz, modus] of [["Leitung", LEITUNG, "leitung"], ["Sicherungsschlüssel", SCHLUESSEL, "sicherung"]]) {
   describe(name, () => {
-    const va = vollausgabeBetrieb(raum(), sitz);
+    const va = vollausgabeBetrieb(raum(), sitz, sitz.nurSicherung ? undefined : { freigabePflicht: false });
     const b = va.betrieb;
     it(`Umfang ${modus}, nur der eigene Betrieb`, () => {
       expect(va.modus).toBe(modus);
@@ -83,7 +83,7 @@ for (const [name, sitz, modus] of [["Leitung", LEITUNG, "leitung"], ["Sicherungs
 
 describe("Unterschied: Personaldaten des Kunden", () => {
   it("Leitung: keine Bank-, Steuer-, Sozialversicherungs-, Lohnangaben, kein Notfallkontakt, keine frühere Adresse — für niemanden", () => {
-    const b = vollausgabeBetrieb(raum(), LEITUNG).betrieb;
+    const b = vollausgabeBetrieb(raum(), LEITUNG, { freigabePflicht: false }).betrieb;
     for (const p of b.personen) for (const f of [...HR, "emailGeaendert"]) expect(p[f], `${p.id}/${f}`).toBeUndefined();
   });
   it("Sicherungsschlüssel: diese Personaldaten sind enthalten", () => {
@@ -99,7 +99,7 @@ describe("Unterschied: Personaldaten des Kunden", () => {
   it("die Ausgabe verändert den gespeicherten Bestand nicht", () => {
     const g = raum();
     const vorher = JSON.stringify(g);
-    vollausgabeBetrieb(g, LEITUNG);
+    vollausgabeBetrieb(g, LEITUNG, { freigabePflicht: false });
     vollausgabeBetrieb(g, SCHLUESSEL);
     expect(JSON.stringify(g)).toBe(vorher);
     expect(g.mandanten[0].personen[1].kalenderGeheim).toBe("kal-geheim-a1");

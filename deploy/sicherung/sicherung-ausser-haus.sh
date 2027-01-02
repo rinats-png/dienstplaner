@@ -125,9 +125,17 @@ ping_senden "$ALARM_PING_URL" "/start" || true
 # Fehler hier halten das Backup nicht auf: Warnung, am Ende ergebnis „warnung“.
 SCHRITT="altersgrenzen"
 if [[ -n "${LOKAL_HOECHSTALTER_TAGE:-}" && -d "$LOKAL_ZIEL" ]]; then
-  JUENGSTE="$(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) -printf '%f\n' | LC_ALL=C sort | tail -n1)"
+  JUENGSTE=""
+  while IFS= read -r kand; do
+    [[ -n "$kand" ]] || continue
+    if [[ "$kand" == *.tar.gpg ]]; then
+      [[ -f "$LOKAL_ZIEL/$kand" && ! -L "$LOKAL_ZIEL/$kand" ]] && JUENGSTE="$kand"
+    elif [[ -d "$LOKAL_ZIEL/$kand" && ! -L "$LOKAL_ZIEL/$kand" && -f "$LOKAL_ZIEL/$kand/FERTIG" ]]; then
+      JUENGSTE="$kand"
+    fi
+  done < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) -printf '%f\n' | LC_ALL=C sort)
   while IFS= read -r -d '' alt; do
-    [[ "$alt" == "$JUENGSTE" ]] && continue
+    [[ -n "$JUENGSTE" && "$alt" == "$JUENGSTE" ]] && continue
     rm -rf -- "${LOKAL_ZIEL:?}/$alt"
     log "lokale Kopie älter als $LOKAL_HOECHSTALTER_TAGE Tage entfernt (vor dem Backup): $alt"
   done < <(find "$LOKAL_ZIEL" -mindepth 1 -maxdepth 1 \( -type d -name 'centric-sicherung-*' -o -type f -name 'centric-sicherung-*.tar.gpg' \) \
@@ -138,7 +146,7 @@ if [[ -n "${RUECKWEG_HOECHSTALTER_TAGE:-}" ]]; then
   for muster in 'data.vor-*.tar.gpg' 'zustand.vor-*.tar.gpg' '.env.vor-*.tar.gpg' 'compose.override.yml.vor-*.tar.gpg'; do
     if ! bash "$SICHERUNG_VERZ/kopien-verschluesseln.sh" aufraeumen --verzeichnis "$RUECKWEG_VERZ" --muster "$muster" \
       --behalten "${RUECKWEG_BEHALTEN:-3}" --hoechstalter-tage "$RUECKWEG_HOECHSTALTER_TAGE" \
-      --juengste-hoechstens-tage "$RUECKWEG_HOECHSTALTER_TAGE" --ausfuehren; then
+      --ausfuehren; then
       RUECKWEG_STAND="fehler"
       log "WARNUNG: Rückwegkopien nicht aufgeräumt ($muster) — von Hand prüfen"
     fi
@@ -226,9 +234,42 @@ log "restic-Snapshot $SNAPSHOT_ID angelegt ($DATEN_HINZU Bytes neu im Repository
 # --- 5. Aufbewahrung -----------------------------------------------------
 # Gruppiert nur nach Host-Kennung: Pfad und Tags (Datum, Bild) ändern sich
 # bei jedem Lauf und dürfen keine eigenen Gruppen bilden.
+# Live `restic forget --prune` nur nach lesbarer, bestandener probe-status.json
+# (sonst fail-closed überspringen — Backup und check laufen weiter).
 SCHRITT="restic-forget"
-restic_lauf forget --host "$RESTIC_HOST" --tag centric --group-by host \
-  "${AUFBEWAHRUNG_OPTS[@]}" --prune
+PROBE_STATUS_DATEI="$STATUS_VERZEICHNIS/probe-status.json"
+PROBE_OK="nein"
+if [[ -f "$PROBE_STATUS_DATEI" && ! -L "$PROBE_STATUS_DATEI" && -r "$PROBE_STATUS_DATEI" ]] && command -v python3 >/dev/null 2>&1; then
+  if python3 - "$PROBE_STATUS_DATEI" <<'PYEOF'
+import json, re, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        d = json.load(f)
+except Exception:
+    sys.exit(1)
+if not isinstance(d, dict):
+    sys.exit(1)
+if d.get("ergebnis") != "ok":
+    sys.exit(1)
+if d.get("art") not in ("probe", "wiederherstellungsprobe"):
+    sys.exit(1)
+if "healthy" in d and d.get("healthy") != "ja":
+    sys.exit(1)
+sid = d.get("snapshot_id")
+if not isinstance(sid, str) or not re.fullmatch(r"[0-9a-f]{8,64}", sid):
+    sys.exit(1)
+sys.exit(0)
+PYEOF
+  then
+    PROBE_OK="ja"
+  fi
+fi
+if [[ "$PROBE_OK" == "ja" ]]; then
+  restic_lauf forget --host "$RESTIC_HOST" --tag centric --group-by host \
+    "${AUFBEWAHRUNG_OPTS[@]}" --prune
+else
+  log "WARNUNG: restic forget --prune übersprungen — keine lesbare, bestandene probe-status.json ($PROBE_STATUS_DATEI)"
+fi
 
 # --- 6. Stichprobe der Daten im Repository ------------------------------
 SCHRITT="restic-check"

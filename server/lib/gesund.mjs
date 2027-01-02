@@ -69,6 +69,9 @@ import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufb
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
 import { op09Uebernahme, op09Zustelllage } from "./op09-zustellreferenz.mjs";
 import { loeschbuchGesund } from "./loeschbuch.mjs";
+import { SCHLUESSEL_PRAEFIX } from "./intelligence/quarantaene/speicher.mjs";
+import { HAELT_INHALT } from "./intelligence/quarantaene/zustand.mjs";
+import { UPLOAD_GRENZEN } from "./intelligence/upload/grenzen.mjs";
 import { retryAfterSekunden } from "./post.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
@@ -214,22 +217,85 @@ async function loeschlaufPruefen(g, jetzt) {
      unterblieb dort die fristgebundene Löschung — Warnung. Gezählt werden nur Einträge mit art „sicherung“
      (datenschutzlauf.mjs); Fristfehler und andere Einträge alarmieren hier wie bisher nicht. Nur die Anzahl. */
   let sicherungFehler = 0;
+  /** @type {string[]} */
+  const sicherungWarnungen = [];
   try {
     const d = await getStore({ name: "centric", consistency: "strong" }).get("datenschutzlauf:letzter", { type: "json" });
     if (d && Array.isArray(d.fehler)) sicherungFehler = d.fehler.filter((f) => f && f.art === "sicherung").length;
+    if (d && typeof d === "object") {
+      if (d.sicherungsplanAuswahl && d.sicherungsplanAuswahl.ungueltig === true) {
+        sicherungWarnungen.push("staffel_ungueltig");
+      }
+      if (d.sicherungenAlterWarnung === true) {
+        sicherungWarnungen.push("alter_warnung");
+      }
+      if (typeof d.sicherungenLetzteGeschuetzt === "number" && d.sicherungenLetzteGeschuetzt > 0) {
+        sicherungWarnungen.push("letzte_geschuetzt");
+      }
+      if (typeof d.sicherungenOhneAlter === "number" && d.sicherungenOhneAlter > 0) {
+        sicherungWarnungen.push("ohne_alter");
+      }
+      if (d.s9ErstfreigabeHinweis && d.s9ErstfreigabeHinweis.letzteVerwendbareGesichert === false) {
+        sicherungWarnungen.push("letzte_verwendbare_fehlt");
+      }
+    }
   } catch { return { stufe: "warnung", text: "Vermerk nicht lesbar" }; }
+  const ursachen = [...new Set([
+    ...(sicherungFehler > 0 ? ["sicherung_fehler"] : []),
+    ...sicherungWarnungen,
+  ])].sort();
+  const warnDetails = {
+    ...(sicherungFehler ? { sicherungFehler } : {}),
+    ...(sicherungWarnungen.length ? { sicherungWarnungen } : {}),
+    ...(ursachen.length ? { ursachen } : {}),
+  };
   const zeit = v && Date.parse(v.zeit);
   /* Der erste Lauf kommt eine Minute nach dem Start; vorher ist „keiner“
      kein Befund. */
   if (!Number.isFinite(zeit)) {
     const laeuftStunden = (jetzt - START) / 3600000;
-    return { stufe: laeuftStunden > g.loeschlaufWarnungStunden || sicherungFehler > 0 ? "warnung" : "ok", text: "noch kein Lauf",
-      ...(sicherungFehler ? { sicherungFehler } : {}) };
+    return { stufe: laeuftStunden > g.loeschlaufWarnungStunden || sicherungFehler > 0 || sicherungWarnungen.length > 0 ? "warnung" : "ok",
+      text: "noch kein Lauf", ...warnDetails };
   }
   const stunden = Math.round(((jetzt - zeit) / 3600000) * 10) / 10;
   const fehler = Array.isArray(v.fehler) ? v.fehler.length : 0;
-  return { stufe: stunden > g.loeschlaufWarnungStunden || fehler > 0 || sicherungFehler > 0 ? "warnung" : "ok",
-    alterStunden: stunden, fehler, ...(sicherungFehler ? { sicherungFehler } : {}) };
+  return { stufe: stunden > g.loeschlaufWarnungStunden || fehler > 0 || sicherungFehler > 0 || sicherungWarnungen.length > 0 ? "warnung" : "ok",
+    alterStunden: stunden, fehler, ...warnDetails };
+}
+
+/** E-26: passive Zählung überfälliger Quarantäne-Bereinigungen (nur Zähler, ohne Schreibzugriff). */
+async function quarantaenePruefen(jetzt) {
+  try {
+    const store = getStore({ name: "centric", consistency: "strong" });
+    if (!store || typeof store.list !== "function") return { stufe: "ok", ueberfaelligeBereinigungen: 0 };
+    const res = await store.list({ prefix: SCHLUESSEL_PRAEFIX });
+    const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
+    let ueberfaelligeBereinigungen = 0;
+    for (const b of blobs) {
+      if (!b || typeof b.key !== "string" || !b.key.startsWith(SCHLUESSEL_PRAEFIX)) continue;
+      const r = await store.get(b.key, { type: "json" });
+      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
+      const hatBytes = (r.bytes !== null && r.bytes !== undefined) || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined);
+      if (HAELT_INHALT.includes(r.zustand)) {
+        const ablauf = typeof r.ablauf === "number" && Number.isFinite(r.ablauf) ? r.ablauf : NaN;
+        const effektivAblauf = (typeof r.angelegt === "number" && Number.isFinite(r.angelegt) && Number.isFinite(ablauf))
+          ? Math.min(ablauf, r.angelegt + UPLOAD_GRENZEN.originalFristMaxMs)
+          : ablauf;
+        if (hatBytes && (!Number.isFinite(effektivAblauf) || jetzt >= effektivAblauf)) {
+          ueberfaelligeBereinigungen += 1;
+        }
+      } else if (r.zustand === "verworfen") {
+        if (hatBytes || !Number.isFinite(r.ende) || jetzt >= r.ende + UPLOAD_GRENZEN.nachweisFristMaxMs) {
+          ueberfaelligeBereinigungen += 1;
+        }
+      }
+    }
+    return ueberfaelligeBereinigungen > 0
+      ? { stufe: "warnung", ueberfaelligeBereinigungen, ursachen: ["e26_bereinigung_ueberfaellig"] }
+      : { stufe: "ok", ueberfaelligeBereinigungen: 0 };
+  } catch {
+    return { stufe: "warnung", text: "Quarantäne nicht prüfbar" };
+  }
 }
 
 function fehlerPruefen(g, jetzt) {
@@ -373,6 +439,7 @@ async function pruefenAlle(g, jetzt) {
     platz: await platzPruefen(g),
     sicherung: await sicherungPruefen(g, jetzt),
     loeschlauf: await loeschlaufPruefen(g, jetzt),
+    quarantaene: await quarantaenePruefen(jetzt),
     fehler: fehlerPruefen(g, jetzt),
     ...(anmeldebremseAlarmAn() ? { anmeldebremse: anmeldebremsePruefen(jetzt) } : {}),
     planer: planerLage(),

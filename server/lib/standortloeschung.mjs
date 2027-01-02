@@ -2,7 +2,7 @@
    Aufrufer gelesen). Eigenes Modul, damit aufbewahrung.mjs nicht von monatsabschluss.mjs abhängt (Importzyklus
    aufbewahrung → monatsabschluss → stempelintegritaet → aufbewahrung, pruefungen/importzyklen.test.js Z2): Dieses Modul
    hängt von beiden ab, keines von ihm. Rechnung unverändert aus W183. */
-import { raeumen as raeumenOhne, vorschau, stichtage, ohneStandort, hatStandort, tagVon } from "./aufbewahrung.mjs";
+import { raeumen as raeumenOhne, vorschau, stichtage, ohneStandort, hatStandort, tagVon, aufbewahrungSperrenCodes } from "./aufbewahrung.mjs";
 import { istAbdruck, istDesMonats, abgeschlosseneMonate, korrekturOffen, sha256Hex, ABSCHLUSS_VERLAUF_MAX } from "./monatsabschluss.mjs";
 
 const KEINE_SPERRE = new Set();
@@ -20,7 +20,8 @@ const istObjekt = (/** @type {any} */ x) => !!x && typeof x === "object" && !Arr
  * @returns {{mandant: object, bericht: any}}
  */
 export function raeumen(m, heuteIso, o = {}) {
-  const gesperrt = o.gesperrt || KEINE_SPERRE;
+  const halteCodes = aufbewahrungSperrenCodes(m, heuteIso);
+  const gesperrt = halteCodes.size ? new Set([...(o.gesperrt || KEINE_SPERRE), ...halteCodes]) : (o.gesperrt || KEINE_SPERRE);
   const { standortKontrolliert, ...ohne } = o;
   if (standortKontrolliert !== true || gesperrt.has("standort") || gesperrt.has("grund")) return raeumenOhne(m, heuteIso, ohne);
   /* F23 (a), W183: erst alles Übrige wie bisher, Standort dabei zurückgehalten; dann der eigene Schritt. Dieselbe Rechnung

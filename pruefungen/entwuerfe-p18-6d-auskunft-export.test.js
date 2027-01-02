@@ -71,10 +71,10 @@ describe("Export: Leitung vollständig", () => {
       expect(exportBetrieb(betrieb(), { modus: "leitung" }), f).toHaveProperty(f);
       expect(exportBetrieb(betrieb(false), { modus: "leitung", an: true }), f).not.toHaveProperty(f);
     }
-    const va = vollausgabeBetrieb({ mandanten: [betrieb()] }, LT);
+    const va = vollausgabeBetrieb({ mandanten: [betrieb()] }, LT, { freigabePflicht: false });
     expect(va.modus).toBe("leitung");
     for (const f of EXPORT_ENTWURFSMODELL) expect(va.betrieb, f).toHaveProperty(f);
-    const vo = vollausgabeBetrieb({ mandanten: [betrieb(false)] }, LT);
+    const vo = vollausgabeBetrieb({ mandanten: [betrieb(false)] }, LT, { freigabePflicht: false });
     for (const f of EXPORT_ENTWURFSMODELL) expect(vo.betrieb, f).not.toHaveProperty(f);
   });
 });

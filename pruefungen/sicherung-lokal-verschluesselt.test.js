@@ -195,9 +195,13 @@ describe("Schritt altersgrenzen vor dem Backup (W13 D-1, Stubs, ohne gpg)", { ti
   });
   afterEach(() => { rmSync(t, { recursive: true, force: true }); });
 
-  it("E5: vor dem Backup, auch bei Fehlschlag; jüngste lokale bleibt; nur verschlüsselte Rückwegkopien", () => {
+  it("E5: vor dem Backup, auch bei Fehlschlag; jüngste fertige lokale und jüngster Rückwegsatz bleiben; nur verschlüsselte Rückwegkopien", () => {
     alt(lk, "centric-sicherung-20261101T000000Z", 10, "ordner");
     alt(lk, "centric-sicherung-20261102T000000Z.tar.gpg", 9);
+    /* Unfertiges Verzeichnis ohne FERTIG darf JUENGSTE nicht verdrängen. */
+    const unfertig = path.join(lk, "centric-sicherung-20261103T000000Z");
+    mkdirSync(unfertig);
+    spawnSync("touch", ["-d", new Date(Date.now() - 8 * 86400000).toISOString(), unfertig]);
     alt(app, "data.vor-20261101T000000Z.tar.gpg", 20);
     alt(app, "data.vor-20261130T000000Z.tar.gpg", 2);
     alt(app, ".env.vor-deploy-20261101T000000Z.tar.gpg", 30);
@@ -205,12 +209,12 @@ describe("Schritt altersgrenzen vor dem Backup (W13 D-1, Stubs, ohne gpg)", { ti
     alt(app, "data.vor-20261001T000000Z", 60, "ordner");                  // Klartext: bleibt bis zur Freigabe
     alt(app, ".env.vor-deploy-20261001T000000Z", 60);
     /* restic scheitert (Repository nicht erreichbar) — die Altersgrenzen greifen trotzdem. */
-    const k = konf(["LOKAL_HOECHSTALTER_TAGE=7", `RUECKWEG_VERZ=${app}`, "RUECKWEG_HOECHSTALTER_TAGE=14", `RESTIC_BIN=/bin/false`]);
+    const k = konf(["LOKAL_HOECHSTALTER_TAGE=7", `RUECKWEG_VERZ=${app}`, "RUECKWEG_HOECHSTALTER_TAGE=14", "RUECKWEG_BEHALTEN=1", `RESTIC_BIN=/bin/false`]);
     const r = laufen(k);
     expect(r.code, r.aus).not.toBe(0);
-    expect(readdirSync(lk)).toEqual(["centric-sicherung-20261102T000000Z.tar.gpg"]);   // die jüngste bleibt
-    expect(readdirSync(app).sort()).toEqual([".env.vor-deploy-20261001T000000Z", "data.vor-20261001T000000Z",
-      "data.vor-20261130T000000Z.tar.gpg"].sort());
+    expect(readdirSync(lk)).toEqual(["centric-sicherung-20261102T000000Z.tar.gpg"]);   // die jüngste fertige Kopie bleibt
+    expect(readdirSync(app).sort()).toEqual([".env.vor-deploy-20261001T000000Z", ".env.vor-deploy-20261101T000000Z.tar.gpg",
+      "data.vor-20261001T000000Z", "data.vor-20261130T000000Z.tar.gpg", "zustand.vor-20261101T000000Z.tar.gpg"].sort());
   });
 
   it("E5: Vorgabe aus; ungültige Werte → 78; Fehler beim Aufräumen → warnung, Backup trotzdem", () => {

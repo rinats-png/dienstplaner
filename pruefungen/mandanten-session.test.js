@@ -65,7 +65,7 @@ describe("Lesen", () => {
   }
   it("Vollausgabe (Leitung, Sicherungsschlüssel): kein session am Betrieb", () => {
     for (const s of [SITZ.leitung, { rolle: "leitung", nurSicherung: true, mandantId: "m-a" }]) {
-      const v = vollausgabeBetrieb(roh(), s);
+      const v = vollausgabeBetrieb(roh(), s, s.nurSicherung ? undefined : { freigabePflicht: false });
       expect(v.betrieb).toBeTruthy();
       expect("session" in v.betrieb).toBe(false);
       expect(funde(v)).toEqual([]);
