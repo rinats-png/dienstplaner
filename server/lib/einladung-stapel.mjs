@@ -47,6 +47,7 @@ import { adresseBestaetigt, personAdresse } from "./mailbestaetigung.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { darfVergeben, vergebbareRollen } from "./rollenvergabe.mjs";
 import { platzBeanspruchen, kontingentCacheLeeren } from "./versand.mjs";
@@ -429,6 +430,10 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   const m = bestand ? eigenerMandant(bestand, s) : null;
   if (!m || m.id !== e.mandantId) { tokenVergessen(e.id, p.person); return { halt: "bestaetigung-aufgehoben" }; }
   const heute = heuteBerlin(new Date(nun));
+  if (!(await vertragLaufendFuerHintergrund(store, e.raum, e.mandantId, heute))) {
+    tokenVergessen(e.id, p.person);
+    return { halt: "bestaetigung-aufgehoben" };
+  }
   /* Die startende Person: aktiv, Leitung mit Rollenvergabe (dieselbe Prüfung wie beim Einzeleinladen). */
   const rechte = einladungRechtePruefen(s, bestand);
   if (!rechte.ok || !s.person || !aktivePerson(m, s.person, heute)) { tokenVergessen(e.id, p.person); return { halt: "leitung-weg" }; }

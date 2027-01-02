@@ -51,6 +51,7 @@ import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, plan
 import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "./tarifzugriff.mjs";
 import { tarifShadowErfassen } from "./tarif-weg.mjs";
 import { kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "./preisverwaltung.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 
 export const AUTO_STATE_KEY = "planer-auto/aufgaben.json";
 export const AUTO_ENTWURF_PRAEFIX = "planer-auto/entwurf-";
@@ -530,6 +531,15 @@ async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, t
     });
     return { status: "fehler", code: "betrieb-unbekannt" };
   }
+  if (!(await vertragLaufendFuerHintergrund(store, raum, mandantId, heute))) {
+    await setzeZustand((a2) => {
+      a2.zustand = "nicht_bereit";
+      a2.letzterFehler = "vertrag-beendet";
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+    });
+    return { status: "uebersprungen", code: "vertrag-beendet" };
+  }
 
   const tarifK = await tarifKontextLaden(store, raum, mandantId);
   if (!tarifK.ok) {
@@ -764,6 +774,7 @@ export async function planerAutoSweep(store, { raeume = [], jetzt = new Date(), 
     for (const m of mandanten) {
       if (!istObjekt(m) || m.id === undefined || m.id === null) continue;
       if (planerModusWirksam(m.einstellungen, true) !== "automatisch") continue;
+      if (!(await vertragLaufendFuerHintergrund(store, raum, m.id, heute))) continue;
       const tarifK = await tarifKontextLaden(store, raum, m.id);
       if (!tarifK.ok) continue;
       for (const ym of monate) {
@@ -817,6 +828,7 @@ export async function planerAutoNachSpeichern(store, {
     if (!istObjekt(mNeu) || mNeu.id === undefined || mNeu.id === null) continue;
     if (mandantId !== null && mandantId !== undefined && String(mNeu.id) !== String(mandantId)) continue;
     if (planerModusWirksam(mNeu.einstellungen, true) !== "automatisch") continue;
+    if (!(await vertragLaufendFuerHintergrund(store, raum, mNeu.id, heute))) continue;
     const tarifK = await tarifKontextLaden(store, raum, mNeu.id);
     if (!tarifK.ok) continue;
     const mAlt = vorherBestand ? mandantImBestand(vorherBestand, mNeu.id) : null;

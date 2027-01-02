@@ -20,6 +20,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 import { pauseAngabe } from "./zeiterfassung.mjs";
 import { teilputInkrementellAn } from "./schalter.mjs";
 import { inHaeppchen, TAKT } from "./nachgeben.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 
 export const HINWEIS_ART = "datenHinweis";
 export const HINWEIS_QUELLE = "altfehler";
@@ -139,6 +140,10 @@ export async function altfehlerLauf(store, { jetzt = new Date(), abbruch = () =>
         const mandanten = [];
         for (const m of mit.bestand.mandanten) {
           if (abbruch()) { abgebrochen = true; return; }
+          if (istObjekt(m) && m.id !== undefined && m.id !== null && !(await vertragLaufendFuerHintergrund(store, raum, m.id, heute))) {
+            mandanten.push(m);
+            continue;
+          }
           const mitHinweis = betriebMitHinweis(m, await inHaeppchen(altfehlerSchritte(m, heute)), { heute, jetzt });
           if (mitHinweis) neu += 1;
           mandanten.push(mitHinweis || m);

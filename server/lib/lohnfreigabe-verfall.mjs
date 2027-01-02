@@ -18,6 +18,7 @@ import { FELD, BETREIBER_FELD, VERLAUF, EINZELRECHT_VERLAUF_MAX, WARTEN_TAGE, ta
 import { rechtMeldungen } from "./lohnfreigabe-zugang.mjs";
 import { lohnfreigabePersonAn } from "./schalter.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { vertragLaufendFuerHintergrund } from "./vertragsstatus-ablage.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -66,8 +67,20 @@ export async function verfallLauf(store, { jetzt = new Date(), abbruch = () => f
         if (abbruch()) { abgebrochen = true; return; }
         const mit = await bestandLesenStreng(store, raum);
         const liste = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand.mandanten : [];
+        const laufend = new Set();
+        for (const m of liste) {
+          if (istObjekt(m) && m.id !== undefined && m.id !== null && await vertragLaufendFuerHintergrund(store, raum, m.id, heute)) {
+            laufend.add(m.id);
+          }
+        }
         let n = 0;
-        const mandanten = liste.map((m) => { const v = verfallAnwenden(m, jetzt, heute); if (!v) return m; n += v.anzahl; return v.mandant; });
+        const mandanten = liste.map((m) => {
+          if (!istObjekt(m) || !laufend.has(m.id)) return m;
+          const v = verfallAnwenden(m, jetzt, heute);
+          if (!v) return m;
+          n += v.anzahl;
+          return v.mandant;
+        });
         if (!n) return;
         if (abbruch()) { abgebrochen = true; return; }
         const erg = await bestandSchreiben(store, raum, { ...mit.bestand, mandanten }, { erwarteterStand: mit.stand, durch: "Verfall Lohnfreigaberecht" });

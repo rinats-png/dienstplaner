@@ -1,15 +1,30 @@
-import { kuendigungsVorgangId, EXPORT_VERLAENGERUNG_STATUS } from "./vertragsstatus.mjs";
+import { kuendigungsVorgangId, EXPORT_VERLAENGERUNG_STATUS, genehmigteExportVerlaengerungTage } from "./vertragsstatus.mjs";
+import { EXPORT_BIS_TAG } from "./vertragsfristen.mjs";
+import { heuteBerlin } from "./zeiterfassung.mjs";
 import { vertragsBenachrichtigungenLesen, vertragsBenachrSchluessel } from "./vertrags-benachrichtigung.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+function exportEndeFuerVertrag(v) {
+  if (!v || typeof v.vertragsendeAm !== "string" || !TAG_RE.test(v.vertragsendeAm)) return null;
+  const endeMs = Date.parse(`${v.vertragsendeAm}T00:00:00Z`);
+  if (!Number.isFinite(endeMs)) return null;
+  const exportEndeDate = new Date(endeMs + (EXPORT_BIS_TAG + genehmigteExportVerlaengerungTage(v)) * 86400000);
+  if (exportEndeDate.getUTCFullYear() > 9999) return null;
+  return exportEndeDate.toISOString().slice(0, 10);
+}
+
 // Antrag am bestehenden Vorgang. Entscheidung bleibt ausschließlich in der verankerten Vertragskette.
-export async function exportantragStand(store, v) {
+export async function exportantragStand(store, v, heute = heuteBerlin()) {
   const vorgangId = kuendigungsVorgangId(v);
   if (!vorgangId) return null;
   const stand = await vertragsBenachrichtigungenLesen(store,v.raum,v.mandantId);
   const a = stand.antraege?.find(e => e.vorgangId === vorgangId);
   const e = v.exportVerlaengerung;
-  return { vorgangId, erlaubt: EXPORT_VERLAENGERUNG_STATUS.includes(v.status),
+  const exportEnde = exportEndeFuerVertrag(v);
+  const abgelaufen = !exportEnde || typeof heute !== "string" || !TAG_RE.test(heute) || heute > exportEnde;
+  return { vorgangId, erlaubt: EXPORT_VERLAENGERUNG_STATUS.includes(v.status) && !abgelaufen,
+    exportEnde, abgelaufen,
     antrag: a ? {tage:a.tage,grund:a.grund,am:a.am} : null,
     entscheidung: e?.vorgangId === vorgangId ? {tage:e.tage,am:e.genehmigtAm} : null };
 }

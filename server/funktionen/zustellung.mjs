@@ -16,6 +16,8 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { pushBetriebBeobachten, TEXT_ANMELDUNG_GESPERRT } from "../lib/push-betrieb.mjs";
 import { vertragsdatenAn } from "../lib/schalter.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
+import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import {
   VERTRAGS_BENACHRICHTIGUNG_VERSAND_AKTIV,
@@ -86,6 +88,14 @@ export default async (req) => {
   try {
     /* Die Sitzung kommt aus dem einen Prüfpunkt (lib/arbeitssitzung.mjs). */
     const lese = await arbeitssitzungLesen(req, { store: store() });
+    if (lese.vertragsSperre) {
+      return antwort({
+        fehler: lese.vertragsSperre.fehler,
+        code: lese.vertragsSperre.code,
+        ...(lese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(lese.vertragsSperre.exportEnde ? { exportEnde: lese.vertragsSperre.exportEnde } : {}),
+      }, lese.vertragsSperre.status);
+    }
     if (lese.grund === "zweifaktor-pflicht")
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
         zweifaktor: "neu-anmelden" }, 401);
@@ -102,6 +112,25 @@ export default async (req) => {
     if (tor) {
       await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Zustellung)");
       return tor;
+    }
+    if (s.rolle !== "betreiber" && s.demo !== true && !(pfad === "abmelden" && req.method === "POST") && s.mandantId) {
+      const zugZ = await vertragszugriffLaden(store(), {
+        raum: s.bestand,
+        mandantId: String(s.mandantId),
+        rolle: s.rolle,
+        zweck: req.method === "GET" ? "lesen" : "schreiben",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        schalterAn: true,
+      });
+      if (!zugZ.erlaubt) {
+        return antwort({
+          fehler: zugZ.grund,
+          code: zugZ.code,
+          ...(zugZ.leseUndExportNur ? { leseUndExportNur: true } : {}),
+          ...(zugZ.exportEnde ? { exportEnde: zugZ.exportEnde } : {}),
+        }, zugZ.status);
+      }
     }
 
     /* Öffentlicher Schlüssel für die Push-Anmeldung im Browser. Nachtrag

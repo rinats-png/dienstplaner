@@ -5,7 +5,9 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { raumTor, raumGesperrtAntwort, RaumNichtFreiFehler } from "../lib/loeschbuch.mjs";
 import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
-import { wirksameRolle } from "../lib/rechte.mjs";
+import { wirksameRolle, eigenerMandant } from "../lib/rechte.mjs";
+import { heuteBerlin } from "../lib/zeiterfassung.mjs";
+import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -93,7 +95,18 @@ const SITZUNGSWEGE = new Set(["/api/einladung", "/api/einladung/liste", "/api/ei
  * @returns {Promise<{antwort: Response}|{s: any, k: string, bestand: any, wer: object}>}
  */
 export async function leitungSitzung(req, ablage, art, bremsArt, jePerson = false) {
-  const s = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
+  const lese = await arbeitssitzungLesen(req, { store: ablage });
+  if (lese.vertragsSperre) {
+    return {
+      antwort: antwort({
+        fehler: lese.vertragsSperre.fehler,
+        code: lese.vertragsSperre.code,
+        ...(lese.vertragsSperre.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(lese.vertragsSperre.exportEnde ? { exportEnde: lese.vertragsSperre.exportEnde } : {}),
+      }, lese.vertragsSperre.status),
+    };
+  }
+  const s = lese.sitzung;
   if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
   const k = kennung(req, s);
   /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
@@ -112,11 +125,37 @@ export async function leitungSitzung(req, ablage, art, bremsArt, jePerson = fals
      hier kommen aus der WIRKSAMEN Rolle — eine als Mitarbeiter ohne Faktor angelegte Sitzung, deren Person danach
      Leitung wurde, trägt unter Pflicht keine Leitungsrechte. Dieselbe Regel wie in daten.mjs und zustellung.mjs:
      Sitzung beenden, 401 „neu-anmelden". */
-  if (s.rolle !== "betreiber" && rollenSitzungOhneFaktor(s, wirksameRolle(s, bestand))) {
+  const rolleW = s.rolle !== "betreiber" ? wirksameRolle(s, bestand) : "betreiber";
+  if (s.rolle !== "betreiber" && rollenSitzungOhneFaktor(s, rolleW)) {
     await sitzungBeenden(merkmalAus(req));
     await protokoll("zweifaktor", k, "abgewiesen", `Pflicht: Sitzung ohne zweiten Faktor beendet (${art})`);
     return { antwort: antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
       zweifaktor: "neu-anmelden" }, 401) };
+  }
+  if (s.rolle !== "betreiber" && s.demo !== true) {
+    const mV = bestand ? eigenerMandant(bestand, { ...s, rolle: rolleW }) : null;
+    const mandantIdV = mV && mV.id !== undefined && mV.id !== null ? String(mV.id) : (s.mandantId ? String(s.mandantId) : null);
+    if (mandantIdV) {
+      const zug = await vertragszugriffLaden(ablage, {
+        raum: s.bestand,
+        mandantId: mandantIdV,
+        rolle: rolleW,
+        zweck: bremsArt === "lesen" ? "lesen" : "schreiben",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        schalterAn: true,
+      });
+      if (!zug.erlaubt) {
+        return {
+          antwort: antwort({
+            fehler: zug.grund,
+            code: zug.code,
+            ...(zug.leseUndExportNur ? { leseUndExportNur: true } : {}),
+            ...(zug.exportEnde ? { exportEnde: zug.exportEnde } : {}),
+          }, zug.status),
+        };
+      }
+    }
   }
   return { s, k, bestand, wer: { rolle: s.rolle, person: s.person, mandantId: s.mandantId } };
 }
