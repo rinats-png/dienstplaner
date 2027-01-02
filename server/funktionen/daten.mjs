@@ -247,7 +247,8 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText,
   SK_ZWECKE, SK_FAKTOR_WIEDER_MS, skAnlageLesen, skUmfangAnzeige, skIstTechnischeSicherung } from "../lib/sicherungsschluessel.mjs";
 import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
-import { paketfelderGeprueft, pilotAktiv } from "../lib/paketstand.mjs";
+import { paketfelderGeprueft } from "../lib/paketstand.mjs";
+import { pilotAktiv } from "../lib/paketstand.mjs";
 import { paketTag, pilotImZeitraum } from "../lib/paketstand.mjs";
 import { PREISGESTALTUNG_UNGUELTIG_CODE, pilotNummernDoppeltGlobal, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
@@ -10249,7 +10250,7 @@ async function behandeln(req, context, ctx) {
               const gLH = await bestandLesenStreng(store, s.bestand);
               const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
               const heuteLH = betriebstag(jetztLH);
-              const { istKiFuerMandantGesperrt } = await import("../lib/ki-route-schutz.mjs");
+              const { istKiFuerMandantGesperrt } = await import("../lib/intelligence/transport/ki-route-schutz.mjs");
               const sperreVorLH = mLH ? await istKiFuerMandantGesperrt(store, s.bestand, mLH, heuteLH) : { gesperrt: true };
               if (mLH && !kiNotschalterGreift(s.bestand, mLH.id)
                 && kiBetriebsEntscheidung(mLH.einstellungen, kiFn) === "OK"

@@ -68,7 +68,7 @@ beforeAll(async () => {
   ({ governanceBehandeln } = await import("../server/funktionen/governance.mjs"));
   ({ kiLoeschkontrolleBehandeln, uebersichtHandler, anfrageDokumentierenHandler } = await import("../server/funktionen/ki-loeschkontrolle.mjs"));
   stapelHandler = (await import("../server/funktionen/einladung-stapel.mjs")).default;
-  ({ istFremdSitzung, kiFrischFrei, mitKiHinweis, KI_HINWEIS_CODES } = await import("../server/lib/ki-route-schutz.mjs"));
+  ({ istFremdSitzung, kiFrischFrei, mitKiHinweis, KI_HINWEIS_CODES } = await import("../server/lib/intelligence/transport/ki-route-schutz.mjs"));
   ({ sitzungAnlegen, sitzungLesen } = await import("../server/lib/sitzungen.mjs"));
 });
 

@@ -265,6 +265,11 @@ export function quarantaeneLageAnmelden(/** @type {any} */ f) {
   quarantaeneLageGeber = typeof f === "function" ? f : null;
 }
 
+let pilotBudgetAbgleichGeber = /** @type {null | ((store: any, gestopptFn: () => boolean) => Promise<void> | void)} */ (null);
+export function pilotBudgetAbgleichAnmelden(/** @type {any} */ f) {
+  pilotBudgetAbgleichGeber = typeof f === "function" ? f : null;
+}
+
 /** E-26: passive Zählung überfälliger Quarantäne-Bereinigungen (nur Zähler, ohne Schreibzugriff).
     Über quarantaeneLageAnmelden() vom Upload-Modul bereitgestellt (kein Import im Rechenkern). */
 async function quarantaenePruefen(jetzt) {
@@ -991,12 +996,11 @@ export function ueberwachungStarten() {
             import("../funktionen/ki-kosten.mjs")
               .then(({ pilotWarnTakt }) => pilotWarnTakt(store, () => gestoppt))
               .catch(() => { console.error("[BE24] Übernahme der Budgetwarnungen zurückgestellt."); }),
-            import("./intelligence/monitoring/pilot-budget.mjs")
-              .then(async ({ pilotBudgetVerwaisteReservierungenBereinigen, pilotBudgetAlleAbgleichen }) => {
-                if (!gestoppt) await pilotBudgetVerwaisteReservierungenBereinigen(store).catch(() => {});
-                if (!gestoppt) await pilotBudgetAlleAbgleichen(store).catch(() => {});
-              })
-              .catch(() => { console.error("[BE24] Periodischer Pilotbudget-Abgleich zurückgestellt."); }),
+            pilotBudgetAbgleichGeber
+              ? Promise.resolve()
+                .then(() => pilotBudgetAbgleichGeber(store, () => gestoppt))
+                .catch(() => { console.error("[BE24] Periodischer Pilotbudget-Abgleich zurückgestellt."); })
+              : Promise.resolve(),
           ]).then(() => {}).finally(() => { warnlauf = null; });
         }
       } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }

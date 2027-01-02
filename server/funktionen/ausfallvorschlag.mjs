@@ -6,7 +6,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis, istKiFuerMandantGesperrt, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis, istKiFuerMandantGesperrt, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";

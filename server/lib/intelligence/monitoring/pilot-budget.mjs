@@ -1726,8 +1726,8 @@ export async function pilotBudgetAktivPruefen(store, { raum, mandantId, jetzt = 
       : (pausiert ? "pausiert"
         : (abgleichOffen ? "abgleich_offen"
           : (!finanzierungZugewiesen ? "finanzierung_fehlt"
-            : (!globalMonatOk ? "globales_monatslimit_erreicht"
-              : (!gesamtLimitOk ? "gesamtlimit_erreicht"
+            : (!gesamtLimitOk ? "gesamtlimit_erreicht"
+              : (!globalMonatOk ? "globales_monatslimit_erreicht"
                 : (!finanzierungOk ? "finanzierung_erschoepft" : "gesperrt")))))));
   return { ok: true, status, istPilot: true, aktiv, abgelaufen, pausiert, kundenStand };
 }
@@ -1763,20 +1763,6 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
   const gKey = pilotGlobalKey(z.monat);
   const istKostenpflichtig = credits > 0 || kostenMaxMikroEuro > 0;
   const fnName = funktionKey(funktion);
-
-  // BUG-16: Vorab alle offenen Vormonate mit globalAbgeglichen === false in geordneter Sperrfolge abstimmen.
-  if (istKostenpflichtig) {
-    const peekVor = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
-    if (peekVor.ok && peekVor.betrieb) {
-      const vormonate = pilotOffeneVormonate(peekVor.betrieb, z.monat);
-      for (const vm of vormonate) {
-        const abgVor = await pilotBudgetAbgleichen(store, { raum, mandantId, monat: vm, jetzt: z.ms });
-        if (!abgVor.ok) {
-          return ablehnen(abgVor.grund || "abgleich_offen", "Abgleich eines Vormonats fehlgeschlagen.", KUNDEN_HINWEIS_VORUEBERGEHEND);
-        }
-      }
-    }
-  }
 
   return unterRaumsperre(PILOT_KONFIG_LOCK, () =>
     unterRaumsperre(pilotGlobalLock(z.monat), () =>
@@ -1881,23 +1867,12 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
         }
 
         // Restriktivste Grenze gewinnt: individuelles Credit-Limit, individuelles Kostenlimit,
-        // globales Monatslimit, Gesamt-Betriebslimit und zugewiesene Pilotfinanzierung.
+        // Gesamt-Betriebslimit, globales Monatslimit und zugewiesene Pilotfinanzierung.
         if (b.zugewiesenCredits === 0 || belegtCredits >= b.zugewiesenCredits || neuCredits > b.zugewiesenCredits) {
           return ablehnen("credits_erschoepft", "Individuelles Credit-Kontingent erschöpft.", KUNDEN_HINWEIS_ERSCHOEPFT);
         }
         if (b.kostenLimitMikroEuro === 0 || belegtMikro >= b.kostenLimitMikroEuro || neuMikro > b.kostenLimitMikroEuro) {
           return ablehnen("kostenlimit_erreicht", "Individuelles internes Kostenlimit erreicht.", KUNDEN_HINWEIS_ERSCHOEPFT);
-        }
-
-        const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
-        const gNeu = gBelegt === null ? null : addiereSicher(gBelegt, kostenMaxMikroEuro);
-        if (
-          gNeu === null
-          || konfig.globalesMonatsLimitMikroEuro === 0
-          || gBelegt >= konfig.globalesMonatsLimitMikroEuro
-          || gNeu > konfig.globalesMonatsLimitMikroEuro
-        ) {
-          return ablehnen("globales_monatslimit_erreicht", "Globales monatliches Pilot-Kostenlimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
         }
 
         // BUG-19: O(1)-Summenledger `ki:pilot:gesamt` statt O(N)-Full-Scan unter Sperre.
@@ -1916,6 +1891,18 @@ export async function pilotBudgetReservieren(store, eingabe = {}) {
         ) {
           return ablehnen("gesamtlimit_erreicht", "Gesamtes Pilot-Betriebslimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
         }
+
+        const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
+        const gNeu = gBelegt === null ? null : addiereSicher(gBelegt, kostenMaxMikroEuro);
+        if (
+          gNeu === null
+          || konfig.globalesMonatsLimitMikroEuro === 0
+          || gBelegt >= konfig.globalesMonatsLimitMikroEuro
+          || gNeu > konfig.globalesMonatsLimitMikroEuro
+        ) {
+          return ablehnen("globales_monatslimit_erreicht", "Globales monatliches Pilot-Kostenlimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+        }
+
         if (
           gesamtBelegt >= konfig.zugewiesenePilotFinanzierungMikroEuro
           || gesamtNeu > konfig.zugewiesenePilotFinanzierungMikroEuro
@@ -2051,7 +2038,6 @@ export async function pilotBudgetAnheben(store, eingabe = {}) {
   const z = zs.z;
   const bKey = pilotBetriebKey(raum, mandantId);
 
-  // BUG-16: Vorab alle offenen Vormonate in geordneter Sperrfolge abstimmen.
   const peekInit = pruefeBetriebStreng(await leseJsonStreng(store, bKey), raum, mandantId);
   if (!peekInit.ok) {
     return ablehnen(peekInit.grund, "Pilotbudget-Datensatz nicht lesbar oder ungültig.", KUNDEN_HINWEIS_VORUEBERGEHEND);
@@ -2064,12 +2050,6 @@ export async function pilotBudgetAnheben(store, eingabe = {}) {
     ? peekInit.betrieb.reservierungen[reservierungId] : null;
   let zielMonat = peekInitEintrag && typeof peekInitEintrag.monat === "string" && MONAT_RE.test(peekInitEintrag.monat)
     ? peekInitEintrag.monat : z.monat;
-  for (const vm of pilotOffeneVormonate(peekInit.betrieb, zielMonat)) {
-    const abgVor = await pilotBudgetAbgleichen(store, { raum, mandantId, monat: vm, jetzt: z.ms });
-    if (!abgVor.ok) {
-      return ablehnen(abgVor.grund || "abgleich_offen", "Abgleich eines Vormonats fehlgeschlagen.", KUNDEN_HINWEIS_VORUEBERGEHEND);
-    }
-  }
 
   // BUG-17: Bis zu 2 Wiederholungen bei `abrechnungsmonat_abweichung`.
   for (let versuch = 0; versuch < 3; versuch += 1) {
@@ -2191,12 +2171,6 @@ export async function pilotBudgetAnheben(store, eingabe = {}) {
             return ablehnen("kostenlimit_erreicht", "Individuelles internes Kostenlimit erreicht.", KUNDEN_HINWEIS_ERSCHOEPFT);
           }
 
-          const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
-          const gNeu = gBelegt === null ? null : addiereSicher(gBelegt, deltaMikro);
-          if (gNeu === null || konfig.globalesMonatsLimitMikroEuro === 0 || gNeu > konfig.globalesMonatsLimitMikroEuro) {
-            return ablehnen("globales_monatslimit_erreicht", "Globales monatliches Pilot-Kostenlimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
-          }
-
           // BUG-19: O(1)-Summenledger `ki:pilot:gesamt`.
           const gesamtRes = await gesamtLedgerLesenOderAufbauen(store, bKey, b, z.iso);
           if (!gesamtRes.ok || !gesamtRes.gesamt) {
@@ -2208,6 +2182,13 @@ export async function pilotBudgetAnheben(store, eingabe = {}) {
           if (gesamtNeu === null || konfig.gesamtBetriebsLimitMikroEuro === 0 || gesamtNeu > konfig.gesamtBetriebsLimitMikroEuro) {
             return ablehnen("gesamtlimit_erreicht", "Gesamtes Pilot-Betriebslimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
           }
+
+          const gBelegt = addiereSicher(globalMonat.verbrauchtMikroEuro, globalMonat.reserviertMikroEuro);
+          const gNeu = gBelegt === null ? null : addiereSicher(gBelegt, deltaMikro);
+          if (gNeu === null || konfig.globalesMonatsLimitMikroEuro === 0 || gNeu > konfig.globalesMonatsLimitMikroEuro) {
+            return ablehnen("globales_monatslimit_erreicht", "Globales monatliches Pilot-Kostenlimit erreicht.", KUNDEN_HINWEIS_VORUEBERGEHEND);
+          }
+
           if (gesamtNeu > konfig.zugewiesenePilotFinanzierungMikroEuro) {
             return ablehnen("finanzierung_erschoepft", "Zugewiesene Pilotfinanzierung ausgeschöpft.", KUNDEN_HINWEIS_VORUEBERGEHEND);
           }
@@ -2296,10 +2277,11 @@ export async function pilotBudgetAnheben(store, eingabe = {}) {
         }),
       ),
     );
-    if (erg && erg.ok === false && erg.code === "abrechnungsmonat_abweichung"
-      && typeof erg.erwarteterMonat === "string" && MONAT_RE.test(erg.erwarteterMonat)
-      && erg.erwarteterMonat !== zielMonat && versuch < 2) {
-      zielMonat = erg.erwarteterMonat;
+    const ergAny = /** @type {any} */ (erg);
+    if (ergAny && ergAny.ok === false && ergAny.code === "abrechnungsmonat_abweichung"
+      && typeof ergAny.erwarteterMonat === "string" && MONAT_RE.test(ergAny.erwarteterMonat)
+      && ergAny.erwarteterMonat !== zielMonat && versuch < 2) {
+      zielMonat = ergAny.erwarteterMonat;
       continue;
     }
     return erg;
@@ -2413,7 +2395,7 @@ export async function pilotBudgetAlleAbgleichen(store, { jetzt = undefined } = {
   let fehlerAnzahl = 0;
   const offenDifferenzen = [];
   for (const { raum, mandantId } of schluesselRes.schluessel) {
-    const erg = await pilotBudgetAbgleichen(store, { raum, mandantId, jetzt: zs.z.ms }).catch(() => ({ ok: false }));
+    const erg = /** @type {any} */ (await pilotBudgetAbgleichen(store, { raum, mandantId, jetzt: zs.z.ms }).catch(() => ({ ok: false })));
     if (!erg || erg.ok !== true) {
       fehlerAnzahl += 1;
       continue;

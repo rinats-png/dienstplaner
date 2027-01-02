@@ -334,12 +334,19 @@ export function buchungRechnen(m, auftrag, k) {
   const sonder = sonderfall(m, heute, freigaben, registry, kundenOverride);
   if (sonder) return sonderNein(sonder);
   const v = preisversion(AKTUELLE_PREISVERSION);
+  const rang = v.tarife.map((t) => t.id);
+  const folgeMonat = monatNach(jetzt);
   const aktuellerTarifHeute = tarifImMonat(m, jetzt, heute);
+  const naechsterTarif = tarifImMonat(m, folgeMonat);
   const istTarifRuecknahme = bereich === "tarif" && aktion === "zuruecknehmen";
   const istIntelRuecknahme = bereich === "intelligence" && aktion === "zuruecknehmen";
-  const istSofortTarifUpgrade = bereich === "tarif" && !istTarifRuecknahme
+  const zielRang = rang.indexOf(zu);
+  const hoechsterTarifRang = Math.max(rang.indexOf(aktuellerTarifHeute), rang.indexOf(naechsterTarif));
+  const istTarifHerabstufung = bereich === "tarif" && !istTarifRuecknahme
+    && zielRang >= 0 && zielRang < hoechsterTarifRang;
+  const istSofortTarifUpgrade = bereich === "tarif" && !istTarifRuecknahme && !istTarifHerabstufung
     && istTarifUpgrade(AKTUELLE_PREISVERSION, aktuellerTarifHeute, zu);
-  const ab = (bereich === "credits" || istSofortTarifUpgrade || istTarifRuecknahme || istIntelRuecknahme) ? jetzt : monatNach(jetzt);
+  const ab = (bereich === "credits" || istSofortTarifUpgrade || istTarifRuecknahme || istIntelRuecknahme) ? jetzt : folgeMonat;
   if (preisversionImMonat(m, ab) !== AKTUELLE_PREISVERSION)
     return sonderNein("Dieser Vertrag hat noch eine ältere Preisversion. Den Umstieg bearbeitet der Betreiber.");
   const zustimmung = { von, datum: heute };
@@ -354,9 +361,8 @@ export function buchungRechnen(m, auftrag, k) {
       vorher = rZ.entfernt.zu_tarif;
       zielWert = rZ.felder.tarif;
     } else {
-      const rang = v.tarife.map((t) => t.id);
       vorher = istSofortTarifUpgrade ? aktuellerTarifHeute : tarifImMonat(m, ab);
-      if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < Math.max(rang.indexOf(aktuellerTarifHeute), rang.indexOf(vorher)) && imJahr(m, ab))
+      if (istTarifHerabstufung && imJahr(m, folgeMonat))
         return sonderNein("Eine Herabstufung während der Jahresvorauszahlung bearbeitet der Betreiber.");
       const w = /** @type {any} */ (tarifWechseln(m, {
         zu,
@@ -596,8 +602,12 @@ export function buchungRechnen(m, auftrag, k) {
     return sonderNein(`Ab ${grenzeText} bearbeitet der Betreiber den Vertrag.`);
   }
   const aktivAb = (bereich === "credits" || istSofortTarifUpgrade || istTarifRuecknahme || istIntelRuecknahme) ? heute : `${ab}-01`;
-  const altBasisNetto = Math.max(0, Math.round(((Number(alt.zwischensumme) || 0) - (Number(alt.festbetrag) || 0)) * 100) / 100);
-  const neuBasisNetto = Math.max(0, Math.round(((Number(neu.zwischensumme) || 0) - (Number(neu.festbetrag) || 0)) * 100) / 100);
+  const altZw = "zwischensumme" in alt ? Number(alt.zwischensumme) || 0 : 0;
+  const altFest = "festbetrag" in alt ? Number(alt.festbetrag) || 0 : 0;
+  const neuZw = "zwischensumme" in neu ? Number(neu.zwischensumme) || 0 : 0;
+  const neuFest = "festbetrag" in neu ? Number(neu.festbetrag) || 0 : 0;
+  const altBasisNetto = Math.max(0, Math.round((altZw - altFest) * 100) / 100);
+  const neuBasisNetto = Math.max(0, Math.round((neuZw - neuFest) * 100) / 100);
   const upgradeDifferenz = istSofortTarifUpgrade && imJahr(m, jetzt)
     ? upgradeDifferenzFuerSelbstbuchung(m, AKTUELLE_PREISVERSION, altBasisNetto, neuBasisNetto, heute)
     : null;

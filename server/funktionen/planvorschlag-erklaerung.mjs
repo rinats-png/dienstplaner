@@ -10,7 +10,7 @@ import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, mitKiHinweis, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, mitKiHinweis, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";

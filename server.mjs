@@ -57,7 +57,7 @@ import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
-import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter, quarantaeneLageAnmelden } from "./server/lib/gesund.mjs";
+import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter, quarantaeneLageAnmelden, pilotBudgetAbgleichAnmelden } from "./server/lib/gesund.mjs";
 import { preisErinnerungen } from "./server/lib/preiserinnerungen.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
@@ -192,6 +192,10 @@ let kiLoeschungNachholenQuelle = null;
 let kiDatenschutzlaufQuelle = null;
 /** @type {null | ((store: any) => { kundenLadenFn: (monat: string, ctx: any) => Promise<any>|any, rechnungErstellenFn: (kunde: any, ctx: any) => Promise<any>|any })} */
 let rechnungslaufAdapterQuelle = null;
+/** @type {null | ((store: any, opt?: { prozessStartMs?: number }) => Promise<any>)} */
+let pilotBudgetStartbereinigungQuelle = null;
+/** @type {null | ((store: any, gestopptFn: () => boolean) => Promise<void>)} */
+let pilotBudgetAbgleichQuelle = null;
 
 /** @returns {Promise<Route[]>} */
 async function funktionenLaden() {
@@ -204,6 +208,8 @@ async function funktionenLaden() {
     if (typeof modul.kiLoeschungNachholenHaken === "function") kiLoeschungNachholenQuelle = modul.kiLoeschungNachholenHaken;
     if (typeof modul.kiDatenschutzlaufHaken === "function") kiDatenschutzlaufQuelle = modul.kiDatenschutzlaufHaken;
     if (typeof modul.rechnungslaufAdapterHaken === "function") rechnungslaufAdapterQuelle = modul.rechnungslaufAdapterHaken;
+    if (typeof modul.pilotBudgetStartbereinigungHaken === "function") pilotBudgetStartbereinigungQuelle = modul.pilotBudgetStartbereinigungHaken;
+    if (typeof modul.pilotBudgetAbgleichHaken === "function") pilotBudgetAbgleichQuelle = modul.pilotBudgetAbgleichHaken;
     const pfade = [].concat(modul.config && modul.config.path ? modul.config.path : []);
     if (typeof modul.default !== "function" || !pfade.length) {
       console.warn(`Funktion ${datei}: kein Handler oder kein Pfad — übersprungen`);
@@ -1004,22 +1010,30 @@ if (kiLoeschungNachholenQuelle && !beendet) {
   }, () => console.error("WARNUNG KI-Löschung nachholen: fehlgeschlagen")));
 }
 
-/* BE-24 (BUG-21): Verwaiste Pilotbudget-Reservierungen vor Prozessstart konservativ bereinigen (nicht-blockierend). */
-const prozessStartMs = Date.now();
-jobVerfolgen(
-  import("./server/lib/intelligence/monitoring/pilot-budget.mjs")
-    .then(({ pilotBudgetVerwaisteReservierungenBereinigen }) =>
-      pilotBudgetVerwaisteReservierungenBereinigen(
+/* BE-24 (BUG-21): Verwaiste Pilotbudget-Reservierungen vor Prozessstart konservativ bereinigen
+   und periodischen Abgleich über den Funktions-Haken in gesund.mjs anmelden (nicht-blockierend). */
+if (pilotBudgetAbgleichQuelle) {
+  pilotBudgetAbgleichAnmelden((store, gestopptFn) => pilotBudgetAbgleichQuelle(store, gestopptFn));
+}
+if (pilotBudgetStartbereinigungQuelle && !beendet) {
+  const prozessStartMs = Date.now();
+  jobVerfolgen(
+    Promise.resolve()
+      .then(() => pilotBudgetStartbereinigungQuelle(
         getStore({ name: "centric", consistency: "strong" }),
         { prozessStartMs },
       ))
-    .then((erg) => {
-      if (erg && (erg.bereinigt || (erg.fehler && erg.fehler.length))) {
-        console.log(`Pilotbudget-Startbereinigung: ${erg.bereinigt || 0} bereinigt, ${(erg.fehler || []).length} Fehler`);
-      }
-    })
-    .catch(() => console.error("WARNUNG Pilotbudget-Startbereinigung: fehlgeschlagen")),
-);
+      .then((erg) => {
+        const fehlerAnzahl = erg
+          ? (Array.isArray(erg.fehler) ? erg.fehler.length : Number(erg.fehler) || 0)
+          : 0;
+        if (erg && (erg.bereinigt || fehlerAnzahl)) {
+          console.log(`Pilotbudget-Startbereinigung: ${erg.bereinigt || 0} bereinigt, ${fehlerAnzahl} Fehler`);
+        }
+      })
+      .catch(() => console.error("WARNUNG Pilotbudget-Startbereinigung: fehlgeschlagen")),
+  );
+}
 
 /* Regelmäßige Zustandsprüfung mit Alarm (WP-05). Vorgabe: prüfen und im Log
    vermerken; ein Alarmkanal erst mit CENTRIC_ALARM_WEBHOOK. */

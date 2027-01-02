@@ -89,6 +89,7 @@ import {
   pilotBudgetExportDaten,
   pilotBudgetKonfigAktualisieren,
   pilotBudgetUebersicht,
+  pilotBudgetVerwaisteReservierungenBereinigen,
   pilotNachbewilligungEntscheiden,
   pilotWarnungenBearbeiten,
 } from "../lib/intelligence/monitoring/pilot-budget.mjs";
@@ -2407,6 +2408,14 @@ export async function kiKostenBehandeln(req, deps = {}) {
   if (pfad === `${KI_KOSTEN_BASIS}/export`) return kiKostenExportHandler(req, deps);
   return jsonAntwort({ fehler: "Unbekannter Pfad." }, 404);
 }
+
+export const pilotBudgetStartbereinigungHaken = (store, opt = {}) =>
+  pilotBudgetVerwaisteReservierungenBereinigen(store, opt);
+
+export const pilotBudgetAbgleichHaken = async (store, gestopptFn = () => false) => {
+  if (!gestopptFn()) await pilotBudgetVerwaisteReservierungenBereinigen(store).catch(() => {});
+  if (!gestopptFn()) await pilotBudgetAlleAbgleichen(store).catch(() => {});
+};
 
 export default (req) => kiKostenBehandeln(req);
 

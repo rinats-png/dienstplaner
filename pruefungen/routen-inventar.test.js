@@ -249,12 +249,18 @@ export const INVENTAR = {
   "/api/zahlungsstatus/rechnung-html": ["w63-zahlung-rechnung.test.js"],
   // W34-IMPRESSUM-RECHNUNGEN (anonyme Positivliste, rein lesend)
   "/api/impressum": ["w34-impressum-rechnungen.test.js"],
-  // W11-UI / W-R14 Bank- und SEPA-Abgleich (5 Wege, nur Betreiber + 2FA)
+  // W11-UI / W-R14 Bank- und SEPA-Abgleich (11 Wege; Mandate/Vorankündigungen GET auch Leitung eigener Mandant, sonst nur Betreiber + 2FA)
   "/api/bank-abgleich/uebersicht": ["w11-betreiber-bank-ui.test.js"],
   "/api/bank-abgleich/status": ["w11-betreiber-bank-ui.test.js"],
   "/api/bank-abgleich/import": ["w11-betreiber-bank-ui.test.js"],
   "/api/bank-abgleich/lauf-vorbereiten": ["w11-betreiber-bank-ui.test.js"],
   "/api/bank-abgleich/klaeren": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/mandate": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/mandate/detail": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/vorankuendigungen": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/mandate/status": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/vorankuendigungen/status": ["w11-betreiber-bank-ui.test.js"],
+  "/api/bank-abgleich/einreichung": ["w11-betreiber-bank-ui.test.js"],
   // WR-07 / Track B Rechnungsautomatisierung (12 Wege, nur Betreiber + 2FA)
   "/api/abrechnung/uebersicht": ["wr07-abrechnung-api-rbac.test.js"],
   "/api/abrechnung/kunden": ["wr07-abrechnung-api-rbac.test.js"],

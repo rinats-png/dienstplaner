@@ -777,6 +777,7 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
  *   antwortBytesMax?: number,
  *   fetchFn?: typeof fetch,
  *   testModusNurPruefung?: boolean,
+ *   eingehendLokal?: boolean,
  *   betreiber?: any,
  *   idempotenzStore?: any,
  *   idempotenzSpeicher?: ReturnType<typeof erzeugePersistenteIdempotenzSpeicher>,
@@ -1603,6 +1604,10 @@ export function bankZuZahlungsAdapterBrueckeErstellen(bankAdapter, optionen = {}
       ? bankAdapter.anbieterId.trim()
       : "bank:grenke");
 
+  /**
+   * @param {string} [code]
+   * @param {string} [text]
+   */
   const gesperrtOderFehlend = (code = ADAPTER_FEHLERCODES.LIVE_GESPERRT, text = "Bankkanal erfordert aktiven Mandatsdienst oder offene Freigaben.") => ({
     ok: false,
     code,
@@ -1780,8 +1785,18 @@ export function zahlungsAdapterRegistryErstellen(optionen = {}) {
     }));
   }
 
+  /**
+   * @param {{
+   *   bevorzugterKanal?: string | null,
+   *   mandatDienst?: Record<string, any> | null,
+   *   bankAdapter?: Record<string, any> | null,
+   *   [key: string]: any,
+   * }} [konfig]
+   */
   function produktivenAdapterAufloesen(konfig = {}) {
-    const cfg = konfig && typeof konfig === "object" ? konfig : {};
+    const cfg = /** @type {{ bevorzugterKanal?: string | null, mandatDienst?: Record<string, any> | null, bankAdapter?: Record<string, any> | null, [key: string]: any }} */ (
+      konfig && typeof konfig === "object" ? konfig : {}
+    );
     const zielKanal = typeof cfg.bevorzugterKanal === "string" && cfg.bevorzugterKanal.trim()
       ? cfg.bevorzugterKanal.trim()
       : standardKanal;

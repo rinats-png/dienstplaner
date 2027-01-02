@@ -429,7 +429,7 @@ export function geminiLaufzeitFuerServer(deps) {
       storeHolen: deps.pilotBudgetStore ? () => deps.pilotBudgetStore : undefined,
       warnungHaken: typeof deps.pilotWarnungHaken === "function" ? deps.pilotWarnungHaken : undefined,
     });
-  return erzeugeGeminiLaufzeit({ ...deps, env, parallelJeBetrieb, pilotBudgetSteuerung });
+  return erzeugeGeminiLaufzeit({ ...deps, env, parallelJeBetrieb, pilotBudgetSteuerung, requirePilotBudget: true });
 }
 
 /**
@@ -537,6 +537,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     tageslimitMinCredits: optionen.tageslimitMinCredits,
     ...(optionen.praxistestSteuerung !== undefined ? { praxistestSteuerung: optionen.praxistestSteuerung } : {}),
     ...(pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung } : {}),
+    requirePilotBudget: true,
     ausgabeTokenMax: optionen.ausgabeTokenMax,
     fristMs: optionen.fristMs,
     zeiten: optionen.zeiten,

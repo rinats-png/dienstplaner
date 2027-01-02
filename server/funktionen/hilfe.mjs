@@ -15,7 +15,7 @@ import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
-import { istKiFuerMandantGesperrt } from "../lib/ki-route-schutz.mjs";
+import { istKiFuerMandantGesperrt } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 
 /* ==========================================================================
    HILFE-ASSISTENT (WP-I23, F9)

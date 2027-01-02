@@ -25,7 +25,7 @@ import { personTag } from "../lib/engine/plan.mjs";
 import { mitTagesdatum } from "../lib/engine/zeit.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { KI_HINWEIS_CODES, mitKiHinweis, istKiFuerMandantGesperrt, pilotFehlerText } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, mitKiHinweis, istKiFuerMandantGesperrt, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 

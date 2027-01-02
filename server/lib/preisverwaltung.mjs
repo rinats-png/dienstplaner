@@ -982,15 +982,17 @@ export function effektiverPreisAufloesen({
   const quelle = overrideWirksam
     ? "kunden_override"
     : (aktionsPreis && typeof aktionsPreis.prozent === "number" ? "aktionspreis" : (hatBekannteVersion ? "listenpreis_vertragsversion" : "fallback_aktuell"));
-  const rabattBreakdown = ergebnis.rabatt
+  const rabatt = ergebnis.rabatt;
+  const hatKaskade = Boolean(rabatt && "kaskade" in rabatt && rabatt.kaskade === true);
+  const rabattBreakdown = rabatt
     ? {
-      art: ergebnis.rabatt.art || null,
-      prozent: ergebnis.rabatt.prozent,
-      basisProzent: ergebnis.rabatt.basisProzent ?? ergebnis.rabatt.prozent,
-      zusatzrabattProzent: ergebnis.rabatt.zusatzrabattProzent ?? null,
-      kaskade: ergebnis.rabatt.kaskade === true,
-      kombinationsModus: aktionIstErsetzen ? "ersetzen" : (aktionIstZusatzKaskade || ergebnis.rabatt.kaskade === true ? "zusaetzlich" : "standard"),
-      ...(Array.isArray(ergebnis.rabatt.schritte) ? { schritte: ergebnis.rabatt.schritte } : {}),
+      art: rabatt.art || null,
+      prozent: rabatt.prozent,
+      basisProzent: ("basisProzent" in rabatt ? rabatt.basisProzent : undefined) ?? rabatt.prozent,
+      zusatzrabattProzent: ("zusatzrabattProzent" in rabatt ? rabatt.zusatzrabattProzent : undefined) ?? null,
+      kaskade: hatKaskade,
+      kombinationsModus: aktionIstErsetzen ? "ersetzen" : (aktionIstZusatzKaskade || hatKaskade ? "zusaetzlich" : "standard"),
+      ...("schritte" in rabatt && Array.isArray(rabatt.schritte) ? { schritte: rabatt.schritte } : {}),
     }
     : null;
   return { quelle, unveraenderlich: false, ...(rabattBreakdown ? { rabattBreakdown } : {}), ...ergebnis };

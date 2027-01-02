@@ -1277,9 +1277,14 @@ function upgradeDifferenzFuerMandant(mandantObj, versionId, hochstufung, wechsel
       const neuBasisObj = { ...mandantObj, tarif: hochstufung.zielTarif, tarifVerlauf: [], preisversion: versionId };
       const altRech = monatsRechnung(altBasisObj, monat, effWechselAm);
       const neuRech = monatsRechnung(neuBasisObj, monat, effWechselAm);
-      if (altRech && Number.isFinite(altRech.zwischensumme) && neuRech && Number.isFinite(neuRech.zwischensumme)) {
-        altMonatsNetto = Math.max(0, Math.round((altRech.zwischensumme - (Number(altRech.festbetrag) || 0)) * 100) / 100);
-        neuMonatsNetto = Math.max(0, Math.round((neuRech.zwischensumme - (Number(neuRech.festbetrag) || 0)) * 100) / 100);
+      if (
+        altRech && "zwischensumme" in altRech && Number.isFinite(altRech.zwischensumme)
+        && neuRech && "zwischensumme" in neuRech && Number.isFinite(neuRech.zwischensumme)
+      ) {
+        const altFest = "festbetrag" in altRech ? Number(altRech.festbetrag) || 0 : 0;
+        const neuFest = "festbetrag" in neuRech ? Number(neuRech.festbetrag) || 0 : 0;
+        altMonatsNetto = Math.max(0, Math.round((altRech.zwischensumme - altFest) * 100) / 100);
+        neuMonatsNetto = Math.max(0, Math.round((neuRech.zwischensumme - neuFest) * 100) / 100);
       }
     } catch { /* Fallback auf Grundtarif bei unvollständigem Minimalobjekt */ }
   }

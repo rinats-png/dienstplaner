@@ -21,6 +21,7 @@ import { erzeugeGateway } from "../gateway/gateway.mjs";
 import { EINGABE_GRENZEN, EINGABE_ZUSCHLAG_TOKEN, Limits, funktionsTokenLimit } from "../gateway/limits.mjs";
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
 import { MIKRO_JE_EURO, PILOT_BUDGET_STANDARD_BE24, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
+import { kiBuchungAuswerten } from "../../intelligence-buchung.mjs";
 import {
   GEMINI_ABRUFDATUM,
   GEMINI_PREISFAKTOREN,
@@ -70,6 +71,8 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   warnstufen?: readonly number[],
  *   praxistestSteuerung?: { istTestMandant: Function, pruefeUndGrenzen: Function } | null,
  *   pilotBudgetSteuerung?: { istPilot?: Function, reservieren: Function, abrechnen: Function, warnungHaken?: Function } | null,
+ *   kiBuchungAuswerten?: (mandant: any, monat: string | null) => { quelle: string | null, creditsGesamt: number, budgetMikroEuro: number },
+ *   requirePilotBudget?: boolean,
  *   ausgabeTokenMax?: number,
  *   fristMs?: number,
  *   zeiten?: Record<string, any>,
@@ -344,6 +347,8 @@ export function erzeugeGeminiLaufzeit(deps) {
     versionen: deps.versionen,
     limits,
     ...(deps.pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung: deps.pilotBudgetSteuerung } : {}),
+    kiBuchungAuswerten: typeof deps.kiBuchungAuswerten === "function" ? deps.kiBuchungAuswerten : kiBuchungAuswerten,
+    ...(deps.requirePilotBudget !== undefined ? { requirePilotBudget: deps.requirePilotBudget } : {}),
     audit: deps.audit,
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,
@@ -379,6 +384,8 @@ export function erzeugeGeminiLaufzeit(deps) {
     versionen: deps.versionen,
     limits,
     ...(deps.pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung: deps.pilotBudgetSteuerung } : {}),
+    kiBuchungAuswerten: typeof deps.kiBuchungAuswerten === "function" ? deps.kiBuchungAuswerten : kiBuchungAuswerten,
+    ...(deps.requirePilotBudget !== undefined ? { requirePilotBudget: deps.requirePilotBudget } : {}),
     audit: deps.audit,
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,

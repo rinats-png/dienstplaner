@@ -357,7 +357,7 @@ describe("SURGE-W40: paketfelderGeprueft, Kündigung & buchungRechnen mit Alias-
     // Tarifwechsel Basis (89 + 149 = 238) -> Business (249 + 149 = 398)
     const tw = buchungRechnen(mAktiv, { bereich: "tarif", zu: "pro" }, k);
     expect(tw.ok).toBe(true);
-    expect(tw).toMatchObject({ ab: "2027-01", preisAlt: 238, preisNeu: 398 });
+    expect(tw).toMatchObject({ ab: "2026-12", sofort: true, preisAlt: 238, preisNeu: 398 });
 
     // Abbestellen über Alias oder kanonische ID: 238 -> 89
     const abbest = buchungRechnen(mAktiv, { bereich: "paket", zu: "krankenhaus", aktion: "abbestellen" }, k);

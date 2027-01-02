@@ -84,7 +84,6 @@ import { ausgabePruefen } from "./pruefer.mjs";
 import { stufenKette } from "./router.mjs";
 import { creditsFuerStufe, BESTAETIGUNG_AB_CREDITS } from "./credits.mjs";
 import { PILOT_BUDGET_STANDARD_BE24 } from "../credits-vorgaben.mjs";
-import { kiBuchungAuswerten } from "../../intelligence-buchung.mjs";
 import { GatewayFehler, RUECKFALL_TEXTE } from "./codes.mjs";
 import { kanonisch } from "./kanonisch.mjs";
 import { fingerprintBilden, paketHash } from "./ergebnis.mjs";
@@ -161,15 +160,17 @@ function pilotEndeBerechnen(startTag, tage) {
   return d.toISOString().slice(0, 10);
 }
 
-function hatAktivenBezahltTarifGateway(mandant, monat) {
+function hatAktivenBezahltTarifGateway(mandant, monat, kiBuchungAuswertenFn) {
   if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) return false;
-  const aus = kiBuchungAuswerten(mandant, monat);
-  return aus.quelle === "preisgestaltung"
+  if (typeof kiBuchungAuswertenFn !== "function") return false;
+  const aus = kiBuchungAuswertenFn(mandant, monat);
+  return Boolean(aus && typeof aus === "object"
+    && aus.quelle === "preisgestaltung"
     && Number.isSafeInteger(aus.creditsGesamt) && aus.creditsGesamt > 0
-    && Number.isSafeInteger(aus.budgetMikroEuro) && aus.budgetMikroEuro > 0;
+    && Number.isSafeInteger(aus.budgetMikroEuro) && aus.budgetMikroEuro > 0);
 }
 
-function mandantPilotStatusAuswerten(mandant, mandantId, monat = null) {
+function mandantPilotStatusAuswerten(mandant, mandantId, monat = null, kiBuchungAuswertenFn = null) {
   const textOk = (w) => typeof w === "string" && w.trim() !== "" && w.length <= 500;
   const eintragOk = (p) => Boolean(p && typeof p === "object" && !Array.isArray(p)
     && pilotTagGueltig(p.seit) && textOk(p.von) && textOk(p.grund));
@@ -185,7 +186,7 @@ function mandantPilotStatusAuswerten(mandant, mandantId, monat = null) {
   const zielMonat = typeof monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat)
     ? monat
     : berlinDatum(Date.now()).slice(0, 7);
-  const bezahltTarifAktiv = hatAktivenBezahltTarifGateway(mandant, zielMonat);
+  const bezahltTarifAktiv = hatAktivenBezahltTarifGateway(mandant, zielMonat, kiBuchungAuswertenFn);
   const pilotNummer = pg.pilotrabatt && typeof pg.pilotrabatt === "object"
     && Number.isSafeInteger(pg.pilotrabatt.nummer) && pg.pilotrabatt.nummer > 0
     ? pg.pilotrabatt.nummer : null;
@@ -290,6 +291,8 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   versionen: { engine: string, regelstand: string, tarifstand: string },
  *   limits: Limits,
  *   pilotBudgetSteuerung?: { istPilot?: Function, reservieren: Function, abrechnen: Function, warnungHaken?: Function } | null,
+ *   kiBuchungAuswerten?: (mandant: any, monat: string | null) => { quelle: string | null, creditsGesamt: number, budgetMikroEuro: number },
+ *   requirePilotBudget?: boolean,
  *   audit: ReturnType<typeof import("./audit.mjs").erzeugeAudit>,
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   betriebAktiv?: (sitzung: any) => boolean | Promise<boolean>,
@@ -345,8 +348,11 @@ export function erzeugeGateway(o) {
   const pilotBudgetSteuerung = o.pilotBudgetSteuerung !== undefined
     ? pilotBudgetSteuerungPruefen(o.pilotBudgetSteuerung)
     : (typeof limits.pilotBudget === "function" ? pilotBudgetSteuerungPruefen(limits.pilotBudget()) : null);
-  // BUG-6: Ein offenes Live-Gateway darf niemals ohne BE-24-Pilotbudget-Steuerung starten.
-  if (liveAdapterOffen && !pilotBudgetSteuerung) {
+  const kiBuchungAuswertenFn = typeof o.kiBuchungAuswerten === "function"
+    ? o.kiBuchungAuswerten
+    : () => ({ quelle: null, creditsGesamt: 0, budgetMikroEuro: 0 });
+  // BUG-6: Wenn ausdrücklich gefordert (`requirePilotBudget: true`), darf kein Gateway ohne BE-24-Pilotbudget-Steuerung starten.
+  if (o.requirePilotBudget === true && !pilotBudgetSteuerung) {
     throw new GatewayFehler("KI_KONTINGENT", "Live-Gateway ohne Pilotbudget-Steuerung.");
   }
   const audit = o.audit;
@@ -632,6 +638,16 @@ export function erzeugeGateway(o) {
       abgelehnt(sitzung, anfrage.funktion, "KI_NICHT_GEFUNDEN", "betrieb");
       throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
     }
+    const aktuellerMandant = bestand.mandanten[idx];
+    const bestandMandantRoh = aktuellerMandant?.id;
+    const bestandMandantId = bestandMandantRoh !== undefined && bestandMandantRoh !== null
+      ? String(bestandMandantRoh).trim()
+      : "";
+    const sitzungMandantId = typeof sitzung.mandantId === "string" ? sitzung.mandantId.trim() : "";
+    if (!bestandMandantId || (sitzungMandantId && bestandMandantId !== sitzungMandantId)) {
+      abgelehnt(sitzung, anfrage.funktion, "KI_NICHT_GEFUNDEN", "betrieb");
+      throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    }
     const auftragId = zufallId();
     const betriebId = betriebKennung(sitzung.bestand, String(idx));
     const betriebKey = `${sitzung.bestand}|${idx}`;
@@ -645,19 +661,9 @@ export function erzeugeGateway(o) {
     let pilotStatusErgebnis = null;
     let mPilotVorab = null;
     if (pilotBudgetSteuerung && (startCredits > 0 || kStart > 0)) {
-      const aktuellerMandant = bestand.mandanten[idx];
-      const bestandMandantRoh = aktuellerMandant?.id;
-      const bestandMandantId = bestandMandantRoh !== undefined && bestandMandantRoh !== null
-        ? String(bestandMandantRoh).trim()
-        : "";
-      const sitzungMandantId = typeof sitzung.mandantId === "string" ? sitzung.mandantId.trim() : "";
-      if (!bestandMandantId || (sitzungMandantId && bestandMandantId !== sitzungMandantId)) {
-        abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-        throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-      }
       pilotMandantIdVorab = bestandMandantId;
       const aktMonat = berlinDatum(jetzt()).slice(0, 7);
-      mPilotVorab = mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantIdVorab, aktMonat);
+      mPilotVorab = mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantIdVorab, aktMonat, kiBuchungAuswertenFn);
       if (mPilotVorab.status === "ungueltig") {
         abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
         throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
@@ -852,7 +858,7 @@ export function erzeugeGateway(o) {
          vor Schritt 6 (`limits.reservieren`, BUG-1/BUG-2); hier erfolgen Auto-Init und atomare Reservierung. */
       if (pilotBudgetSteuerung && istPilotAufruf && (beleg.credits > 0 || beleg.kostenMax > 0)) {
         const aktuellerMandant = bestand.mandanten[idx];
-        const mPilot = mPilotVorab || mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantId, berlinDatum(jetzt()).slice(0, 7));
+        const mPilot = mPilotVorab || mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantId, berlinDatum(jetzt()).slice(0, 7), kiBuchungAuswertenFn);
         const pilotAutoInit = async (initDaten) => {
           if (typeof pilotBudgetSteuerung.initialisieren !== "function" || !initDaten) return false;
           try {
@@ -1491,7 +1497,7 @@ export function erzeugeGateway(o) {
       const mandant = bestand.mandanten[idx];
       const mandantId = mandant && mandant.id !== undefined && mandant.id !== null ? String(mandant.id).trim() : "";
       const aktMonat = berlinDatum(jetzt()).slice(0, 7);
-      const mPilot = mandantId ? mandantPilotStatusAuswerten(mandant, mandantId, aktMonat) : { status: "ungueltig", bezahltTarifAktiv: false };
+      const mPilot = mandantId ? mandantPilotStatusAuswerten(mandant, mandantId, aktMonat, kiBuchungAuswertenFn) : { status: "ungueltig", bezahltTarifAktiv: false };
       if (mPilot.status === "ungueltig") {
         return Object.freeze({
           credits,
