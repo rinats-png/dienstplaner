@@ -1447,7 +1447,7 @@ export function AltplanUploadPanel({
           </div>
           <div>
             <strong style={{ color: "var(--v4-text)" }}>Formate &amp; Limit:</strong>{" "}
-            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Persistierte, mandantenisolierte Quarantäne: Es gilt eine 24-Stunden-Grenze ab Upload der Originaldatei. Ein erneutes Öffnen verlängert die Frist nicht. Nach erfolgreicher Übernahme, Abbruch oder Schadsoftwarebefund wird das Original sofort gelöscht. Nur für zulässige inhaltsleere technische Nachweise gilt die Obergrenze 7 Tage.
+            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Persistierte, mandantenisolierte Quarantäne: Es gilt eine Grenze von höchstens 24 Stunden ab Upload der Originaldatei. Ein erneutes Öffnen verlängert die Frist nicht. Nach erfolgreicher Übernahme, Abbruch oder Schadsoftwarebefund wird das Original sofort gelöscht. Nur für zulässige inhaltsleere technische Nachweise gilt die Obergrenze 7 Tage.
             Prüfart: <strong>{formatierePruefart(status && status.pruefart, status && status.clamavAktiv)}</strong>.
           </div>
           <div>
