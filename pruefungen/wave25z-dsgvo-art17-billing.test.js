@@ -167,16 +167,16 @@ describe("Billing: tarifWechseln überschreibt m.tarif nicht vor Wirkungsbeginn"
     expect(tarifImMonat(m2, "2027-04")).toBe("pro");
   });
 
-  it("buchungRechnen (selbstbuchung) behält m.tarif bis zum Folgemonat bei und rechnet ehrlich vor/nachher", () => {
+  it("buchungRechnen (selbstbuchung) setzt Upgrades sofort ab dem laufenden Monat (BE28) und rechnet ehrlich vor/nachher", () => {
     const m0 = vertrag({ tarif: "basis" });
     const r = buchungRechnen(m0, { bereich: "tarif", zu: "pro" }, { heute: "2026-12-26", von: "Lena Leitung", tarifwechsel: true });
     expect(r.ok).toBe(true);
-    expect(r.felder.tarif).toBe("basis");
+    expect(r.felder.tarif).toBe("pro");
     expect(r.von).toBe("basis");
     expect(r.zu).toBe("pro");
-    expect(r.ab).toBe("2027-01");
+    expect(r.ab).toBe("2026-12");
     expect(r.preisNeu).toBeGreaterThan(r.preisAlt);
-    expect(tarifImMonat({ ...m0, ...r.felder }, "2026-12")).toBe("basis");
+    expect(tarifImMonat({ ...m0, ...r.felder }, "2026-12")).toBe("pro");
     expect(tarifImMonat({ ...m0, ...r.felder }, "2027-01")).toBe("pro");
   });
 

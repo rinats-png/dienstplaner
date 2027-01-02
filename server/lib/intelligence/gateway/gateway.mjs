@@ -83,6 +83,7 @@ import { betriebKennung } from "./audit.mjs";
 import { ausgabePruefen } from "./pruefer.mjs";
 import { stufenKette } from "./router.mjs";
 import { creditsFuerStufe, BESTAETIGUNG_AB_CREDITS } from "./credits.mjs";
+import { PILOT_BUDGET_STANDARD_BE24 } from "../credits-vorgaben.mjs";
 import { GatewayFehler, RUECKFALL_TEXTE } from "./codes.mjs";
 import { kanonisch } from "./kanonisch.mjs";
 import { fingerprintBilden, paketHash } from "./ergebnis.mjs";
@@ -159,36 +160,51 @@ function pilotEndeBerechnen(startTag, tage) {
   return d.toISOString().slice(0, 10);
 }
 
-function mandantPilotStatusAuswerten(mandant, mandantId) {
+function hatAktivenBezahltTarifGateway(mandant, monat, kiBuchungAuswertenFn) {
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) return false;
+  if (typeof kiBuchungAuswertenFn !== "function") return false;
+  const aus = kiBuchungAuswertenFn(mandant, monat);
+  return Boolean(aus && typeof aus === "object"
+    && aus.quelle === "preisgestaltung"
+    && Number.isSafeInteger(aus.creditsGesamt) && aus.creditsGesamt > 0
+    && Number.isSafeInteger(aus.budgetMikroEuro) && aus.budgetMikroEuro > 0);
+}
+
+function mandantPilotStatusAuswerten(mandant, mandantId, monat = null, kiBuchungAuswertenFn = null) {
   const textOk = (w) => typeof w === "string" && w.trim() !== "" && w.length <= 500;
   const eintragOk = (p) => Boolean(p && typeof p === "object" && !Array.isArray(p)
     && pilotTagGueltig(p.seit) && textOk(p.von) && textOk(p.grund));
   if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) {
-    return { status: "ungueltig", grund: "mandant_ungueltig", initDaten: null };
+    return { status: "ungueltig", grund: "mandant_ungueltig", initDaten: null, bezahltTarifAktiv: false };
   }
-  if (mandant.demo === true) return { status: "kein_pilot", grund: null, initDaten: null };
+  if (mandant.demo === true) return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv: false };
   const pg = mandant.preisgestaltung;
-  if (pg === undefined || pg === null) return { status: "kein_pilot", grund: null, initDaten: null };
+  if (pg === undefined || pg === null) return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv: false };
   if (typeof pg !== "object" || Array.isArray(pg)) {
-    return { status: "ungueltig", grund: "preisgestaltung_ungueltig", initDaten: null };
+    return { status: "ungueltig", grund: "preisgestaltung_ungueltig", initDaten: null, bezahltTarifAktiv: false };
   }
+  const zielMonat = typeof monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat)
+    ? monat
+    : berlinDatum(Date.now()).slice(0, 7);
+  const bezahltTarifAktiv = hatAktivenBezahltTarifGateway(mandant, zielMonat, kiBuchungAuswertenFn);
   const pilotNummer = pg.pilotrabatt && typeof pg.pilotrabatt === "object"
     && Number.isSafeInteger(pg.pilotrabatt.nummer) && pg.pilotrabatt.nummer > 0
     ? pg.pilotrabatt.nummer : null;
   if (Object.hasOwn(pg, "pilot") && pg.pilot !== undefined && pg.pilot !== null) {
     if (!eintragOk(pg.pilot)) {
-      return { status: "ungueltig", grund: "pilot_eintrag_ungueltig", initDaten: null };
+      return { status: "ungueltig", grund: "pilot_eintrag_ungueltig", initDaten: null, bezahltTarifAktiv };
     }
     let pilotTage = PILOT_FREITAGE_STD;
     if (Object.hasOwn(pg.pilot, "pilotTage") && pg.pilot.pilotTage !== undefined && pg.pilot.pilotTage !== null) {
       if (!Number.isInteger(pg.pilot.pilotTage) || pg.pilot.pilotTage < 1 || pg.pilot.pilotTage > 365) {
-        return { status: "ungueltig", grund: "pilot_tage_ungueltig", initDaten: null };
+        return { status: "ungueltig", grund: "pilot_tage_ungueltig", initDaten: null, bezahltTarifAktiv };
       }
       pilotTage = pg.pilot.pilotTage;
     }
     return {
       status: "pilot",
       grund: null,
+      bezahltTarifAktiv,
       initDaten: {
         mandantId: String(mandantId || mandant.id || "").trim(),
         unternehmensName: typeof mandant.name === "string" ? mandant.name : "",
@@ -203,17 +219,22 @@ function mandantPilotStatusAuswerten(mandant, mandantId) {
   }
   if (Object.hasOwn(pg, "pilotHistorie") && pg.pilotHistorie !== undefined && pg.pilotHistorie !== null) {
     if (!Array.isArray(pg.pilotHistorie)) {
-      return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null };
+      return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null, bezahltTarifAktiv };
     }
     if (pg.pilotHistorie.length > 0) {
       const alleOk = pg.pilotHistorie.every((h) => eintragOk(h) && pilotTagGueltig(h.bis) && h.seit <= h.bis);
       if (!alleOk) {
-        return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null };
+        return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null, bezahltTarifAktiv };
+      }
+      // BUG-2: Nach Pilotende übernimmt ein aktiver bezahlter Tarif (historischer Datensatz bleibt read-only).
+      if (bezahltTarifAktiv) {
+        return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv: true };
       }
       const letzter = [...pg.pilotHistorie].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1);
       return {
         status: "pilot",
         grund: null,
+        bezahltTarifAktiv: false,
         initDaten: {
           mandantId: String(mandantId || mandant.id || "").trim(),
           unternehmensName: typeof mandant.name === "string" ? mandant.name : "",
@@ -227,7 +248,7 @@ function mandantPilotStatusAuswerten(mandant, mandantId) {
       };
     }
   }
-  return { status: "kein_pilot", grund: null, initDaten: null };
+  return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv };
 }
 
 function kundenHinweisSicher(wert) {
@@ -270,6 +291,8 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   versionen: { engine: string, regelstand: string, tarifstand: string },
  *   limits: Limits,
  *   pilotBudgetSteuerung?: { istPilot?: Function, reservieren: Function, abrechnen: Function, warnungHaken?: Function } | null,
+ *   kiBuchungAuswerten?: (mandant: any, monat: string | null) => { quelle: string | null, creditsGesamt: number, budgetMikroEuro: number },
+ *   requirePilotBudget?: boolean,
  *   audit: ReturnType<typeof import("./audit.mjs").erzeugeAudit>,
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   betriebAktiv?: (sitzung: any) => boolean | Promise<boolean>,
@@ -325,6 +348,13 @@ export function erzeugeGateway(o) {
   const pilotBudgetSteuerung = o.pilotBudgetSteuerung !== undefined
     ? pilotBudgetSteuerungPruefen(o.pilotBudgetSteuerung)
     : (typeof limits.pilotBudget === "function" ? pilotBudgetSteuerungPruefen(limits.pilotBudget()) : null);
+  const kiBuchungAuswertenFn = typeof o.kiBuchungAuswerten === "function"
+    ? o.kiBuchungAuswerten
+    : () => ({ quelle: null, creditsGesamt: 0, budgetMikroEuro: 0 });
+  // BUG-6: Wenn ausdrücklich gefordert (`requirePilotBudget: true`), darf kein Gateway ohne BE-24-Pilotbudget-Steuerung starten.
+  if (o.requirePilotBudget === true && !pilotBudgetSteuerung) {
+    throw new GatewayFehler("KI_KONTINGENT", "Live-Gateway ohne Pilotbudget-Steuerung.");
+  }
   const audit = o.audit;
   const schalter = o.schalter || SCHALTER_AUS;
   const betriebAktiv = typeof o.betriebAktiv === "function" ? o.betriebAktiv : () => false;
@@ -608,11 +638,109 @@ export function erzeugeGateway(o) {
       abgelehnt(sitzung, anfrage.funktion, "KI_NICHT_GEFUNDEN", "betrieb");
       throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
     }
+    const aktuellerMandant = bestand.mandanten[idx];
+    const bestandMandantRoh = aktuellerMandant?.id;
+    const bestandMandantId = bestandMandantRoh !== undefined && bestandMandantRoh !== null
+      ? String(bestandMandantRoh).trim()
+      : "";
+    const sitzungMandantId = typeof sitzung.mandantId === "string" ? sitzung.mandantId.trim() : "";
+    if (!bestandMandantId || (sitzungMandantId && bestandMandantId !== sitzungMandantId)) {
+      abgelehnt(sitzung, anfrage.funktion, "KI_NICHT_GEFUNDEN", "betrieb");
+      throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+    }
     const auftragId = zufallId();
     const betriebId = betriebKennung(sitzung.bestand, String(idx));
     const betriebKey = `${sitzung.bestand}|${idx}`;
+
+    // BUG-1 & BUG-2: Pilotstatus VOR Schritt 6 (`limits.reservieren`) bewerten.
+    // Aktive BE-24-Piloten erhalten `pilotModus: true` (kein `kein_tarif`-Abbruch).
+    let istPilotAufruf = false;
+    let pilotStatusGeprueft = false;
+    let pilotStatusInitDaten = null;
+    let pilotMandantIdVorab = "";
+    let pilotStatusErgebnis = null;
+    let mPilotVorab = null;
+    if (pilotBudgetSteuerung && (startCredits > 0 || kStart > 0)) {
+      pilotMandantIdVorab = bestandMandantId;
+      const aktMonat = berlinDatum(jetzt()).slice(0, 7);
+      mPilotVorab = mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantIdVorab, aktMonat, kiBuchungAuswertenFn);
+      if (mPilotVorab.status === "ungueltig") {
+        abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+        throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+      }
+      if (typeof pilotBudgetSteuerung.statusPruefen === "function") {
+        let prStatus;
+        try {
+          prStatus = await pilotBudgetSteuerung.statusPruefen({
+            raum: sitzung.bestand,
+            mandantId: pilotMandantIdVorab,
+            mandant: aktuellerMandant,
+            jetzt: jetzt(),
+          });
+        } catch {
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+        if (!prStatus || typeof prStatus !== "object" || prStatus.ok !== true) {
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+        if (prStatus.status === "init_fehlt" && prStatus.istPilot === true) {
+          istPilotAufruf = true;
+          pilotStatusGeprueft = true;
+          pilotStatusInitDaten = prStatus.initDaten || mPilotVorab.initDaten;
+          pilotStatusErgebnis = prStatus;
+        } else if (prStatus.istPilot === true) {
+          // BUG-2: Wenn nach Pilotende ein bezahlter Tarif übernommen hat, gilt regulärer Tarifweg.
+          if (mPilotVorab.status === "kein_pilot" && mPilotVorab.bezahltTarifAktiv === true) {
+            istPilotAufruf = false;
+            pilotStatusGeprueft = true;
+          } else {
+            istPilotAufruf = true;
+            pilotStatusGeprueft = true;
+            pilotStatusErgebnis = prStatus;
+          }
+        } else if (prStatus.istPilot === false && prStatus.status === "kein_pilot" && mPilotVorab.status === "kein_pilot") {
+          istPilotAufruf = false;
+          pilotStatusGeprueft = true;
+        } else {
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+      } else if (typeof pilotBudgetSteuerung.istPilot === "function") {
+        let rawIst;
+        try {
+          rawIst = await pilotBudgetSteuerung.istPilot({
+            raum: sitzung.bestand,
+            mandantId: pilotMandantIdVorab,
+            jetzt: jetzt(),
+          });
+        } catch {
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+        if (rawIst !== true && rawIst !== false) {
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+        if (rawIst === true && mPilotVorab.status === "kein_pilot" && mPilotVorab.bezahltTarifAktiv === true) {
+          istPilotAufruf = false;
+        } else if (!rawIst && mPilotVorab.status === "pilot") {
+          istPilotAufruf = true;
+          pilotStatusInitDaten = mPilotVorab.initDaten;
+        } else {
+          istPilotAufruf = rawIst;
+        }
+        pilotStatusGeprueft = true;
+      } else {
+        // Nur `reservieren`/`abrechnen` vorhanden: im Vorab als Pilot behandeln, sofern nicht nachgewiesener Nicht-Pilot.
+        istPilotAufruf = mPilotVorab.status === "pilot" || !mPilotVorab.bezahltTarifAktiv;
+        pilotStatusInitDaten = mPilotVorab.status === "pilot" ? mPilotVorab.initDaten : null;
+      }
+    }
+
     const res = limits.reservieren({ betrieb: betriebKey, person: sitzung.person, rolle: sitzung.rolle, klasse: eintrag.klasse, tokens: 0,
-      fingerprint: fingerprint(anfrage), credits: startCredits, kostenMaxMikroEuro: kStart });
+      fingerprint: fingerprint(anfrage), credits: startCredits, kostenMaxMikroEuro: kStart, pilotModus: istPilotAufruf });
     if (!res.ok) {
       abgelehnt(sitzung, anfrage.funktion, res.code, res.grund);
       throw new GatewayFehler(res.code, "Limit erreicht.");
@@ -620,7 +748,8 @@ export function erzeugeGateway(o) {
     const beleg = res.beleg;
     let verbraucht = false;
     let pilotReservierungId = null;
-    let pilotMandantId = "";
+    let pilotReservierungMonat = null;
+    let pilotMandantId = pilotMandantIdVorab;
     let pilotReserviertCredits = 0;
     let pilotReserviertMikroEuro = 0;
     /* I-a: Istkosten aller tatsächlich gerufenen Stufen; unbekannt (Fehler, Wiederholung, unbrauchbarer Wert) → der
@@ -725,27 +854,11 @@ export function erzeugeGateway(o) {
       }
 
       /* 8b — BE-24 Pilotbudget: für alle kostenpflichtigen Aufrufe (credits > 0 oder kostenMax > 0);
-         lokale 0-Credit/0-Kosten-Funktionen bleiben getrennt und frei. Nur nachgewiesene Nichtpiloten
-         dürfen den regulären Zahlungsweg nutzen (fail-closed bei offenem/unlesbarem/ungültigem Pilotstatus). */
-      if (pilotBudgetSteuerung && (beleg.credits > 0 || beleg.kostenMax > 0)) {
+         lokale 0-Credit/0-Kosten-Funktionen bleiben getrennt und frei. Statusprüfung erfolgte bereits
+         vor Schritt 6 (`limits.reservieren`, BUG-1/BUG-2); hier erfolgen Auto-Init und atomare Reservierung. */
+      if (pilotBudgetSteuerung && istPilotAufruf && (beleg.credits > 0 || beleg.kostenMax > 0)) {
         const aktuellerMandant = bestand.mandanten[idx];
-        const bestandMandantRoh = aktuellerMandant?.id;
-        const bestandMandantId = bestandMandantRoh !== undefined && bestandMandantRoh !== null
-          ? String(bestandMandantRoh).trim()
-          : "";
-        const sitzungMandantId = typeof sitzung.mandantId === "string" ? sitzung.mandantId.trim() : "";
-        if (!bestandMandantId || (sitzungMandantId && bestandMandantId !== sitzungMandantId)) {
-          gemeldet = true;
-          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-        }
-        pilotMandantId = bestandMandantId;
-        const mPilot = mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantId);
-        if (mPilot.status === "ungueltig") {
-          gemeldet = true;
-          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-        }
+        const mPilot = mPilotVorab || mandantPilotStatusAuswerten(aktuellerMandant, pilotMandantId, berlinDatum(jetzt()).slice(0, 7), kiBuchungAuswertenFn);
         const pilotAutoInit = async (initDaten) => {
           if (typeof pilotBudgetSteuerung.initialisieren !== "function" || !initDaten) return false;
           try {
@@ -758,85 +871,31 @@ export function erzeugeGateway(o) {
             return false;
           }
         };
-        let istPilot = true;
-        let statusGeprueft = false;
-        if (typeof pilotBudgetSteuerung.statusPruefen === "function") {
-          let prStatus;
-          try {
-            prStatus = await pilotBudgetSteuerung.statusPruefen({
-              raum: sitzung.bestand,
-              mandantId: pilotMandantId,
-              mandant: aktuellerMandant,
-              jetzt: jetzt(),
-            });
-          } catch {
+        if (pilotStatusInitDaten || (pilotStatusErgebnis && pilotStatusErgebnis.status === "init_fehlt" && pilotStatusErgebnis.istPilot === true)) {
+          if (!(await pilotAutoInit(pilotStatusInitDaten || (pilotStatusErgebnis && pilotStatusErgebnis.initDaten) || mPilot.initDaten))) {
             gemeldet = true;
             abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
             throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-          }
-          if (!prStatus || typeof prStatus !== "object" || prStatus.ok !== true) {
-            gemeldet = true;
-            abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-            throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-          }
-          if (prStatus.status === "init_fehlt" && prStatus.istPilot === true) {
-            if (!(await pilotAutoInit(prStatus.initDaten || mPilot.initDaten))) {
-              gemeldet = true;
-              abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-              throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-            }
-            istPilot = true;
-            statusGeprueft = true;
-          } else if (prStatus.istPilot === true) {
-            istPilot = true;
-            statusGeprueft = true;
-          } else if (prStatus.istPilot === false && prStatus.status === "kein_pilot" && mPilot.status === "kein_pilot") {
-            istPilot = false;
-            statusGeprueft = true;
-          } else {
-            gemeldet = true;
-            abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-            throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-          }
-        } else if (typeof pilotBudgetSteuerung.istPilot === "function") {
-          let rawIst;
-          try {
-            rawIst = await pilotBudgetSteuerung.istPilot({
-              raum: sitzung.bestand,
-              mandantId: pilotMandantId,
-              jetzt: jetzt(),
-            });
-          } catch {
-            gemeldet = true;
-            abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-            throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-          }
-          if (rawIst !== true && rawIst !== false) {
-            gemeldet = true;
-            abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-            throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-          }
-          istPilot = rawIst;
-          statusGeprueft = true;
-          if (!istPilot && mPilot.status === "pilot") {
-            if (!(await pilotAutoInit(mPilot.initDaten))) {
-              gemeldet = true;
-              abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-              throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-            }
-            istPilot = true;
           }
         }
-        if (istPilot) {
-          const reservierePilot = async () => pilotBudgetSteuerung.reservieren({
-            raum: sitzung.bestand,
-            mandantId: pilotMandantId,
-            funktion: anfrage.funktion,
-            credits: beleg.credits,
-            kostenMaxMikroEuro: beleg.kostenMax,
-            jetzt: jetzt(),
-          });
-          let pilotRes;
+        const reservierePilot = async () => pilotBudgetSteuerung.reservieren({
+          raum: sitzung.bestand,
+          mandantId: pilotMandantId,
+          funktion: anfrage.funktion,
+          credits: beleg.credits,
+          kostenMaxMikroEuro: beleg.kostenMax,
+          jetzt: jetzt(),
+        });
+        let pilotRes;
+        try {
+          pilotRes = await reservierePilot();
+        } catch {
+          gemeldet = true;
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+        if (pilotRes && pilotRes.ok === false && pilotRes.code === "kein_pilot"
+          && mPilot.status === "pilot" && await pilotAutoInit(mPilot.initDaten)) {
           try {
             pilotRes = await reservierePilot();
           } catch {
@@ -844,41 +903,32 @@ export function erzeugeGateway(o) {
             abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
             throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
           }
-          if (pilotRes && pilotRes.ok === false && pilotRes.code === "kein_pilot"
-            && mPilot.status === "pilot" && await pilotAutoInit(mPilot.initDaten)) {
-            try {
-              pilotRes = await reservierePilot();
-            } catch {
-              gemeldet = true;
-              abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-              throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-            }
-          }
-          if (!pilotRes || typeof pilotRes !== "object") {
+        }
+        if (!pilotRes || typeof pilotRes !== "object") {
+          gemeldet = true;
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+        }
+        if (pilotRes.ok === false) {
+          const nachgewiesenerNichtPilot = !pilotStatusGeprueft
+            && mPilot.status === "kein_pilot"
+            && pilotRes.code === "kein_pilot"
+            && pilotRes.status !== "lesefehler"
+            && pilotRes.status !== "ungueltig";
+          if (!nachgewiesenerNichtPilot) {
             gemeldet = true;
             abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-            throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
+            throw new GatewayFehler("KI_KONTINGENT", kundenHinweisSicher(pilotRes.kundenHinweis));
           }
-          if (pilotRes.ok === false) {
-            const nachgewiesenerNichtPilot = !statusGeprueft
-              && mPilot.status === "kein_pilot"
-              && pilotRes.code === "kein_pilot"
-              && pilotRes.status !== "lesefehler"
-              && pilotRes.status !== "ungueltig";
-            if (!nachgewiesenerNichtPilot) {
-              gemeldet = true;
-              abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-              throw new GatewayFehler("KI_KONTINGENT", kundenHinweisSicher(pilotRes.kundenHinweis));
-            }
-          } else if (pilotRes.ok === true && typeof pilotRes.reservierungId === "string" && pilotRes.reservierungId.trim()) {
-            pilotReservierungId = pilotRes.reservierungId;
-            pilotReserviertCredits = beleg.credits;
-            pilotReserviertMikroEuro = beleg.kostenMax;
-          } else {
-            gemeldet = true;
-            abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
-            throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
-          }
+        } else if (pilotRes.ok === true && typeof pilotRes.reservierungId === "string" && pilotRes.reservierungId.trim()) {
+          pilotReservierungId = pilotRes.reservierungId;
+          pilotReservierungMonat = typeof pilotRes.monat === "string" ? pilotRes.monat : null;
+          pilotReserviertCredits = beleg.credits;
+          pilotReserviertMikroEuro = beleg.kostenMax;
+        } else {
+          gemeldet = true;
+          abgelehnt(sitzung, anfrage.funktion, "KI_KONTINGENT", "pilot_budget");
+          throw new GatewayFehler("KI_KONTINGENT", PILOT_HINWEIS_STANDARD);
         }
       }
 
@@ -1035,14 +1085,18 @@ export function erzeugeGateway(o) {
               } : NULL_TOKENS));
               let kostenQuelle = m.kostenQuelle || (info.ok ? "anbieter_usage" : "unbekannt");
               let kostenIstMikro = null;
+              const kostenUnsicher5xx = Boolean(
+                !hatVorTransport
+                && (m.kostenUnsicherBei5xx === true || (Number.isInteger(m.httpStatus) && m.httpStatus >= 500 && m.httpStatus <= 599)),
+              );
               if (hatVorTransport) {
                 kostenQuelle = "nicht_abgerechnet_vor_transport";
                 kostenIstMikro = 0;
+              } else if (kostenUnsicher5xx) {
+                // BUG-14: HTTP 5xx kann serverseitig bereits abgerechnet worden sein -> unbekannt statt 0.
+                kostenQuelle = "unbekannt";
+                kostenIstMikro = null;
               } else if (kostenQuelle === "nicht_abgerechnet_prompt_block" || kostenQuelle === "nicht_abgerechnet_fehler") {
-                /* Q-1: Alt-Test w-kim-01-verbrauchserfassung.test.js:368-369 erzwingt für HTTP 503
-                   kostenQuelle "nicht_abgerechnet_fehler" / kostenIstMikro 0; verbrauch-speicher.mjs
-                   weist unbekannte Quellen/Zusatzfelder fail-closed ab. Bei Abbruch nach Versuch bleibt
-                   kostenUnbekannt unten true (Worst-Case-Reservierung). */
                 kostenIstMikro = 0;
               } else if (kostenQuelle === "anbieter_usage" || kostenQuelle === "batch_usage") {
                 let ist;
@@ -1316,29 +1370,73 @@ export function erzeugeGateway(o) {
         const pilotGedecktMikro = pilotVorTransport
           ? 0
           : (gedeckt ? gedeckt.kostenMax : Math.max(pilotReserviertMikroEuro, beleg.kostenMax));
-        try {
-          const pilotAbr = await pilotBudgetSteuerung.abrechnen({
-            raum: sitzung.bestand,
-            mandantId: pilotMandantId,
-            reservierungId: pilotResId,
-            funktion: anfrage.funktion,
-            tatsaechlichCredits: pilotCreditsFinal,
-            erstatteteCredits: pilotErstattetFinal,
-            tatsaechlichMikroEuro: pilotMikroFinal,
-            bekannteKostenMikroEuro: pilotVorTransport ? 0 : bekannteKostenSumme,
-            gedecktMikroEuro: pilotGedecktMikro,
-            versuchAnzahl: pilotVorTransport ? 0 : aufrufeGesamt,
-            kostenUnbekannt: pilotUnbekannt,
-            status: pilotStatus,
-            jetzt: jetzt(),
-          });
-          if (pilotAbr && Array.isArray(pilotAbr.warnungenNeu) && pilotAbr.warnungenNeu.length > 0
-            && typeof pilotBudgetSteuerung.warnungHaken === "function") {
-            try {
-              await pilotBudgetSteuerung.warnungHaken(pilotAbr.warnungenNeu);
-            } catch { /* Warnungshaken stört nie Rückgabe oder Fehler */ }
+        // BUG-15: `pilotAbr?.ok === true` prüfen, begrenzt wiederholen (inkl. erwarteterMonat)
+        // und Fehlschlag strukturiert auditieren + markieren.
+        let erwarteterMonat = pilotReservierungMonat;
+        let pilotAbr = null;
+        let abrErfolg = false;
+        for (let versuch = 0; versuch < 3; versuch += 1) {
+          try {
+            pilotAbr = await pilotBudgetSteuerung.abrechnen({
+              raum: sitzung.bestand,
+              mandantId: pilotMandantId,
+              reservierungId: pilotResId,
+              funktion: anfrage.funktion,
+              tatsaechlichCredits: pilotCreditsFinal,
+              erstatteteCredits: pilotErstattetFinal,
+              tatsaechlichMikroEuro: pilotMikroFinal,
+              bekannteKostenMikroEuro: pilotVorTransport ? 0 : bekannteKostenSumme,
+              gedecktMikroEuro: pilotGedecktMikro,
+              versuchAnzahl: pilotVorTransport ? 0 : aufrufeGesamt,
+              kostenUnbekannt: pilotUnbekannt,
+              status: pilotStatus,
+              ...(erwarteterMonat ? { erwarteterMonat } : {}),
+              jetzt: jetzt(),
+            });
+            if (pilotAbr && pilotAbr.ok === true) {
+              abrErfolg = true;
+              break;
+            }
+            if (pilotAbr && typeof pilotAbr.erwarteterMonat === "string") {
+              erwarteterMonat = pilotAbr.erwarteterMonat;
+            }
+          } catch {
+            pilotAbr = null;
           }
-        } catch { /* Pilotbudget-Abrechnung überdeckt primären Rückgabewert oder Fehler nie */ }
+          if (versuch < 2) {
+            try { await schlafen(25 * (versuch + 1)); } catch { /* weiter */ }
+          }
+        }
+        if (abrErfolg && pilotAbr && Array.isArray(pilotAbr.warnungenNeu) && pilotAbr.warnungenNeu.length > 0
+          && typeof pilotBudgetSteuerung.warnungHaken === "function") {
+          try {
+            await pilotBudgetSteuerung.warnungHaken(pilotAbr.warnungenNeu);
+          } catch { /* Warnungshaken stört nie Rückgabe oder Fehler */ }
+        }
+        if (!abrErfolg) {
+          audit.melden({
+            art: "ki.abgelehnt",
+            funktion: anfrage.funktion,
+            rolle: sitzung.rolle,
+            ergebnis: "KI_KONTINGENT",
+            grund: "pilot_abrechnung_offen",
+            betrieb: betriebId,
+          });
+          if (typeof pilotBudgetSteuerung.ausstehendMerken === "function") {
+            try {
+              await pilotBudgetSteuerung.ausstehendMerken({
+                raum: sitzung.bestand,
+                mandantId: pilotMandantId,
+                reservierungId: pilotResId,
+                funktion: anfrage.funktion,
+                status: pilotStatus,
+                erwarteterMonat,
+                grund: pilotAbr && typeof pilotAbr.grund === "string" ? pilotAbr.grund : "ausnahme",
+                jetzt: jetzt(),
+              });
+            } catch { /* Marker darf primäre Antwort nie überdecken */ }
+          }
+        }
       }
       if (aufrufProtokollSenke && versuchProtokolle.length > 0) {
         const finaleCredits = verbraucht ? Math.max(0, gebuchteCreditsFinal - erstattungsCreditsFinal) : 0;
@@ -1394,6 +1492,77 @@ export function erzeugeGateway(o) {
     const credits = creditsFuerStufe(kette[0]);
     const betriebKey = `${sitzung.bestand}|${idx}`;
     const kStart = kostenMax(kette[0], { maxEingabeTokens: fLimit.maxEingabeTokens, maxAusgabeTokens: effektiveAusgabeMaxFuer(funktion, fLimit) });
+    // BUG-1: Pilot-Restcredits / -Warnstufe im Vorab zurückgeben (ohne interne EUR-Werte).
+    if (pilotBudgetSteuerung && credits > 0) {
+      const mandant = bestand.mandanten[idx];
+      const mandantId = mandant && mandant.id !== undefined && mandant.id !== null ? String(mandant.id).trim() : "";
+      const aktMonat = berlinDatum(jetzt()).slice(0, 7);
+      const mPilot = mandantId ? mandantPilotStatusAuswerten(mandant, mandantId, aktMonat, kiBuchungAuswertenFn) : { status: "ungueltig", bezahltTarifAktiv: false };
+      if (mPilot.status === "ungueltig") {
+        return Object.freeze({
+          credits,
+          creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]),
+          rest: 0,
+          restNach: 0,
+          warnstufeNach: 100,
+          bestaetigen: credits >= BESTAETIGUNG_AB_CREDITS,
+          moeglich: false,
+          grund: "pilot_budget",
+          pilot: true,
+        });
+      }
+      if (typeof pilotBudgetSteuerung.statusPruefen === "function" && mandantId) {
+        let pr;
+        try {
+          pr = await pilotBudgetSteuerung.statusPruefen({ raum: sitzung.bestand, mandantId, mandant, jetzt: jetzt() });
+        } catch {
+          pr = null;
+        }
+        if (!pr || pr.ok !== true) {
+          return Object.freeze({
+            credits,
+            creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]),
+            rest: 0,
+            restNach: 0,
+            warnstufeNach: 100,
+            bestaetigen: credits >= BESTAETIGUNG_AB_CREDITS,
+            moeglich: false,
+            grund: "pilot_budget",
+            pilot: true,
+          });
+        }
+        const pilotWirkt = pr.istPilot === true && !(mPilot.status === "kein_pilot" && mPilot.bezahltTarifAktiv === true);
+        if (pilotWirkt) {
+          const ks = pr.kundenStand && typeof pr.kundenStand === "object" ? pr.kundenStand : null;
+          const rest = ks && Number.isSafeInteger(ks.restCredits) && ks.restCredits >= 0 ? ks.restCredits : 0;
+          const zugewiesen = ks && Number.isSafeInteger(ks.zugewiesenCredits) && ks.zugewiesenCredits >= 0 ? ks.zugewiesenCredits : 0;
+          const verbraucht = ks && Number.isSafeInteger(ks.verbrauchtCredits) && ks.verbrauchtCredits >= 0 ? ks.verbrauchtCredits : 0;
+          const restNach = Math.max(0, rest - credits);
+          const moeglich = pr.aktiv === true && rest >= credits;
+          let warnstufeNach = 0;
+          if (zugewiesen > 0) {
+            const neuVerbr = verbraucht + credits;
+            for (const w of PILOT_BUDGET_STANDARD_BE24.warnstufen) {
+              if (BigInt(neuVerbr) * 100n >= BigInt(zugewiesen) * BigInt(w)) warnstufeNach = w;
+            }
+          } else {
+            warnstufeNach = 100;
+          }
+          if (!moeglich && warnstufeNach < 100) warnstufeNach = Math.max(warnstufeNach, ks?.warnstufe ?? 0);
+          return Object.freeze({
+            credits,
+            creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]),
+            rest,
+            restNach,
+            warnstufeNach,
+            bestaetigen: credits >= BESTAETIGUNG_AB_CREDITS,
+            moeglich,
+            ...(moeglich ? {} : { grund: pr.status || "pilot_budget" }),
+            pilot: true,
+          });
+        }
+      }
+    }
     return Object.freeze({ ...limits.vorab(betriebKey, credits, kStart ?? 0), creditsHoechstens: creditsFuerStufe(kette[kette.length - 1]) });
   }
 

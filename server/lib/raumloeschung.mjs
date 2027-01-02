@@ -676,6 +676,80 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
     } catch (e) { fehler.push({ schluessel: "grosskunden:wiedervorlagen", grund: grundVon(e) }); }
   }
 
+  /* 5e. BE-24 (BUG-11): Pilotbudget-Datensätze des gelöschten Raums anonymisieren und schließen,
+         wobei verbrauchtMikroEuro/reserviertMikroEuro und Abrechnungszähler für die 400-€-Gesamtgrenze
+         erhalten bleiben (keine Import-Kopplung an den Intelligence-Baum). */
+  {
+    const geloeschtAm = new Date().toISOString();
+    try {
+      const pilotListe = await store.list({ prefix: `ki:pilot:betrieb:${raum}:` });
+      for (const b of (pilotListe && Array.isArray(pilotListe.blobs) ? pilotListe.blobs : [])) {
+        if (!b || typeof b.key !== "string" || !b.key.startsWith(`ki:pilot:betrieb:${raum}:`)) continue;
+        const rest = b.key.slice(`ki:pilot:betrieb:${raum}:`.length);
+        if (!rest || rest.includes(":")) continue;
+        await unterRaumsperre(`@ki-pilot-budget:${raum}:${rest}`, async () => {
+          const rec = await store.get(b.key, { type: "json" });
+          if (!rec || typeof rec !== "object" || Array.isArray(rec)) return;
+          if (rec.anonymisiert === true && rec.pausiert === true && rec.sperrgrund === "raum_geloescht") return;
+          const hist = Array.isArray(rec.aenderungsHistorie)
+            ? rec.aenderungsHistorie.map((h) => (h && typeof h === "object" && !Array.isArray(h)
+              ? { ...h, von: "geloescht", begruendung: "[gelöscht]" }
+              : h))
+            : [];
+          const nachb = Array.isArray(rec.nachbewilligungen)
+            ? rec.nachbewilligungen.map((a) => (a && typeof a === "object" && !Array.isArray(a)
+              ? {
+                ...a,
+                von: "geloescht",
+                begruendung: "[gelöscht]",
+                entschiedenVon: a.entschiedenVon ? "geloescht" : null,
+                kommentarKunde: null,
+                internVermerk: null,
+              }
+              : a))
+            : [];
+          await store.setJSON(b.key, {
+            ...rec,
+            unternehmensName: "[gelöscht]",
+            pausiert: true,
+            sperrgrund: "raum_geloescht",
+            anonymisiert: true,
+            geloeschtAm,
+            aenderungsHistorie: hist,
+            nachbewilligungen: nachb,
+          });
+          geloescht++;
+        });
+      }
+    } catch (e) { fehler.push({ schluessel: `ki:pilot:betrieb:${raum}:*`, grund: grundVon(e) }); }
+    try {
+      await unterRaumsperre("@ki-pilot-budget:anfragen", async () => {
+        const anfragen = await store.get("ki:pilot:anfragen", { type: "json" });
+        if (!Array.isArray(anfragen)) return;
+        let geaendert = false;
+        const neu = anfragen.map((a) => {
+          if (!a || typeof a !== "object" || Array.isArray(a) || a.raum !== raum) return a;
+          if (a.anonymisiert === true) return a;
+          geaendert = true;
+          return {
+            ...a,
+            von: "geloescht",
+            begruendung: "[gelöscht]",
+            entschiedenVon: a.entschiedenVon ? "geloescht" : null,
+            kommentarKunde: null,
+            internVermerk: null,
+            anonymisiert: true,
+            geloeschtAm,
+          };
+        });
+        if (geaendert) {
+          await store.setJSON("ki:pilot:anfragen", neu);
+          geloescht++;
+        }
+      });
+    } catch (e) { fehler.push({ schluessel: "ki:pilot:anfragen", grund: grundVon(e) }); }
+  }
+
   /* 6. Zuletzt der alte Ganzbestand, dann der Kern — jeder Schritt nur,
         wenn bis dahin nichts liegen geblieben ist. Der Kern ist der Marker:
         Solange er steht, findet der nächste Lauf den Raum und räumt nach. */

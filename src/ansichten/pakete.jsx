@@ -149,8 +149,9 @@ export function Pakete({ db, akt }) {
                 {eur0(kosten.summe)}
               </div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 8, lineHeight: 1.55 }}>
-                Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat
-                monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch
+                Zusätzlich zur Grundgebühr und den Zugängen. Neue Paketbuchungen und Herabstufungen werden ab dem Folgemonat
+                monatlich berechnet; autorisierte Tarif-Upgrades wirken sofort (bei Jahresvorauszahlung anteilig taggenau);
+                Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch
                 nicht regulär freigegebene Pakete werden keine Gebühren berechnet.
                 {tarifInklusive > 0 && (Array.isArray(kosten?.frei) && kosten.frei.length
                   ? ` Im Tarif ${tarif.name} inklusive (bereits abgezogen): ${kosten.frei.map((x) => x.name).join(", ")}.`

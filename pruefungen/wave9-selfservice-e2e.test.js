@@ -712,13 +712,13 @@ describe("Selbstbedienungs-Kette E2E (02.04 -> 02.03 -> 02.05/03.03 -> 05.02)", 
     expect(buchTarif.daten.historie).toHaveLength(2);
     expect(buchTarif.daten.historie[1].art).toBe("tarif");
     expect(buchTarif.daten.historie[1].zu).toBe("pro");
-    // Wiederholtes Buchen von „pro“ ist jetzt gesperrt (vorgemerkt)
+    // Wiederholtes Buchen von „pro“ ist jetzt gesperrt (nach Sofort-Upgrade bereits aktiv)
     const doppelTarif = await http(datenH, "/api/selbstbuchung", {
       token: workTok1, extraArgs: [{}],
       rumpf: { bereich: "tarif", zu: "pro", gesamtpreis: optProNachPaket.preisNeu, zugestimmt: true },
     });
     expect(doppelTarif.status).toBe(422);
-    expect(doppelTarif.daten.code).toBe("TARIFWECHSEL_VORGEMERKT");
+    expect(doppelTarif.daten.code).toBe("TARIF_UNVERAENDERT");
 
     // Intelligence buchen mit gültiger KI-Datenschutz-Zustimmung
     const optIntel2 = buchTarif.daten.optionen.find((o) => o.bereich === "intelligence" && o.zu === optIntel.zu);

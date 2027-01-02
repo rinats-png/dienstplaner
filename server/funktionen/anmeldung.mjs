@@ -838,6 +838,7 @@ async function testbetriebAnlegen(req, k) {
   } catch {
     await protokoll("starten", k, "fehler", "Konto-Testbetrieb: Nachfassliste nicht geschrieben");
   }
+  let pilotBudgetFehler = null;
   if (!e.demo && !istDemo && freigegebenerStand() !== null) {
     try {
       const mandantId = e.mandantId || (e.mitgliedschaft && e.mitgliedschaft.mandantId) || null;
@@ -856,16 +857,25 @@ async function testbetriebAnlegen(req, k) {
         if (ps && ps.status === "pruefung_offen") {
           await protokoll("starten", k, "abgewiesen", `BE-25 Pilotpruefung offen (${ps.grund || "verdacht"})`, { weg: e.raum }).catch(() => {});
         } else if (ps && ps.ok !== true) {
-          await protokoll("starten", k, "fehler", `BE-22 Pilotstart nicht ausgefuehrt (${ps.grund || "fehler"})`, { weg: e.raum }).catch(() => {});
+          const grundPs = String(ps.grund || "fehler");
+          if (grundPs.startsWith("pilotbudget-init:")) pilotBudgetFehler = grundPs;
+          await protokoll("starten", k, "fehler", `BE-22 Pilotstart nicht ausgefuehrt (${grundPs})`, { weg: e.raum }).catch(() => {});
         }
       }
     } catch {
+      pilotBudgetFehler = "pilotbudget-init:fehler";
       await protokoll("starten", k, "fehler", "BE-22 Pilotstart nach Pruefung fehlgeschlagen", { weg: e.raum }).catch(() => {});
     }
   }
-  await protokoll("starten", k, "erfolg", "Konto-Testbetrieb angelegt", { weg: e.raum, verfahren: "konto" });
-  return antwort({ ok: true, raum: e.raum, name, laeuftAb: e.laeuftAb,
-    ...(e.ersteinrichtung ? { ersteinrichtung: { code: e.ersteinrichtung.code, bis: e.ersteinrichtung.bis } } : {}) }, 201);
+  await protokoll("starten", k, pilotBudgetFehler ? "fehler" : "erfolg", "Konto-Testbetrieb angelegt", { weg: e.raum, verfahren: "konto" });
+  return antwort({
+    ok: !pilotBudgetFehler,
+    raum: e.raum,
+    name,
+    laeuftAb: e.laeuftAb,
+    ...(pilotBudgetFehler ? { pilotBudgetInitialisiert: false, pilotBudgetFehler, fehler: "Pilotbudget konnte nicht initialisiert werden." } : {}),
+    ...(e.ersteinrichtung ? { ersteinrichtung: { code: e.ersteinrichtung.code, bis: e.ersteinrichtung.bis } } : {}),
+  }, pilotBudgetFehler ? 503 : 201);
 }
 
 /* --------------------------------------------------------------------------

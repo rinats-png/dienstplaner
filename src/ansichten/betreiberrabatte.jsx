@@ -22,6 +22,7 @@ import { fDatum } from "../lib/datum.js";
 import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import {
   vorschauPostenFuerMandant,
+  basisKonditionenFuerMandant,
   abgeschlosseneMonateFuerMandant,
 } from "../../server/lib/rabatt-abrechnung.mjs";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
@@ -299,10 +300,16 @@ export function pilotStatusInfo(m, stichtag = betriebstag()) {
 
 function konditionKurzbeschreibung(k) {
   if (k.art === "prozentnachlass") {
-    return `${k.prozent} % auf ${BEREICH_LABEL[k.anwendungsbereich] || k.anwendungsbereich}`;
+    const modusText = k.individuell === true && k.kombinationsModus === "ersetzen"
+      ? " · Einzelvereinbarung (ersetzt Standard)"
+      : (k.individuell === true && k.kombinationsModus === "zusaetzlich"
+        ? " · Einzelvereinbarung (zusätzlich / Kaskade)"
+        : " · Standard (höchster gilt)");
+    return `${k.prozent} % auf ${BEREICH_LABEL[k.anwendungsbereich] || k.anwendungsbereich}${modusText}`;
   }
   if (k.art === "freimonate") {
-    return `${k.anzahlMonate} Monat${k.anzahlMonate === 1 ? "" : "e"} ab ${k.startMonat} (verbleibend: ${k.verbleibend ?? k.anzahlMonate})`;
+    const varianteText = k.freimonateVariante === "laufzeitverlaengerung" ? "Laufzeitverlängerung" : "Preisreduzierung";
+    return `${k.anzahlMonate} Monat${k.anzahlMonate === 1 ? "" : "e"} ab ${k.startMonat} (${varianteText}, verbleibend: ${k.verbleibend ?? k.anzahlMonate})`;
   }
   if (k.art === "aktionspaket") {
     const label = Object.hasOwn(PAKET_ANZEIGENAMEN, k.paketId) ? PAKET_ANZEIGENAMEN[k.paketId] : k.paketId;
@@ -341,7 +348,7 @@ export function beispielPostenFuerMandant(db, mandant, monat) {
   return {
     preisversion: versionId,
     posten: vorschauPostenFuerMandant(mandant, monat, null),
-    basisKonditionen: [],
+    basisKonditionen: basisKonditionenFuerMandant(mandant, monat, null),
     abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(db && db.rechnungen, mandant && mandant.id),
   };
 }
@@ -359,7 +366,7 @@ export function BetreiberRabatte({ db }) {
   const [codeAnlegen, setCodeAnlegen] = useState("");
   const [codeAblauf, setCodeAblauf] = useState("");
   const [offeneAktion, setOffeneAktion] = useState(null);
-  const [aktionForm, setAktionForm] = useState({ begruendung: "", gueltigBis: "", prozent: "", nachbuchen: "", einheiten: "1" });
+  const [aktionForm, setAktionForm] = useState({ begruendung: "", gueltigBis: "", prozent: "", kombinationsModus: "standard", freimonateVariante: "preisreduzierung", nachbuchen: "", einheiten: "1" });
   const [codeAktion, setCodeAktion] = useState("");
   const sperreRef = useRef(false);
 
@@ -368,6 +375,9 @@ export function BetreiberRabatte({ db }) {
     art: "prozentnachlass",
     prozent: "15",
     anwendungsbereich: "grundtarif",
+    individuell: false,
+    kombinationsModus: "standard",
+    freimonateVariante: "preisreduzierung",
     anzahlMonate: "3",
     startMonat: aktuellerMonat(),
     paketId: "sicherheit",
@@ -420,7 +430,7 @@ export function BetreiberRabatte({ db }) {
   const aktionSchliessen = () => {
     setOffeneAktion(null);
     setCodeAktion("");
-    setAktionForm({ begruendung: "", gueltigBis: "", prozent: "", nachbuchen: "", einheiten: "1" });
+    setAktionForm({ begruendung: "", gueltigBis: "", prozent: "", kombinationsModus: "standard", freimonateVariante: "preisreduzierung", nachbuchen: "", einheiten: "1" });
   };
 
   const aktionOeffnen = (k, typ) => {
@@ -431,6 +441,10 @@ export function BetreiberRabatte({ db }) {
       begruendung: typ === "beenden" ? "In der Betreiberkonsole beendet" : (k.begruendung || ""),
       gueltigBis: k.gueltigBis || "",
       prozent: k.prozent !== undefined && k.prozent !== null ? String(k.prozent) : "",
+      kombinationsModus: k.individuell === true && (k.kombinationsModus === "zusaetzlich" || k.kombinationsModus === "ersetzen")
+        ? k.kombinationsModus
+        : "standard",
+      freimonateVariante: k.freimonateVariante === "laufzeitverlaengerung" ? "laufzeitverlaengerung" : "preisreduzierung",
       nachbuchen: "",
       einheiten: "1",
     });
@@ -461,9 +475,16 @@ export function BetreiberRabatte({ db }) {
       if (form.art === "prozentnachlass") {
         rumpf.prozent = Number(form.prozent);
         rumpf.anwendungsbereich = form.anwendungsbereich;
+        if (form.kombinationsModus === "zusaetzlich" || form.kombinationsModus === "ersetzen") {
+          rumpf.individuell = true;
+          rumpf.kombinationsModus = form.kombinationsModus;
+        } else {
+          rumpf.individuell = false;
+        }
       } else if (form.art === "freimonate") {
         rumpf.anzahlMonate = Number.parseInt(form.anzahlMonate, 10);
         rumpf.startMonat = form.startMonat;
+        rumpf.freimonateVariante = form.freimonateVariante === "laufzeitverlaengerung" ? "laufzeitverlaengerung" : "preisreduzierung";
       } else if (form.art === "aktionspaket") {
         rumpf.paketId = form.paketId;
       } else if (form.art === "kiGuthaben") {
@@ -500,6 +521,18 @@ export function BetreiberRabatte({ db }) {
     }
     if (k.art === "prozentnachlass" && aktionForm.prozent !== "") {
       rumpf.prozent = Number(aktionForm.prozent);
+    }
+    if (k.art === "prozentnachlass") {
+      if (aktionForm.kombinationsModus === "zusaetzlich" || aktionForm.kombinationsModus === "ersetzen") {
+        rumpf.individuell = true;
+        rumpf.kombinationsModus = aktionForm.kombinationsModus;
+      } else {
+        rumpf.individuell = false;
+        rumpf.kombinationsModus = null;
+      }
+    }
+    if (k.art === "freimonate") {
+      rumpf.freimonateVariante = aktionForm.freimonateVariante === "laufzeitverlaengerung" ? "laufzeitverlaengerung" : "preisreduzierung";
     }
     if (k.art === "kiGuthaben" && aktionForm.nachbuchen !== "") {
       rumpf.nachbuchen = Number.parseInt(aktionForm.nachbuchen, 10);
@@ -712,6 +745,18 @@ export function BetreiberRabatte({ db }) {
                     {Object.entries(BEREICH_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </Sel>
                 </Field>
+                <Field label="Rabattmodus" hint="Standard konkurriert (höchster gilt); Einzelvereinbarung erfordert Start- und Enddatum.">
+                  <Sel aria-label="Rabattmodus" value={form.kombinationsModus}
+                    onChange={(e) => setForm({
+                      ...form,
+                      kombinationsModus: e.target.value,
+                      individuell: e.target.value !== "standard",
+                    })}>
+                    <option value="standard">Standard (höchster gilt)</option>
+                    <option value="zusaetzlich">Einzelvereinbarung: zusätzlich (Kaskade)</option>
+                    <option value="ersetzen">Einzelvereinbarung: ersetzt Standard</option>
+                  </Sel>
+                </Field>
               </div>
             )}
 
@@ -724,6 +769,13 @@ export function BetreiberRabatte({ db }) {
                 <Field label="Startmonat">
                   <Inp type="month" aria-label="Startmonat"
                     value={form.startMonat} onChange={(e) => setForm({ ...form, startMonat: e.target.value })} required />
+                </Field>
+                <Field label="Freimonat-Variante" hint="Keine Kombination von Preisreduzierung und Laufzeitverlängerung.">
+                  <Sel aria-label="Freimonat-Variante" value={form.freimonateVariante}
+                    onChange={(e) => setForm({ ...form, freimonateVariante: e.target.value })}>
+                    <option value="preisreduzierung">Preisreduzierung</option>
+                    <option value="laufzeitverlaengerung">Laufzeitverlängerung</option>
+                  </Sel>
                 </Field>
               </div>
             )}
@@ -764,11 +816,12 @@ export function BetreiberRabatte({ db }) {
             <div className="c15-rab-form-reihe">
               <Field label="Gültig ab">
                 <Inp type="date" aria-label="Gültig ab" value={form.gueltigAb}
+                  required={form.art === "prozentnachlass" && form.kombinationsModus !== "standard"}
                   onChange={(e) => setForm({ ...form, gueltigAb: e.target.value })} />
               </Field>
               <Field label="Gültig bis">
                 <Inp type="date" aria-label="Gültig bis" value={form.gueltigBis}
-                  required={["aktionspaket", "kiGuthaben", "erweiterung"].includes(form.art)}
+                  required={["aktionspaket", "kiGuthaben", "erweiterung"].includes(form.art) || (form.art === "prozentnachlass" && form.kombinationsModus !== "standard")}
                   onChange={(e) => setForm({ ...form, gueltigBis: e.target.value })} />
               </Field>
             </div>
@@ -973,9 +1026,28 @@ export function BetreiberRabatte({ db }) {
                           onChange={(e) => setAktionForm((f) => ({ ...f, gueltigBis: e.target.value }))} />
                       </Field>
                       {k.art === "prozentnachlass" && (
-                        <Field label="Nachlass (%)">
-                          <Inp type="number" min="0" max="100" step="0.01" aria-label="Änderung Prozentnachlass"
-                            value={aktionForm.prozent} onChange={(e) => setAktionForm((f) => ({ ...f, prozent: e.target.value }))} />
+                        <>
+                          <Field label="Nachlass (%)">
+                            <Inp type="number" min="0" max="100" step="0.01" aria-label="Änderung Prozentnachlass"
+                              value={aktionForm.prozent} onChange={(e) => setAktionForm((f) => ({ ...f, prozent: e.target.value }))} />
+                          </Field>
+                          <Field label="Rabattmodus">
+                            <Sel aria-label="Änderung Rabattmodus" value={aktionForm.kombinationsModus}
+                              onChange={(e) => setAktionForm((f) => ({ ...f, kombinationsModus: e.target.value }))}>
+                              <option value="standard">Standard (höchster gilt)</option>
+                              <option value="zusaetzlich">Einzelvereinbarung: zusätzlich (Kaskade)</option>
+                              <option value="ersetzen">Einzelvereinbarung: ersetzt Standard</option>
+                            </Sel>
+                          </Field>
+                        </>
+                      )}
+                      {k.art === "freimonate" && (
+                        <Field label="Freimonat-Variante">
+                          <Sel aria-label="Änderung Freimonat-Variante" value={aktionForm.freimonateVariante}
+                            onChange={(e) => setAktionForm((f) => ({ ...f, freimonateVariante: e.target.value }))}>
+                            <option value="preisreduzierung">Preisreduzierung</option>
+                            <option value="laufzeitverlaengerung">Laufzeitverlängerung</option>
+                          </Sel>
                         </Field>
                       )}
                       {k.art === "kiGuthaben" && (

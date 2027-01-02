@@ -84,16 +84,34 @@ const W25_RECHNUNGEN_ERSETZUNG = [
   ['          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db?.betreiber || BETREIBER_LEER).anschrift}', '          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db.betreiber || BETREIBER_LEER).anschrift}'],
   ['          rechnungsausgang={rechnungen}', '          rechnungsausgang={db.rechnungen || []}'],
 ];
-/* W25Z-Tarif-Rollover in betreibermandanten.jsx vor W71-Rueckrechnung neutralisieren (identisch zu v4-3b-betreiber.test.js). */
+/* W25Z-Tarif-Rollover + BE28-Sofort-Upgrade in betreibermandanten.jsx vor W71-Rueckrechnung neutralisieren (identisch zu v4-3b-betreiber.test.js). */
 const W25Z_MANDANTEN_ERSETZUNG = [
-  ['import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";',
+  ['import { AKTUELLE_PREISVERSION, tarifImMonat, istTarifUpgrade } from "../../server/lib/preise.mjs";',
    'import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";'],
   ['  const aktuellTarif = tarifImMonat(s, laufend);\n  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== aktuellTarif);',
    '  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s?.tarif);'],
-  ['  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;',
-   '  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;'],
+  ['  const [ab, setAb] = useState(monate[0]);\n  const [sofort, setSofort] = useState(false);',
+   '  const [ab, setAb] = useState(monate[0]);'],
+  ['  const sperreRef = useRef(false);\n  const istUpgrade = istTarifUpgrade(AKTUELLE_PREISVERSION, aktuellTarif || "", zu);\n  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;',
+   '  const sperreRef = useRef(false);\n  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;'],
+  ['      const effSofort = istUpgrade && sofort;\n      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab: effSofort ? laufend : ab, ...(effSofort ? { sofort: true } : {}), zweifaktor: code.trim() });\n      setOffen(false); setZustimmung(""); setSofort(false);',
+   '      await akt.tarifWechseln(s.id, { zu, zustimmung: zustimmung.trim(), ab, zweifaktor: code.trim() });\n      setOffen(false); setZustimmung("");'],
   ['    <Pill size="sm">{vorgemerkt ? `${zielName} ab ${vorgemerkt.ab}` : name}</Pill>',
    '    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>'],
+  [`      <Field label="Wirkt ab" hint={istUpgrade ? "Upgrades können sofort (ab heute, bei Jahresvorauszahlung taggenau anteilig) oder ab einem Monatsersten wirken." : "Herabstufungen wirken frühestens ab dem Folgemonat, nie rückwirkend."}>
+        <Sel value={ab} disabled={istUpgrade && sofort} onChange={(e) => setAb(e.target.value)}>
+          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>
+      {istUpgrade && (
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, color: C.text }}>
+          <input type="checkbox" checked={sofort} onChange={(e) => setSofort(e.target.checked)} />
+          <span>Sofort wirksam (ab heute, Upgrade auf höheren Tarif)</span>
+        </label>
+      )}`,
+   `      <Field label="Wirkt ab" hint="Frühestens ab dem Folgemonat, nie rückwirkend.">
+        <Sel value={ab} onChange={(e) => setAb(e.target.value)}>
+          {monate.map((m) => <option key={m} value={m}>{m}</option>)}</Sel></Field>`],
+  ['setZustimmung(""); setSofort(false); setZu(',
+   'setZustimmung(""); setZu('],
 ];
 const W42_S206_RECHNUNGEN = [
   [

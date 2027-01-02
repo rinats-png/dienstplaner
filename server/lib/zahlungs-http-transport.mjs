@@ -22,12 +22,17 @@ import {
   ZAHLUNG_VERFAHREN,
   SEPA_SCHEMAS,
   SEPA_SEQUENZTYPEN,
+  EREIGNIS_TYPEN,
+  RUECKLASTSCHRIFT_R_CODES,
+  MANDAT_PRUEFEN_CODES,
   ADAPTER_FEHLERCODES,
   ibanNormalisieren,
   ibanMaskieren,
   bicNormalisieren,
   glaeubigerIdNormalisieren,
   aliasFeldAufloesen,
+  zuBasisRuecklastschriftCode,
+  mandatZielStatusFuerRCode,
   zahlungsadapterVertragPruefen,
   liveZahlungVoraussetzungenPruefen,
   produktiverZahlungsadapterHolen,
@@ -188,6 +193,109 @@ export function pspBasisUrlPruefen(roh) {
   if (parsed.search || parsed.hash || text.includes("?") || text.includes("#")) return { ok: false, grund: "QUERY_ODER_HASH_VERBOTEN" };
   if (istGesperrteZielAdresse(parsed.hostname)) return { ok: false, grund: "ZIEL_NICHT_ERLAUBT" };
   return { ok: true, url: parsed.toString().replace(/\/+$/, "") };
+}
+
+const EREIGNIS_TYP_MENGE = new Set(EREIGNIS_TYPEN);
+const R_CODE_MENGE = new Set(RUECKLASTSCHRIFT_R_CODES);
+
+/**
+ * Normalisiert eingehende Zahlungs-/Webhook-Ereignisse ausschließlich lokal
+ * (ohne ausgehenden HTTP-Aufruf `POST /ereignisse` zurück zum PSP).
+ * @param {Record<string, any>} eingabe
+ */
+export function eingehendesWebhookEreignisNormalisieren(eingabe) {
+  if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) {
+    return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ereignis muss ein Objekt sein." };
+  }
+  for (const schl of Object.keys(eingabe)) {
+    if (VERBOTENE_SCHLUESSEL.has(schl)) {
+      return { ok: false, code: ADAPTER_FEHLERCODES.PROTOTYP_SCHLUESSEL, fehler: "Unzulässiger Objektschlüssel." };
+    }
+  }
+  const ereignisId = textBereinigt(eingabe.ereignisId, 128);
+  const mandantId = textBereinigt(eingabe.mandantId, 120);
+  const typ = typeof eingabe.typ === "string" ? eingabe.typ.trim() : "";
+  if (!ereignisId || !EREIGNIS_KEY_RE.test(ereignisId) || enthaeltIbanInText(ereignisId)) {
+    return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "ereignisId fehlt oder ist ungültig." };
+  }
+  if (!mandantId || enthaeltIbanInText(mandantId)) {
+    return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "mandantId fehlt oder ist ungültig." };
+  }
+  if (!EREIGNIS_TYP_MENGE.has(typ)) {
+    return { ok: false, code: ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, fehler: "Unbekannter Ereignistyp." };
+  }
+  let datum = null;
+  if (eingabe.datum !== undefined && eingabe.datum !== null) {
+    if (!datumGueltig(eingabe.datum)) {
+      return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "datum muss JJJJ-MM-TT sein." };
+    }
+    datum = eingabe.datum;
+  }
+  let grundcode = null;
+  if (eingabe.grundcode !== undefined && eingabe.grundcode !== null) {
+    const gc = typeof eingabe.grundcode === "string" ? eingabe.grundcode.trim() : "";
+    if (!gc || !R_CODE_MENGE.has(gc)) {
+      return { ok: false, code: ADAPTER_FEHLERCODES.R_CODE_UNGUELTIG, fehler: "Unbekannter SEPA-R-Code." };
+    }
+    grundcode = gc;
+  }
+  let betragCent = null;
+  if (eingabe.betragCent !== undefined && eingabe.betragCent !== null) {
+    if (typeof eingabe.betragCent !== "number" || !Number.isSafeInteger(eingabe.betragCent)
+      || eingabe.betragCent < 0 || eingabe.betragCent > PSP_STANDARD.betragMaxCent) {
+      return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "betragCent ist ungültig." };
+    }
+    betragCent = eingabe.betragCent;
+  }
+  let gebuehrCent = 0;
+  if (eingabe.gebuehrCent !== undefined && eingabe.gebuehrCent !== null) {
+    if (typeof eingabe.gebuehrCent !== "number" || !Number.isSafeInteger(eingabe.gebuehrCent)
+      || eingabe.gebuehrCent < 0 || eingabe.gebuehrCent > PSP_STANDARD.betragMaxCent) {
+      return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "gebuehrCent ist ungültig." };
+    }
+    gebuehrCent = eingabe.gebuehrCent;
+  }
+  const waehrung = eingabe.waehrung === undefined || eingabe.waehrung === null ? "EUR" : eingabe.waehrung;
+  if (waehrung !== "EUR") {
+    return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Nur EUR wird unterstützt." };
+  }
+  const basisCode = grundcode ? zuBasisRuecklastschriftCode(grundcode) : null;
+  const mandatPruefenEmpfohlen = typ === "widerrufen" || (grundcode !== null && MANDAT_PRUEFEN_CODES.has(grundcode));
+  const mandatZielStatus = typ === "widerrufen"
+    ? "widerrufen"
+    : (grundcode ? mandatZielStatusFuerRCode(grundcode) : null);
+  const zahlungsstatusUebergang = typ === "bezahlt"
+    ? "bezahlt"
+    : (typ === "ruecklastschrift" || typ === "widerrufen"
+      ? "ruecklastschrift"
+      : (typ === "fehlgeschlagen" ? "ueberfaellig" : null));
+
+  const ereignis = auditDetailsBereinigen({
+    ereignisId,
+    mandantId,
+    typ,
+    ...(datum ? { datum } : {}),
+    ...(grundcode ? { grundcode, basisCode } : {}),
+    ...(betragCent !== null ? { betragCent } : {}),
+    gebuehrCent,
+    waehrung,
+    ...(typeof eingabe.einzugId === "string" && eingabe.einzugId.trim() ? { einzugId: textBereinigt(eingabe.einzugId, 120) } : {}),
+    ...(typeof eingabe.rechnungsNummer === "string" && eingabe.rechnungsNummer.trim() ? { rechnungsNummer: textBereinigt(eingabe.rechnungsNummer, 120) } : {}),
+    ...(typeof eingabe.mandatReferenz === "string" && eingabe.mandatReferenz.trim() ? { mandatReferenz: textBereinigt(eingabe.mandatReferenz, 80) } : {}),
+    ...(typeof eingabe.endeZuEndeId === "string" && eingabe.endeZuEndeId.trim() ? { endeZuEndeId: textBereinigt(eingabe.endeZuEndeId, 35) } : {}),
+    ...(typeof eingabe.hinweis === "string" && eingabe.hinweis.trim() ? { hinweis: textBereinigt(eingabe.hinweis, 500) } : {}),
+  });
+
+  return {
+    ok: true,
+    lokalNormalisiert: true,
+    daten: {
+      ereignis,
+      mandatPruefenEmpfohlen,
+      mandatZielStatus,
+      zahlungsstatusUebergang,
+    },
+  };
 }
 
 /**
@@ -669,6 +777,7 @@ export function erzeugePersistenteIdempotenzSpeicher(optionen = {}) {
  *   antwortBytesMax?: number,
  *   fetchFn?: typeof fetch,
  *   testModusNurPruefung?: boolean,
+ *   eingehendLokal?: boolean,
  *   betreiber?: any,
  *   idempotenzStore?: any,
  *   idempotenzSpeicher?: ReturnType<typeof erzeugePersistenteIdempotenzSpeicher>,
@@ -1362,15 +1471,30 @@ export function erzeugePspHttpAdapter(o = {}) {
     },
 
     async ereignisVerarbeiten(eingabe) {
+      const objFehler = objektEingabePruefen(eingabe, "ereignisVerarbeiten");
+      if (objFehler) return objFehler;
+      const mCheck = mandantIdPruefen(eingabe, "ereignisVerarbeiten");
+      if (!mCheck.ok) return mCheck.antwort;
+      const istEingehendLokal = cfg.eingehendLokal === true
+        || eingabe.eingehend === true
+        || eingabe.quelle === "webhook";
+      if (istEingehendLokal) {
+        if (!liveErlaubt() && !testAktiv) {
+          const g = gesperrtErgebnis();
+          protokollieren("ereignisVerarbeiten", g);
+          return g;
+        }
+        const lokalErg = eingehendesWebhookEreignisNormalisieren(
+          sicherBereinigen({ ...eingabe, mandantId: mCheck.mandantId }, apiSchluessel),
+        );
+        protokollieren("ereignisVerarbeiten", lokalErg);
+        return lokalErg;
+      }
       if (!darfAufrufen()) {
         const g = gesperrtErgebnis();
         protokollieren("ereignisVerarbeiten", g);
         return g;
       }
-      const objFehler = objektEingabePruefen(eingabe, "ereignisVerarbeiten");
-      if (objFehler) return objFehler;
-      const mCheck = mandantIdPruefen(eingabe, "ereignisVerarbeiten");
-      if (!mCheck.ok) return mCheck.antwort;
       const sauberBody = sicherBereinigen(eingabe, apiSchluessel);
       sauberBody.mandantId = mCheck.mandantId;
       return senden("ereignisVerarbeiten", "POST", "/ereignisse", {
@@ -1464,6 +1588,131 @@ function istBankAdapterGueltig(adapter) {
 }
 
 /**
+ * Vertragsbrücke von einem Bankadapter (`BANK_ADAPTER_PFLICHTMETHODEN`: EBICS 3.0,
+ * FinTS, GRENKE Sidecar) auf den Zahlungsadapter-Vertrag (`ADAPTER_PFLICHTMETHODEN`),
+ * damit `zahlungsAdapterRegistryErstellen().produktivenAdapterAufloesen({ bevorzugterKanal: "bank" })`
+ * den Vertrag erfüllt statt mit `ADAPTER_VERTRAG_UNGUELTIG` zu scheitern.
+ * @param {Record<string, any>} bankAdapter
+ * @param {{ mandatDienst?: Record<string, any> | null, anbieterId?: string }} [optionen]
+ */
+export function bankZuZahlungsAdapterBrueckeErstellen(bankAdapter, optionen = {}) {
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  const mandatDienst = opt.mandatDienst && typeof opt.mandatDienst === "object" ? opt.mandatDienst : null;
+  const anbieterId = typeof opt.anbieterId === "string" && opt.anbieterId.trim()
+    ? opt.anbieterId.trim()
+    : (bankAdapter && typeof bankAdapter.anbieterId === "string" && bankAdapter.anbieterId.trim()
+      ? bankAdapter.anbieterId.trim()
+      : "bank:grenke");
+
+  /**
+   * @param {string} [code]
+   * @param {string} [text]
+   */
+  const gesperrtOderFehlend = (code = ADAPTER_FEHLERCODES.LIVE_GESPERRT, text = "Bankkanal erfordert aktiven Mandatsdienst oder offene Freigaben.") => ({
+    ok: false,
+    code,
+    fehler: text,
+    liveZahlungFreigegeben: liveZahlungFreigegeben(),
+    buchungAktiv: buchungAktiv(),
+  });
+
+  const bruecke = {
+    anbieterId,
+    kanal: "bank",
+    get istMock() {
+      return !bankAdapter || bankAdapter.modus !== "produktiv";
+    },
+    get liveZahlungFreigegeben() {
+      return liveZahlungFreigegeben();
+    },
+    get buchungAktiv() {
+      return buchungAktiv();
+    },
+    unterstuetzteVerfahren: Object.freeze(["sepa_lastschrift", "ueberweisung", "rechnung"]),
+    bankAdapter,
+    async mandatErstellen(eingabe) {
+      if (!mandatDienst || typeof mandatDienst.mandatAnlegen !== "function") {
+        return gesperrtOderFehlend("MANDAT_DIENST_FEHLT", "Persistenter Mandatsdienst ist nicht an die Bankbrücke angebunden.");
+      }
+      return mandatDienst.mandatAnlegen(eingabe);
+    },
+    async mandatAktivieren(eingabe) {
+      if (!mandatDienst || typeof mandatDienst.mandatStatusWechseln !== "function") {
+        return gesperrtOderFehlend("MANDAT_DIENST_FEHLT", "Persistenter Mandatsdienst ist nicht an die Bankbrücke angebunden.");
+      }
+      return mandatDienst.mandatStatusWechseln({ ...(eingabe || {}), zielStatus: "aktiv", pruefungBestaetigt: true });
+    },
+    async mandatWiderrufen(eingabe) {
+      if (!mandatDienst || typeof mandatDienst.mandatStatusWechseln !== "function") {
+        return gesperrtOderFehlend("MANDAT_DIENST_FEHLT", "Persistenter Mandatsdienst ist nicht an die Bankbrücke angebunden.");
+      }
+      return mandatDienst.mandatStatusWechseln({ ...(eingabe || {}), zielStatus: "widerrufen" });
+    },
+    async mandatPruefen(eingabe) {
+      if (!mandatDienst || typeof mandatDienst.mandatLesen !== "function") {
+        return gesperrtOderFehlend("MANDAT_DIENST_FEHLT", "Persistenter Mandatsdienst ist nicht an die Bankbrücke angebunden.");
+      }
+      return mandatDienst.mandatLesen(eingabe);
+    },
+    async vorabankuenigungErstellen(eingabe) {
+      if (!mandatDienst || typeof mandatDienst.preNotificationVorbereiten !== "function") {
+        return gesperrtOderFehlend("MANDAT_DIENST_FEHLT", "Persistenter Mandatsdienst ist nicht an die Bankbrücke angebunden.");
+      }
+      return mandatDienst.preNotificationVorbereiten(eingabe);
+    },
+    async einzugAnstossen(eingabe) {
+      if (!bankAdapter || typeof bankAdapter.auftragEinreichen !== "function") {
+        return gesperrtOderFehlend(ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG, "Bankadapter stellt auftragEinreichen nicht bereit.");
+      }
+      const cfg = eingabe && typeof eingabe === "object" ? eingabe : {};
+      const auftragsart = cfg.schema === "B2B" ? "CDB" : "CDD";
+      return bankAdapter.auftragEinreichen({
+        mandantId: cfg.mandantId,
+        idempotenzSchluessel: cfg.idempotenzSchluessel,
+        auftragsart,
+        betragCent: cfg.betragCent,
+        waehrung: cfg.waehrung || "EUR",
+        endeZuEndeId: cfg.endeZuEndeId ?? null,
+        ausfuehrungsDatum: cfg.faelligkeitsDatum ?? cfg.einzugsdatum ?? cfg.ausfuehrungsDatum ?? null,
+        anzahlTransaktionen: cfg.anzahlTransaktionen ?? 1,
+        payloadHash: cfg.payloadHash,
+        erfordertFreigabe: true,
+      });
+    },
+    async ereignisVerarbeiten(eingabe) {
+      return eingehendesWebhookEreignisNormalisieren(eingabe);
+    },
+    async zahlungZuordnen(eingabe) {
+      if (!bankAdapter || typeof bankAdapter.umsaetzeAbrufen !== "function") {
+        return gesperrtOderFehlend(ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG, "Bankadapter stellt umsaetzeAbrufen nicht bereit.");
+      }
+      const cfg = eingabe && typeof eingabe === "object" ? eingabe : {};
+      if (cfg.vonDatum && cfg.bisDatum && cfg.mandantId) {
+        return bankAdapter.umsaetzeAbrufen({
+          mandantId: cfg.mandantId,
+          auftragsart: cfg.auftragsart || "C53",
+          vonDatum: cfg.vonDatum,
+          bisDatum: cfg.bisDatum,
+          cursor: cfg.cursor ?? null,
+        });
+      }
+      return {
+        ok: true,
+        kanal: "bank",
+        lokaleZuordnung: true,
+        rechnungsNummer: typeof cfg.rechnungsNummer === "string" ? textBereinigt(cfg.rechnungsNummer, 120) : null,
+      };
+    },
+    freigabeStatus: (e) => bankAdapter.freigabeStatus(e),
+    freigabeBestaetigen: (e) => bankAdapter.freigabeBestaetigen(e),
+    uebertragungPruefen: (e) => bankAdapter.uebertragungPruefen(e),
+    wiederholen: (e) => bankAdapter.wiederholen(e),
+    umsaetzeAbrufen: (e) => bankAdapter.umsaetzeAbrufen(e),
+  };
+  return Object.freeze(bruecke);
+}
+
+/**
  * Anbieterunabhängige Registry für Bank- (EBICS 3.0 / FinTS) und PSP-Adapter
  * (ID 66 Gap #5). Speichert niemals Zugangsdaten in der Metadaten-Ausgabe und
  * hält den Produktivpfad fail-closed, solange die harten Sperren geschlossen sind.
@@ -1471,6 +1720,7 @@ function istBankAdapterGueltig(adapter) {
  *   standardKanal?: string,
  *   bank?: Record<string, any> | null,
  *   psp?: Record<string, any> | null,
+ *   mandatDienst?: Record<string, any> | null,
  * }} [optionen]
  */
 export function zahlungsAdapterRegistryErstellen(optionen = {}) {
@@ -1535,16 +1785,44 @@ export function zahlungsAdapterRegistryErstellen(optionen = {}) {
     }));
   }
 
-  /* Hinweis für die spätere Live-Aktivierung nach Bankfreigabe (BE-01):
-     Bankadapter (EBICS 3.0 / FinTS) nutzen die Methoden `auftragEinreichen`,
-     `freigabeBestaetigen` und `umsaetzeAbrufen`; `produktiverZahlungsadapterHolen`
-     erwartet jedoch den PSP-Vertrag `ADAPTER_PFLICHTMETHODEN`. Ein Bankkanal
-     muss bei Aktivierung daher über eine kleine Vertragsbrücke abgebildet werden. */
+  /**
+   * @param {{
+   *   bevorzugterKanal?: string | null,
+   *   mandatDienst?: Record<string, any> | null,
+   *   bankAdapter?: Record<string, any> | null,
+   *   [key: string]: any,
+   * }} [konfig]
+   */
   function produktivenAdapterAufloesen(konfig = {}) {
-    const cfg = konfig && typeof konfig === "object" ? konfig : {};
+    const cfg = /** @type {{ bevorzugterKanal?: string | null, mandatDienst?: Record<string, any> | null, bankAdapter?: Record<string, any> | null, [key: string]: any }} */ (
+      konfig && typeof konfig === "object" ? konfig : {}
+    );
+    const zielKanal = typeof cfg.bevorzugterKanal === "string" && cfg.bevorzugterKanal.trim()
+      ? cfg.bevorzugterKanal.trim()
+      : standardKanal;
+    const eintrag = eintraege.get(zielKanal) || null;
+    const bankBruecke = eintrag && eintrag.typ === "bank"
+      ? bankZuZahlungsAdapterBrueckeErstellen(eintrag.adapter, {
+          mandatDienst: cfg.mandatDienst ?? opt.mandatDienst ?? null,
+        })
+      : null;
     return produktiverZahlungsadapterHolen({
       ...cfg,
-      adapterResolver: (k) => holen(k.bevorzugterKanal || standardKanal),
+      bevorzugterKanal: cfg.bevorzugterKanal ?? (eintrag ? eintrag.typ : standardKanal),
+      ...(eintrag && eintrag.typ === "bank" ? { bankAdapter: cfg.bankAdapter ?? eintrag.adapter } : {}),
+      adapterResolver: (k) => {
+        const kId = typeof k.bevorzugterKanal === "string" && k.bevorzugterKanal.trim()
+          ? k.bevorzugterKanal.trim()
+          : standardKanal;
+        const treffer = eintraege.get(kId);
+        if (!treffer) return null;
+        if (treffer.typ === "bank") {
+          return bankBruecke || bankZuZahlungsAdapterBrueckeErstellen(treffer.adapter, {
+            mandatDienst: cfg.mandatDienst ?? opt.mandatDienst ?? null,
+          });
+        }
+        return treffer.adapter;
+      },
     });
   }
 

@@ -1146,8 +1146,17 @@ function zusatzRechnungsEingaben(m, monat, optionen) {
 }
 
 function gestaltungMitOverride(m, tarifwert, monat, heuteD, rechnung) {
-  const gBasis = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
+  const gRoh = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
     rechnung.rabatt ? rechnung.rabatt.prozent : 0, rechnung.festbetrag);
+  const rMeta = rechnung && rechnung.rabatt && typeof rechnung.rabatt === "object"
+    ? {
+      ...(typeof rechnung.rabatt.basisProzent === "number" ? { rabattBasisProzent: rechnung.rabatt.basisProzent } : {}),
+      ...(typeof rechnung.rabatt.zusatzrabattProzent === "number" ? { zusatzrabattProzent: rechnung.rabatt.zusatzrabattProzent } : {}),
+      ...(rechnung.rabatt.kaskade === true ? { rabattKaskade: true } : {}),
+      ...(Array.isArray(rechnung.rabatt.schritte) ? { rabattSchritte: rechnung.rabatt.schritte } : {}),
+    }
+    : {};
+  const gBasis = Object.keys(rMeta).length ? { ...gRoh, ...rMeta } : gRoh;
   const overrideAktiv = Boolean(rechnung && (rechnung.festpreisAngewendet || rechnung.kostenlosesKonto || rechnung.freimonatAngewendet));
   if (!overrideAktiv || gBasis.frei || gBasis.ausgesetzt) return gBasis;
   return {
@@ -1157,6 +1166,9 @@ function gestaltungMitOverride(m, tarifwert, monat, heuteD, rechnung) {
     herkunft: "kunden_override",
     rabatt: 0,
     rabattArt: null,
+    ...(rechnung.festpreisAngewendet ? { festpreisAngewendet: true } : {}),
+    ...(rechnung.kostenlosesKonto ? { kostenlosesKonto: true } : {}),
+    ...(rechnung.freimonatAngewendet ? { freimonatAngewendet: true } : {}),
     text: rechnung.kostenlosesKonto
       ? "Kostenloses Konto (Vertrag)"
       : (rechnung.freimonatAngewendet ? "Freimonat (Vertrag)" : "Individueller Vertragspreis"),

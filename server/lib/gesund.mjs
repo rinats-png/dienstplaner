@@ -265,6 +265,11 @@ export function quarantaeneLageAnmelden(/** @type {any} */ f) {
   quarantaeneLageGeber = typeof f === "function" ? f : null;
 }
 
+let pilotBudgetAbgleichGeber = /** @type {null | ((store: any, gestopptFn: () => boolean) => Promise<void> | void)} */ (null);
+export function pilotBudgetAbgleichAnmelden(/** @type {any} */ f) {
+  pilotBudgetAbgleichGeber = typeof f === "function" ? f : null;
+}
+
 /** E-26: passive Zählung überfälliger Quarantäne-Bereinigungen (nur Zähler, ohne Schreibzugriff).
     Über quarantaeneLageAnmelden() vom Upload-Modul bereitgestellt (kein Import im Rechenkern). */
 async function quarantaenePruefen(jetzt) {
@@ -972,22 +977,31 @@ export function ueberwachungStarten() {
             && typeof ev.kennung === "string" && ev.kennung.startsWith("ki-pilotbudget:"))
           : [];
         if (offenPilot.length) {
-          const ursachen = offenPilot.map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
-          const stufe = offenPilot.some((ev) => ev.stufe === "kritisch") ? "kritisch" : "warnung";
+          const kritischUrsachen = offenPilot.filter((ev) => ev.stufe === "kritisch")
+            .map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
+          const warnUrsachen = offenPilot.filter((ev) => ev.stufe !== "kritisch")
+            .map((ev) => ev.kennung.slice("ki-pilotbudget:".length)).filter(Boolean);
           eHistorie = {
             ...e,
             pruefungen: {
               ...(e.pruefungen || {}),
-              "ki-pilotbudget": { stufe, ursachen },
+              ...(kritischUrsachen.length ? { "ki-pilotbudget-kritisch": { stufe: "kritisch", ursachen: kritischUrsachen } } : {}),
+              ...(warnUrsachen.length ? { "ki-pilotbudget-warnung": { stufe: "warnung", ursachen: warnUrsachen } } : {}),
             },
           };
         }
         await historie(eHistorie);
         if (!gestoppt && !warnlauf) {
-          warnlauf = import("../funktionen/ki-kosten.mjs")
-            .then(({ pilotWarnTakt }) => pilotWarnTakt(store, () => gestoppt))
-            .catch(() => { console.error("[BE24] Übernahme der Budgetwarnungen zurückgestellt."); })
-            .finally(() => { warnlauf = null; });
+          warnlauf = Promise.all([
+            import("../funktionen/ki-kosten.mjs")
+              .then(({ pilotWarnTakt }) => pilotWarnTakt(store, () => gestoppt))
+              .catch(() => { console.error("[BE24] Übernahme der Budgetwarnungen zurückgestellt."); }),
+            pilotBudgetAbgleichGeber
+              ? Promise.resolve()
+                .then(() => pilotBudgetAbgleichGeber(store, () => gestoppt))
+                .catch(() => { console.error("[BE24] Periodischer Pilotbudget-Abgleich zurückgestellt."); })
+              : Promise.resolve(),
+          ]).then(() => {}).finally(() => { warnlauf = null; });
         }
       } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
       finally {

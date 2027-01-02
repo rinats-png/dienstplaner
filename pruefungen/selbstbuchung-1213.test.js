@@ -129,21 +129,23 @@ describe("Selbstbuchung", () => {
     expect((await holen(undefined)).status).toBe(401);
     expect((await holen(await sitzung("sb-b"))).code).toBe("KEIN_LAUFENDER_VERTRAG");
   });
-  it("Tarifwechsel: Preis vorab, Zustimmung Pflicht, ab Folgemonat, mit Historie", async () => {
+  it("Tarifwechsel: Upgrade wirkt sofort mit Historie; Zustimmung und Preisabgleich bleiben Pflicht", async () => {
     offen(); await haus("sb-c");
     const t = await sitzung("sb-c");
     const o = option(await holen(t), "tarif", "pro");
-    expect(o).toMatchObject({ ab: "2027-01", preisAlt: 89, preisNeu: 249 });
+    expect(o).toMatchObject({ ab: "2026-12", aktivAb: "2026-12-12", istUpgrade: true, sofort: true, preisAlt: 89, preisNeu: 249 });
     expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 249 })).code).toBe("ZUSTIMMUNG_FEHLT");
     expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 89, zugestimmt: true })).code).toBe("PREIS_GEAENDERT");
     expect((await gespeichert("sb-c")).tarif).toBe("basis");
     const r = await buchen(t, "tarif", "pro");
     expect(r.status, r.roh).toBe(200);
-    expect(r.historie).toMatchObject([{ art: "tarif", von: "basis", zu: "pro", ab: "2027-01", preisNeu: 249 }]);
+    expect(r.historie).toMatchObject([{ art: "tarif", von: "basis", zu: "pro", ab: "2026-12", aktivAb: "2026-12-12", preisNeu: 249 }]);
     const m = await gespeichert("sb-c");
-    expect(m.tarif).toBe("basis");
-    expect(m.tarifVerlauf).toMatchObject([{ von_tarif: "basis", zu_tarif: "pro", ab: "2027-01" }]);
-    expect(option(r, "tarif", "enterprise").code).toBe("TARIFWECHSEL_VORGEMERKT");
+    expect(m.tarif).toBe("pro");
+    expect(m.tarifVerlauf).toMatchObject([{ von_tarif: "basis", zu_tarif: "pro", ab: "2026-12", abDatum: "2026-12-12", sofort: true }]);
+    /* Herabstufung wirkt erst ab Folgemonat; ein sofort vollzogenes Upgrade blockiert keine spätere Buchung */
+    expect(option(r, "tarif", "basis")).toMatchObject({ ab: "2027-01", aktivAb: "2027-01-01" });
+    expect(option(r, "tarif", "enterprise")).toMatchObject({ ab: "2026-12", aktivAb: "2026-12-12", istUpgrade: true, sofort: true });
   });
   it("ohne Tarifwechsel-Schalter keine Tarifauswahl und keine Tarifbuchung", async () => {
     offen(); delete process.env.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG; await haus("sb-d");

@@ -184,7 +184,7 @@ function handlerErstellen(optionen = {}) {
 }
 
 describe("bank-abgleich.mjs: Route-Konfiguration & harte Sperren", () => {
-  it("meldet alle 5 erwarteten Pfade mit lesegrenze: true", () => {
+  it("meldet alle 11 erwarteten Pfade mit lesegrenze: true", () => {
     expect(config.lesegrenze).toBe(true);
     expect(config.path).toEqual([
       "/api/bank-abgleich/uebersicht",
@@ -192,6 +192,12 @@ describe("bank-abgleich.mjs: Route-Konfiguration & harte Sperren", () => {
       "/api/bank-abgleich/import",
       "/api/bank-abgleich/klaeren",
       "/api/bank-abgleich/status",
+      "/api/bank-abgleich/mandate",
+      "/api/bank-abgleich/mandate/detail",
+      "/api/bank-abgleich/mandate/status",
+      "/api/bank-abgleich/vorankuendigungen",
+      "/api/bank-abgleich/vorankuendigungen/status",
+      "/api/bank-abgleich/einreichung",
     ]);
   });
 
@@ -971,6 +977,41 @@ describe("BankAbgleichKarte & BetreiberRechnungen: SSR & Crystal 1.5", () => {
         pruefungBestaetigt: true,
         nachweis: { art: "digital_signiert", referenz: "SIG-LIVE-01", datum: "2026-12-10" },
         idempotenzSchluessel: "idem-live-mndt-aktiv-1",
+        jetztIso: FESTE_ZEIT,
+      });
+
+      // Ohne Pre-Notification blockiert der Produktiv-Lauf fail-closed
+      const ohnePn = await fx.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        body: { modus: "live", rechnungIds: ["re-offen-1"], zweifaktorCode: "123456" },
+      }));
+      expect(ohnePn.status).toBe(409);
+      expect((await ohnePn.json()).code).toBe("VORANKUENDIGUNG_FEHLT");
+
+      // Mit Pre-Notification im Status entwurf bleibt es blockiert
+      await verw.preNotificationVorbereiten({
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-LIVE-001",
+        rechnungsNummer: "RE-202612-001",
+        rechnungId: "re-offen-1",
+        betragCent: 11900,
+        versandDatum: "2026-12-20",
+        faelligkeitsDatum: "2027-01-10",
+        idempotenzSchluessel: "idem-live-pn-w11-01",
+        jetztIso: FESTE_ZEIT,
+      });
+      const entwurfPn = await fx.handler(anfrage("/api/bank-abgleich/lauf-vorbereiten", {
+        method: "POST",
+        body: { modus: "live", rechnungIds: ["re-offen-1"], zweifaktorCode: "123456" },
+      }));
+      expect(entwurfPn.status).toBe(409);
+      expect((await entwurfPn.json()).code).toBe("VORANKUENDIGUNG_NICHT_VERSENDET");
+
+      await verw.preNotificationStatusWechseln({
+        mandantId: "m-alpha",
+        idempotenzSchluessel: "idem-live-pn-w11-01",
+        zielStatus: "versendet",
+        zustellnachweis: { kanal: "email", referenz: "mail-ref-w11-01" },
         jetztIso: FESTE_ZEIT,
       });
 

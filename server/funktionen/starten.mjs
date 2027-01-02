@@ -278,6 +278,7 @@ export default async (req) => {
     await selbststartVermerken(store(), { raum, name, branche: br, email: emailWert, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k,
       einwilligung: ew.nachweis });
 
+    let pilotBudgetFehler = null;
     try {
       const ps = await pilotStartNachPruefung(store(), {
         raum,
@@ -293,17 +294,27 @@ export default async (req) => {
       if (ps && ps.status === "pruefung_offen") {
         await protokoll("starten", k, "abgewiesen", `BE-25 Pilotpruefung offen (${ps.grund || "verdacht"})`, { weg: raum }).catch(() => {});
       } else if (ps && ps.ok !== true) {
-        await protokoll("starten", k, "fehler", `BE-22 Pilotstart nicht ausgefuehrt (${ps.grund || "fehler"})`, { weg: raum }).catch(() => {});
+        const grundPs = String(ps.grund || "fehler");
+        if (grundPs.startsWith("pilotbudget-init:")) pilotBudgetFehler = grundPs;
+        await protokoll("starten", k, "fehler", `BE-22 Pilotstart nicht ausgefuehrt (${grundPs})`, { weg: raum }).catch(() => {});
       }
     } catch {
+      pilotBudgetFehler = "pilotbudget-init:fehler";
       await protokoll("starten", k, "fehler", "BE-22 Pilotstart nach Pruefung fehlgeschlagen", { weg: raum }).catch(() => {});
     }
 
-    await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
+    await protokoll("starten", k, pilotBudgetFehler ? "fehler" : "erfolg", `${br} · ${alle.length} Zugänge`);
 
-    return antwort({ ok: true, raum, zugaenge, branche: br,
-      laeuftAb, testtage: TESTTAGE,
-      ...(personengebunden ? { einladen: true, hinweis: EINLADEN_HINWEIS } : {}) });
+    return antwort({
+      ok: !pilotBudgetFehler,
+      raum,
+      zugaenge,
+      branche: br,
+      laeuftAb,
+      testtage: TESTTAGE,
+      ...(pilotBudgetFehler ? { pilotBudgetInitialisiert: false, pilotBudgetFehler, fehler: "Pilotbudget konnte nicht initialisiert werden." } : {}),
+      ...(personengebunden ? { einladen: true, hinweis: EINLADEN_HINWEIS } : {}),
+    }, pilotBudgetFehler ? 503 : 200);
     } catch (e) {
       let rueck = "Raum entfernt";
       try {

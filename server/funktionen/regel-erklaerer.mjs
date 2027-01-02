@@ -8,7 +8,7 @@ import { faktenquelleErzeugen } from "../lib/engine/rechenkern.mjs";
 import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, kiFrischFrei, mitKiHinweis, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -83,8 +83,9 @@ function liveGateOffen() {
   }
 }
 
-function waehleDispatcher(optionen, mandant) {
-  if (creditsGesperrt(mandant) || !liveGateOffen()) return null;
+async function waehleDispatcher(optionen, s, mandant) {
+  const sp = await istKiFuerMandantGesperrt(store(), s.bestand, mandant, betriebstag(new Date()));
+  if (sp.gesperrt || !liveGateOffen()) return null;
   const injiziert = optionen && optionen.dispatcher
     && typeof optionen.dispatcher.ausfuehren === "function"
     && typeof optionen.dispatcher.status === "function"
@@ -227,11 +228,12 @@ async function nachPruefungRegel(s, funktion, req, pfad) {
       fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
     }, 403);
   }
-  if (creditsGesperrt(nachMandant)) {
+  const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nachMandant, betriebstag(new Date()));
+  if (nachSperre.gesperrt) {
     return antwort(mitKiHinweis({
       ok: false,
       code: "KI_KONTINGENT",
-      fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+      fehler: nachSperre.istPilot ? pilotFehlerText(nachSperre.pilotStatus) : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
     }, KI_HINWEIS_CODES.creditsErschoepft), 402);
   }
   return null;
@@ -345,7 +347,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
       }
       const id = hatId ? rumpf.id : DEFAULT_VORGABEN_ID;
       const ergebnis = satzUebersetzen(rumpf.satz, vorMandant, id);
-      const dispatcher = waehleDispatcher(optionen, vorMandant);
+      const dispatcher = await waehleDispatcher(optionen, s, vorMandant);
       const satzBereinigt = rumpf.satz.trim();
       let zusammenfassung = null;
       if (dispatcher && ergebnis.status !== "abgelehnt" && satzBereinigt.length > 0) {
@@ -415,7 +417,7 @@ export async function regelErklaererBehandeln(req, optionen = {}) {
       return antwort({ fehler: "Ungültig.", text: "Bitte keine Felder senden." }, 400);
     }
     const konflikte = vorgabenKonflikte(vorMandant);
-    const dispatcher = waehleDispatcher(optionen, vorMandant);
+    const dispatcher = await waehleDispatcher(optionen, s, vorMandant);
     let zusammenfassung = null;
     if (dispatcher && konflikte.length > 0) {
       const sperrliste = sperrlisteBilden(vorMandant, { raum: s.bestand });

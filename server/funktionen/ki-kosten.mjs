@@ -71,24 +71,29 @@ import { geminiLaufzeitStatus } from "../lib/intelligence/transport/gemini-statu
 import { MIKRO_JE_EURO } from "../lib/intelligence/credits-vorgaben.mjs";
 import { istProduktion } from "../lib/umgebung.mjs";
 import { qaModusAktiv } from "../lib/qa-raum.mjs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { sendePush } from "../lib/webpush.mjs";
 import { historieAendern } from "../lib/alarm-historie.mjs";
-import { pilotWarnungenBearbeiten } from "../lib/intelligence/monitoring/pilot-budget.mjs";
-import { kanaeleSender, kundenAdressenAusStore } from "../lib/alarm-kanaele.mjs";
+import { einmalZustellen } from "../lib/op09-zustellreferenz.mjs";
 import {
   PILOT_ANFRAGE_ENTSCHEIDUNGEN,
   PILOT_ANFRAGEN_LOCK,
   PILOT_BETREIBER_AKTIONEN,
   PILOT_KONFIG_LOCK,
+  kanalZustandAusErgebnis,
   pilotBetriebLock,
+  pilotBudgetAbgleichen,
+  pilotBudgetAlleAbgleichen,
   pilotBudgetBetreiberAktion,
-  pilotBudgetDetail,
+  pilotBudgetDetailErgebnis,
   pilotBudgetExportDaten,
   pilotBudgetKonfigAktualisieren,
   pilotBudgetUebersicht,
+  pilotBudgetVerwaisteReservierungenBereinigen,
   pilotNachbewilligungEntscheiden,
+  pilotWarnungenBearbeiten,
 } from "../lib/intelligence/monitoring/pilot-budget.mjs";
+import { kanaeleSender, kundenAdressenAusStore } from "../lib/alarm-kanaele.mjs";
 
 export const KI_KOSTEN_BASIS = "/api/betreiber/ki-kosten";
 export const KI_KOSTEN_SPERR_RAUM = "@ki-kosten-monitoring";
@@ -204,6 +209,12 @@ const PILOT_ENTSCHEIDUNG_ERLAUBTE_KEYS = new Set([
   "kommentarKunde",
   "internVermerk",
   "begruendung",
+  "zweifaktor",
+]);
+const PILOT_ABGLEICHEN_ERLAUBTE_KEYS = new Set([
+  "raum",
+  "mandantId",
+  "monat",
   "zweifaktor",
 ]);
 const PILOT_CSV_SPALTEN = Object.freeze([
@@ -712,6 +723,13 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
       googleAbgleich,
       jetzt: () => jetztMs,
     });
+    const pilotUebersichtErg = qa
+      ? null
+      : await pilotBudgetUebersicht(pilotStoreAus(auth, deps), {
+        guthabenStatus: guthaben,
+        jetzt: () => jetztMs,
+      }).catch(() => null);
+    const pilotUebersicht = pilotUebersichtErg && pilotUebersichtErg.ok === true ? pilotUebersichtErg : null;
     const budgetErgebnis = await budgetMod.budgetUeberwachungAuswerten({
       store: kiStore,
       verbrauch,
@@ -719,6 +737,7 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
       guthaben,
       budgetStatus,
       googleAbgleich,
+      ...(pilotUebersicht ? { pilotBudget: pilotUebersicht } : {}),
       env,
       jetzt: () => jetztMs,
       ...(qa ? { qaRaum: qa.raum, hauptStore: auth.sitzungStore } : {}),
@@ -781,7 +800,8 @@ export async function kiKostenUebersichtHandler(req, deps = {}) {
       googleSynchronisiert: Boolean(googleAbgleich && googleAbgleich.googleSynchronisiert === true),
       ...(Array.isArray(budgetErgebnis?.budgetEbenen) ? { budgetEbenen: budgetErgebnis.budgetEbenen } : {}),
       ...(budgetErgebnis?.kapazitaet ? { kapazitaet: budgetErgebnis.kapazitaet } : {}),
-      kostenTrennung: baueKostenTrennung({ verbrauch, kunden, qa: Boolean(qa) }),
+      ...(pilotUebersicht ? { pilotBudget: pilotUebersicht } : {}),
+      kostenTrennung: baueKostenTrennung({ pilotUebersicht, verbrauch, kunden, qa: Boolean(qa) }),
     }), 200);
   } catch (e) {
     return modulFehlerAntwort(e);
@@ -1530,12 +1550,19 @@ export function baueKostenTrennung({ pilotUebersicht = null, verbrauch = null, k
   });
 }
 
-async function pilotMeldung(senden, stufe, bereich, betroffen, zeitIso) {
+async function pilotMeldung(senden, stufe, bereich, betroffen, zeitIso, referenzId = null) {
   const schweregrad = stufe >= 100 ? "kritisch" : "warnung";
   const uiCode = stufe >= 100 ? "BUDGET_100" : (stufe === 90 ? "BUDGET_90" : undefined);
   const status = stufe >= 100
     ? "Akute Blockade (100 %)"
     : (stufe >= 90 ? "Schwellenwarnung (90 %)" : "Hinweis (75 %)");
+  const kurztext = bereich === "global_monat"
+    ? `Das globale monatliche KI-Pilotbudget (Europe/Berlin, nur KI-API-Kosten — ohne allgemeine Betriebskosten) hat die Schwelle von ${stufe} % erreicht.`
+    : (bereich === "global_gesamt"
+      ? `Das globale Gesamt-Pilotbudget (400 €, nur KI-API-Kosten — ohne allgemeine Betriebskosten) hat die Schwelle von ${stufe} % erreicht.`
+      : (bereich === "finanzierung"
+        ? `Die zugewiesene KI-Pilotfinanzierung hat die Schwelle von ${stufe} % erreicht.`
+        : `Ein KI-Pilotbetrieb hat die Budgetschwelle von ${stufe} % erreicht (maßgeblich ist der höhere Anteil von Credits oder API-Kosten).`));
   return senden({
     dienst: "CENTRIC",
     art: `ki-pilot-budget-${stufe}`,
@@ -1545,11 +1572,10 @@ async function pilotMeldung(senden, stufe, bereich, betroffen, zeitIso) {
     kiPayload: {
       schweregrad,
       ...(uiCode ? { uiCode } : {}),
+      ...(referenzId ? { referenzId } : {}),
       status,
       titel: `KI-Pilotbudget-Schwelle ${stufe} % erreicht`,
-      kurztext: bereich === "global_monat"
-        ? `Das globale monatliche KI-Pilotbudget (Europe/Berlin, nur KI-API-Kosten — ohne allgemeine Betriebskosten) hat die Schwelle von ${stufe} % erreicht.`
-        : `Ein KI-Pilotbetrieb hat die Budgetschwelle von ${stufe} % erreicht (maßgeblich ist der höhere Anteil von Credits oder API-Kosten).`,
+      kurztext,
       empfehlung: "Bitte Einzelheiten in der Betreiberkonsole unter KI-Kosten / Pilotbudgets prüfen und die Meldung persönlich bestätigen.",
       standIso: zeitIso,
       schwelleProzent: stufe,
@@ -1557,7 +1583,17 @@ async function pilotMeldung(senden, stufe, bereich, betroffen, zeitIso) {
   });
 }
 
-function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate, jetztIso }) {
+function pilotWarnungZustellzustand(merged) {
+  if (merged.mail === "unklar" || merged.push === "unklar") return "klaerung_offen";
+  const werte = [merged.mail, merged.push];
+  const mindestAngenommen = werte.includes("angenommen");
+  const restOk = werte.every((v) => v === "angenommen" || v === "nicht_eingerichtet");
+  if (mindestAngenommen && restOk) return "angenommen";
+  if (werte.every((v) => v === "nicht_eingerichtet" || v === "fehler_dauerhaft")) return "nicht_zustellbar";
+  return "ausstehend";
+}
+
+function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate, jetztIso, referenzId = null }) {
   const offen = h.ereignisse.find((e) => e.kennung === kennung && !e.ende);
   if (offen) {
     offen.zuletzt = jetztIso;
@@ -1565,9 +1601,8 @@ function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate,
     const merged = { ...prev, ...kanalUpdate };
     offen.kanalAnnahme = merged;
     offen.persoenlicherEmpfang = Boolean(offen.quittiert);
-    offen.zustellzustand = (merged.mail === "unklar" || merged.push === "unklar")
-      ? "klaerung_offen"
-      : (merged.mail === "angenommen" && merged.push === "angenommen" ? "angenommen" : "ausstehend");
+    offen.zustellzustand = pilotWarnungZustellzustand(merged);
+    if (referenzId && !offen.referenzId) offen.referenzId = referenzId;
     return;
   }
   const stufeText = stufe >= 100 ? "kritisch" : "warnung";
@@ -1575,6 +1610,7 @@ function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate,
   h.ereignisse.unshift({
     id: randomBytes(8).toString("hex"),
     kennung,
+    ...(referenzId ? { referenzId } : {}),
     stufe: stufeText,
     beginn: zeitIso,
     stufeSeit: zeitIso,
@@ -1586,9 +1622,7 @@ function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate,
     eskaliertUm: null,
     kanalAnnahme: merged,
     persoenlicherEmpfang: false,
-    zustellzustand: (merged.mail === "unklar" || merged.push === "unklar")
-      ? "klaerung_offen"
-      : (merged.mail === "angenommen" && merged.push === "angenommen" ? "angenommen" : "ausstehend"),
+    zustellzustand: pilotWarnungZustellzustand(merged),
   });
 }
 
@@ -1598,8 +1632,18 @@ function pilotWarnungInHistorieMerken(h, { kennung, stufe, zeitIso, kanalUpdate,
 export async function pilotWarnTakt(store, stop) {
   if (!istProduktion() || qaModusAktiv() || process.env.CENTRIC_PROBECONTAINER === "ja" || stop()) return;
   await pilotWarnungenBearbeiten(store, async (w, kanal) => {
-    const bereich = w.bereich === "betrieb" ? "betrieb" : "global-monat";
-    const kennung = `ki-pilotbudget:${bereich}:${w.stufe}`;
+    const bereich = w.bereich === "betrieb"
+      ? "betrieb"
+      : (w.bereich === "global_monat" ? "global-monat" : (w.bereich === "global_gesamt" ? "global-gesamt" : "finanzierung"));
+    // BUG-24: Tenant-/Stand-Hash-Scoping der alarm:historie-Kennung (ohne Raum-/Mandanten-Klartext).
+    const standHash = createHash("sha256").update(String(w.stand || "")).digest("hex").slice(0, 8);
+    const kennung = w.bereich === "betrieb"
+      ? `ki-pilotbudget:betrieb:${createHash("sha256").update(`${w.raum || ""}:${w.mandantId || ""}`).digest("hex").slice(0, 12)}:${standHash}:${w.stufe}`
+      : (w.bereich === "global_monat"
+        ? `ki-pilotbudget:global-monat:${w.monat || "unbekannt"}:${w.stufe}`
+        : `ki-pilotbudget:${bereich}:${standHash}:${w.stufe}`);
+    const op09Teile = ["ki-pilotbudget", kennung, String(w.stand || ""), String(w.stufe)];
+    const referenzId = createHash("sha256").update(JSON.stringify(op09Teile)).digest("hex");
     const kanalUpdate = {};
     let mailAufgerufen = false;
     let pushAufgerufen = false;
@@ -1615,11 +1659,7 @@ export async function pilotWarnTakt(store, stop) {
           return ausfuehren();
         });
         if (mailAufgerufen) {
-          kanalUpdate.mail = ergebnis?.trocken === true
-            ? "trocken"
-            : (ergebnis?.ok === true
-              ? "angenommen"
-              : (["konfiguration", "gesperrt", "erloschen"].includes(ergebnis?.klasse) ? ergebnis.klasse : "unklar"));
+          kanalUpdate.mail = kanalZustandAusErgebnis(ergebnis);
         }
         return ergebnis;
       },
@@ -1666,28 +1706,33 @@ export async function pilotWarnTakt(store, stop) {
           return { ok: false, klasse: "unklar" };
         });
         if (pushAufgerufen) {
-          kanalUpdate.push = ergebnis?.trocken === true
-            ? "trocken"
-            : (ergebnis?.ok === true
-              ? "angenommen"
-              : (["konfiguration", "gesperrt", "erloschen"].includes(ergebnis?.klasse) ? ergebnis.klasse : "unklar"));
+          kanalUpdate.push = kanalZustandAusErgebnis(ergebnis);
         }
         return { ...ergebnis, erloschenAnzahl: erloschenListe.length };
       },
     });
 
-    const versand = await pilotMeldung(senden, w.stufe, w.bereich, [kennung], w.am);
-    if (!mailAufgerufen && versand?.kanalAnnahme?.mail && ["nicht_eingerichtet", "abgelehnt"].includes(versand.kanalAnnahme.mail)) {
+    // BUG-27: Wenn OP-09 konfiguriert ist, Versand mit einmalZustellen gegen Doppelversand absichern.
+    let versand = null;
+    if (process.env.CENTRIC_OP09_RELEASE && process.env.CENTRIC_ZUSTAND) {
+      await einmalZustellen(op09Teile, async () => {
+        versand = await pilotMeldung(senden, w.stufe, w.bereich, [kennung], w.am, referenzId);
+        return versand;
+      });
+    } else {
+      versand = await pilotMeldung(senden, w.stufe, w.bereich, [kennung], w.am, referenzId);
+    }
+    if (!mailAufgerufen && versand?.kanalAnnahme?.mail && ["nicht_eingerichtet", "abgelehnt", "fehler_dauerhaft"].includes(versand.kanalAnnahme.mail)) {
       kanalUpdate.mail = versand.kanalAnnahme.mail;
     }
-    if (!pushAufgerufen && versand?.kanalAnnahme?.push && ["nicht_eingerichtet", "abgelehnt"].includes(versand.kanalAnnahme.push)) {
+    if (!pushAufgerufen && versand?.kanalAnnahme?.push && ["nicht_eingerichtet", "abgelehnt", "fehler_dauerhaft"].includes(versand.kanalAnnahme.push)) {
       kanalUpdate.push = versand.kanalAnnahme.push;
     }
 
     const zeitIso = typeof w.am === "string" && !Number.isNaN(Date.parse(w.am)) ? w.am : new Date().toISOString();
     const jetztIso = new Date().toISOString();
     await historieAendern(store, (h) => {
-      pilotWarnungInHistorieMerken(h, { kennung, stufe: w.stufe, zeitIso, kanalUpdate, jetztIso });
+      pilotWarnungInHistorieMerken(h, { kennung, stufe: w.stufe, zeitIso, kanalUpdate, jetztIso, referenzId });
     }).catch(() => {
       console.error("[BE24] Ereignisprotokoll für Budgetwarnung konnte nicht fortgeschrieben werden.");
     });
@@ -1696,9 +1741,10 @@ export async function pilotWarnTakt(store, stop) {
       "ki-kosten",
       kennung,
       (kanalUpdate.mail === "unklar" || kanalUpdate.push === "unklar") ? "unklar" : "ok",
-      `pilot-warnung: stufe=${w.stufe} bereich=${bereich} mail=${kanalUpdate.mail || "unveraendert"} push=${kanalUpdate.push || "unveraendert"} persoenlicherEmpfang=false`,
+      `pilot-warnung: stufe=${w.stufe} bereich=${bereich} ref=${referenzId.slice(0, 12)} mail=${kanalUpdate.mail || "unveraendert"} push=${kanalUpdate.push || "unveraendert"} persoenlicherEmpfang=false`,
       { rolle: "system" },
     ).catch(() => {});
+    return versand;
   }, stop);
 }
 
@@ -1754,7 +1800,7 @@ function pilotFehlerAntwort(ergebnis) {
   if (grund === "bereits_entschieden") {
     return jsonAntwort({ fehler: "Diese Anfrage wurde bereits entschieden.", code: "KI_PILOT_KONFLIKT" }, 409);
   }
-  if (grund === "store_nicht_verfuegbar" || grund === "lesefehler") {
+  if (grund === "store_nicht_verfuegbar" || grund.endsWith("_lesefehler") || grund === "lesefehler" || grund.endsWith("_ungueltig") && (grund.startsWith("konfig_") || grund.startsWith("index_") || grund.startsWith("global_") || grund.startsWith("gesamt_") || grund.startsWith("betrieb_") || grund.startsWith("anfragen_"))) {
     return jsonAntwort({ fehler: "Pilotbudget-Speicher ist vorübergehend nicht verfügbar.", code: "KI_PILOT_SPEICHER_FEHLER" }, 503);
   }
   return jsonAntwort({ fehler: "Ungültige Pilotbudget-Eingabe.", code: "KI_PILOT_EINGABE", grund }, 400);
@@ -1821,6 +1867,7 @@ export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
     }
     const uebersicht = await pilotBudgetUebersicht(pilotStore, {
       guthabenStatus,
+      ...(qa ? { raumFilter: qa.raum, mandantFilter: qa.allowedMandantIds } : {}),
       jetzt: () => jetztMs,
     });
     if (!uebersicht || uebersicht.ok !== true) return pilotFehlerAntwort(uebersicht);
@@ -1865,10 +1912,10 @@ export async function kiKostenPilotUebersichtHandler(req, deps = {}) {
         prognoseMonatMikroEuro: null,
         zugewiesenePilotFinanzierungMikroEuro: null,
         finanzierungRestMikroEuro: null,
-        finanzierungFehlt: uebersicht.finanzierungFehlt,
+        finanzierungFehlt: null,
         guthabenStand: null,
         warnungenUndSperrgruende,
-        globalPausiert: uebersicht.globalPausiert,
+        globalPausiert: null,
         piloten,
         kostenTrennung: baueKostenTrennung({ qa: true }),
       }), 200);
@@ -2010,12 +2057,17 @@ export async function kiKostenPilotDetailHandler(req, mandantId, deps = {}) {
       }
       raum = treffer[0].raum;
     }
-    const detail = await pilotBudgetDetail(pilotStore, { raum, mandantId, jetzt: () => jetztMs });
-    if (!detail) return jsonAntwort({ fehler: "Pilotbudget nicht gefunden.", code: "KI_PILOT_NICHT_GEFUNDEN" }, 404);
+    const detailRes = await pilotBudgetDetailErgebnis(pilotStore, { raum, mandantId, jetzt: () => jetztMs });
+    if (!detailRes || !detailRes.ok) {
+      if (detailRes && detailRes.status === "fehlt") {
+        return jsonAntwort({ fehler: "Pilotbudget nicht gefunden.", code: "KI_PILOT_NICHT_GEFUNDEN" }, 404);
+      }
+      return jsonAntwort({ fehler: "Pilotbudget-Speicher ist vorübergehend nicht verfügbar.", code: "KI_PILOT_SPEICHER_FEHLER" }, 503);
+    }
     return jsonAntwort(ausgabeBereinigen({
       ok: true,
       standTag: betriebstag(new Date(jetztMs)),
-      ...detail,
+      ...detailRes.detail,
     }), 200);
   } catch (e) {
     return modulFehlerAntwort(e);
@@ -2236,7 +2288,79 @@ export async function kiKostenPilotAnfrageEntscheidenHandler(req, deps = {}) {
   }
 }
 
-/** Zentraler Verteiler für alle 14 Routen des KI-Kosten-Monitorings inkl. Pilotbudget (BE-24). */
+/** Handler 15: POST /api/betreiber/ki-kosten/pilot/abgleichen */
+export async function kiKostenPilotAbgleichenHandler(req, deps = {}) {
+  if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+  if (!herkunftErlaubt(req)) {
+    await auditSchreiben(deps, "unbekannt", "abgewiesen", "pilot-abgleichen: Herkunft abgewiesen");
+    return jsonAntwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  }
+  const auth = await betreiberPruefen(req, deps, "pilot-abgleichen");
+  if (auth.antwort) return auth.antwort;
+  const qaSperre = await qaSchreibsperrePruefen(auth, deps, "pilot-abgleichen");
+  if (qaSperre) return qaSperre;
+  const jetztMs = jetztMsAus(deps);
+  if (!sitzungFrisch(auth.sitzung, jetztMs)) {
+    await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-abgleichen: Sitzung nicht frisch", { rolle: auth.sitzung.rolle });
+    return neuAnmeldenAntwort();
+  }
+  const body = await jsonRumpfPruefen(req, MAX_BODY_GUTHABEN_BYTES, { erlaubeRaum: true });
+  if (body.antwort) return body.antwort;
+  const rumpf = body.rumpf;
+  const faktorFehler = await betreiberSchreibFaktorPruefen(auth, deps, rumpf.zweifaktor, "KI-Pilotbudget Abgleich");
+  if (faktorFehler) return faktorFehler;
+  if (pilotUnbekannteKeysVorhanden(rumpf, PILOT_ABGLEICHEN_ERLAUBTE_KEYS)) {
+    return jsonAntwort({ fehler: "Unzulässiges Feld im Anfragerumpf.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  const hatRaum = Object.hasOwn(rumpf, "raum") && rumpf.raum !== null && rumpf.raum !== "";
+  const hatMandant = Object.hasOwn(rumpf, "mandantId") && rumpf.mandantId !== null && rumpf.mandantId !== "";
+  if (hatRaum !== hatMandant) {
+    return jsonAntwort({ fehler: "raum und mandantId müssen gemeinsam angegeben werden.", code: "KI_PILOT_EINGABE" }, 400);
+  }
+  let raum = null;
+  let mandantId = null;
+  if (hatRaum && hatMandant) {
+    raum = typeof rumpf.raum === "string" ? rumpf.raum.trim() : "";
+    mandantId = typeof rumpf.mandantId === "string" ? rumpf.mandantId.trim() : "";
+    if (!MANDANT_ID_RE.test(raum) || !MANDANT_ID_RE.test(mandantId)) {
+      return jsonAntwort({ fehler: "Ungültige Raum- oder Mandantenkennung.", code: "KI_PILOT_EINGABE" }, 400);
+    }
+  }
+  let monat = null;
+  if (Object.hasOwn(rumpf, "monat") && rumpf.monat !== null && rumpf.monat !== "") {
+    if (typeof rumpf.monat !== "string" || !MONAT_RE.test(rumpf.monat.trim())) {
+      return jsonAntwort({ fehler: "Ungültiger Monat (JJJJ-MM).", code: "KI_PILOT_EINGABE" }, 400);
+    }
+    monat = rumpf.monat.trim();
+  }
+  try {
+    const pilotStore = pilotStoreAus(auth, deps);
+    const ergebnis = (raum && mandantId)
+      ? await pilotBudgetAbgleichen(pilotStore, { raum, mandantId, ...(monat ? { monat } : {}), jetzt: () => jetztMs })
+      : await pilotBudgetAlleAbgleichen(pilotStore, { ...(monat ? { monat } : {}), jetzt: () => jetztMs });
+    if (!ergebnis || ergebnis.ok !== true) {
+      await auditSchreiben(deps, auth.kennung, "abgewiesen", "pilot-abgleichen: abgelehnt", { rolle: auth.sitzung.rolle });
+      return pilotFehlerAntwort(ergebnis);
+    }
+    await auditSchreiben(
+      deps,
+      auth.kennung,
+      "ok",
+      raum && mandantId ? `pilot-abgleichen: ${raum}/${mandantId}` : "pilot-abgleichen: alle",
+      { rolle: auth.sitzung.rolle },
+    );
+    return jsonAntwort(ausgabeBereinigen({
+      ok: true,
+      standTag: betriebstag(new Date(jetztMs)),
+      ...ergebnis,
+    }), 200);
+  } catch (e) {
+    await auditSchreiben(deps, auth.kennung, "fehler", "pilot-abgleichen: fehlgeschlagen", { rolle: auth.sitzung.rolle });
+    return modulFehlerAntwort(e);
+  }
+}
+
+/** Zentraler Verteiler für alle 15 Routen des KI-Kosten-Monitorings inkl. Pilotbudget (BE-24). */
 export async function kiKostenBehandeln(req, deps = {}) {
   const rohPfad = rohPfadAusUrl(req.url);
   if (pfadVerdaechtig(rohPfad)) {
@@ -2268,6 +2392,7 @@ export async function kiKostenBehandeln(req, deps = {}) {
   if (pfad === `${KI_KOSTEN_BASIS}/pilot/konfig`) return kiKostenPilotKonfigHandler(req, deps);
   if (pfad === `${KI_KOSTEN_BASIS}/pilot/aktion`) return kiKostenPilotAktionHandler(req, deps);
   if (pfad === `${KI_KOSTEN_BASIS}/pilot/anfrage-entscheiden`) return kiKostenPilotAnfrageEntscheidenHandler(req, deps);
+  if (pfad === `${KI_KOSTEN_BASIS}/pilot/abgleichen`) return kiKostenPilotAbgleichenHandler(req, deps);
   if (pfad.startsWith(`${KI_KOSTEN_BASIS}/pilot/`)) {
     const rest = pfad.slice(`${KI_KOSTEN_BASIS}/pilot/`.length);
     if (rest.includes("/")) {
@@ -2283,6 +2408,14 @@ export async function kiKostenBehandeln(req, deps = {}) {
   if (pfad === `${KI_KOSTEN_BASIS}/export`) return kiKostenExportHandler(req, deps);
   return jsonAntwort({ fehler: "Unbekannter Pfad." }, 404);
 }
+
+export const pilotBudgetStartbereinigungHaken = (store, opt = {}) =>
+  pilotBudgetVerwaisteReservierungenBereinigen(store, opt);
+
+export const pilotBudgetAbgleichHaken = async (store, gestopptFn = () => false) => {
+  if (!gestopptFn()) await pilotBudgetVerwaisteReservierungenBereinigen(store).catch(() => {});
+  if (!gestopptFn()) await pilotBudgetAlleAbgleichen(store).catch(() => {});
+};
 
 export default (req) => kiKostenBehandeln(req);
 

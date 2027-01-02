@@ -1031,17 +1031,50 @@ const monatPlus = (monat, n) => {
 };
 const textGueltig = (x, max) => typeof x === "string" && x.trim() !== "" && x.length <= max && sauber(x);
 const verlaufEintragGueltig = (e) => !!e && typeof e === "object" && !Array.isArray(e) && monatGueltig(e.ab)
+  && (e.abDatum === undefined || (datumGueltig(e.abDatum) && e.abDatum.slice(0, 7) === e.ab))
+  && (e.sofort === undefined || typeof e.sofort === "boolean")
   && typeof e.von_tarif === "string" && typeof e.zu_tarif === "string" && datumGueltig(e.datum)
   && typeof e.von === "string" && typeof e.zustimmung === "string";
-/** Gültige Einträge, nach Wirkungsbeginn (stabil). */
+/** Gültige Einträge, nach Wirkungsbeginn (taggenau bei abDatum, stabil). */
 const verlaufVon = (m) => (Array.isArray(m && m[TARIF_VERLAUF_FELD]) ? m[TARIF_VERLAUF_FELD] : []).filter(verlaufEintragGueltig)
-  .map((e, i) => [e, i]).sort((a, b) => a[0].ab.localeCompare(b[0].ab) || a[1] - b[1]).map(([e]) => e);
+  .map((e, i) => [e, i])
+  .sort((a, b) => a[0].ab.localeCompare(b[0].ab)
+    || (a[0].abDatum || `${a[0].ab}-01`).localeCompare(b[0].abDatum || `${b[0].ab}-01`)
+    || a[1] - b[1])
+  .map(([e]) => e);
 
-/** Der Tarif eines Vertrags im Monat JJJJ-MM (Monat Pflicht, wie preisversionImMonat). */
-export function tarifImMonat(m, monat) {
+/** Prüft, ob ein Tarifwechsel ein echtes Upgrade auf einen höheren Standardtarif ist. */
+export function istTarifUpgrade(versionId, vonTarif, zuTarif) {
+  if (typeof vonTarif !== "string" || typeof zuTarif !== "string" || !zuTarif || zuTarif === "individual") return false;
+  let v;
+  try { v = preisversion(versionId); } catch { return false; }
+  const rang = Array.isArray(v.tarife) ? v.tarife.map((t) => t.id) : [];
+  const vonIdx = rang.indexOf(vonTarif);
+  const zuIdx = rang.indexOf(zuTarif);
+  if (vonIdx >= 0 && zuIdx > vonIdx) return true;
+  const globalVon = TARIF_RANG_VOLL.indexOf(vonTarif);
+  const globalZu = TARIF_RANG_VOLL.indexOf(zuTarif);
+  return globalVon >= 0 && globalZu > globalVon && Boolean(tarifVon(v, zuTarif));
+}
+
+/**
+ * Der Tarif eines Vertrags im Monat JJJJ-MM (Monat Pflicht, wie preisversionImMonat).
+ * Optionaler dritter Parameter `stichtag` (JJJJ-MM-TT) löst untermonatige Sofort-Upgrades
+ * mit `abDatum` taggenau auf.
+ * @param {any} m @param {string} monat @param {string} [stichtag]
+ */
+export function tarifImMonat(m, monat, stichtag = undefined) {
   if (!monatGueltig(monat)) throw new Error(`Tarif: Monat JJJJ-MM fehlt oder ist ungültig (${String(monat)})`);
   const v = verlaufVon(m);
   if (!v.length) return m && typeof m === "object" ? m.tarif : undefined;
+  const nutzeTag = datumGueltig(stichtag) && stichtag.slice(0, 7) === monat;
+  if (nutzeTag) {
+    const ersterStart = v[0].abDatum || `${v[0].ab}-01`;
+    if (stichtag < ersterStart) return v[0].von_tarif;
+    let i = 0;
+    while (i + 1 < v.length && (v[i + 1].abDatum || `${v[i + 1].ab}-01`) <= stichtag) i++;
+    return v[i].zu_tarif;
+  }
   if (monat < v[0].ab) return v[0].von_tarif;
   let i = 0;
   while (i + 1 < v.length && v[i + 1].ab <= monat) i++;
@@ -1050,17 +1083,20 @@ export function tarifImMonat(m, monat) {
 
 /** @param {number} status @param {string} code @param {string} grund @returns {{ ok: false, status: number, code: string, grund: string }} */
 const absage = (status, code, grund) => ({ ok: false, status, code, grund });
-const ANGABE_FELDER = new Set(["zu", "zustimmung", "ab"]);
+const ANGABE_FELDER = new Set(["zu", "zustimmung", "ab", "sofort"]);
 
 /**
  * Prüft die Angaben eines Tarifwechsels (ohne Vertrag): Ziel, Zustimmung, Wirkungsbeginn. 422 vor jedem Code (der zweite
  * Faktor wird erst danach geprüft und verbraucht).
- * @param {any} r { zu, zustimmung, ab? } @param {string} heute Servertag
+ * @param {any} r { zu, zustimmung, ab?, sofort? } @param {string} heute Servertag
  */
 export function tarifwechselAngabenFehler(r, heute) {
   if (!r || typeof r !== "object" || Array.isArray(r)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Die Angaben zum Tarifwechsel fehlen.");
   for (const k of Object.keys(r)) if (!ANGABE_FELDER.has(k)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Unbekannte Angabe ${k.slice(0, 40)}.`);
   if (typeof r.zu !== "string" || !r.zu) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Der neue Tarif fehlt.");
+  if (r.sofort !== undefined && typeof r.sofort !== "boolean") {
+    return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Die Angabe sofort muss ein Wahrheitswert (true/false) sein.");
+  }
   if (!textGueltig(r.zustimmung, ZUSTIMMUNG_LAENGE))
     return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Ein Tarifwechsel braucht den Bezug auf die Zustimmung des Kunden (Freitext oder Aktenzeichen, `
       + `höchstens ${ZUSTIMMUNG_LAENGE} Zeichen, ohne Steuerzeichen und spitze Klammern).`);
@@ -1068,6 +1104,13 @@ export function tarifwechselAngabenFehler(r, heute) {
   if (!tarifVon(aktiveVersion, r.zu))
     return absage(422, TARIFWECHSEL_CODE.UNBEKANNT, `Unbekannter Tarif. Möglich sind: ${aktiveVersion.tarife.map((t) => t.id).join(", ")}.`);
   if (!datumGueltig(heute)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Ungültiges Datum.");
+  const laufend = heute.slice(0, 7);
+  if (r.sofort === true) {
+    if (r.ab !== undefined && r.ab !== laufend) {
+      return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Ein sofortiges Upgrade wirkt heute (${heute}, Monat ${laufend}).`);
+    }
+    return null;
+  }
   const frueh = folgemonatVon(heute);
   if (r.ab !== undefined && (!monatGueltig(r.ab) || r.ab < frueh || r.ab > monatPlus(frueh, TARIFWECHSEL_VORLAUF_MONATE)))
     return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Ein Tarifwechsel wirkt frühestens ab ${frueh} (Monatserster, nie rückwirkend) `
@@ -1077,14 +1120,15 @@ export function tarifwechselAngabenFehler(r, heute) {
 
 /**
  * Tarifwechsel eines gespeicherten Vertrags. Rein; Datum und wer kommen vom Server.
+ * Autorisierte Upgrades mit `sofort: true` wirken ab heute (`abDatum: heute`).
  * Aufrufer (`POST /api/tarifwechsel` in `server/funktionen/daten.mjs`, `buchungRechnen` in `server/lib/selbstbuchung.mjs`)
  * müssen den zweiten Faktor vorab prüfen und dürfen `zweiterFaktor` nicht auf `false` setzen (N01, fail-closed; Default
  * `true` erst nach Anpassung beider Aufrufer entfernen).
- * @param {any} m gespeicherter Betrieb @param {any} r Angaben { zu, zustimmung, ab? }
- * @param {{ heute: string, von: string, zweiterFaktor?: boolean }} k
+ * @param {any} m gespeicherter Betrieb @param {any} r Angaben { zu, zustimmung, ab?, sofort? }
+ * @param {{ heute: string, von: string, zweiterFaktor?: boolean, idempotenzSchluessel?: string }} k
  * @returns {{ ok: false, status: number, code: string, grund: string } | { ok: true, felder: { tarif: string, tarifVerlauf: any[] }, eintrag: any }}
  */
-export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true }) {
+export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true, idempotenzSchluessel = undefined }) {
   const f = tarifwechselAngabenFehler(r, heute);
   if (f) return f;
   if (zweiterFaktor !== true) return absage(403, "ZWEITER_FAKTOR", "Ein Tarifwechsel verlangt einen geprüften zweiten Faktor.");
@@ -1096,22 +1140,68 @@ export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true }) {
     return absage(409, TARIFWECHSEL_CODE.VERLAUF, "Der gespeicherte Tarifverlauf ist unlesbar. Es wurde nichts geändert.");
   const laufend = heute.slice(0, 7);
   const v = verlaufVon(m);
-  if (v.some((e) => e.ab > laufend))
+  if (v.some((e) => e.ab > laufend || (e.abDatum && e.abDatum > heute)))
     return absage(409, TARIFWECHSEL_CODE.VORGEMERKT, "Für diesen Vertrag ist schon ein Tarifwechsel vorgemerkt. Er muss erst wirksam sein.");
   /* Fehlender Tarif (null/undefined/"") wird als "" geführt, damit von_tarif immer ein String bleibt (kein 409 TARIFVERLAUF_UNLESBAR). */
-  const aktuellerTarif = tarifImMonat(m, laufend);
+  const aktuellerTarif = tarifImMonat(m, laufend, heute);
   const aktuellerTarifNorm = typeof aktuellerTarif === "string" ? aktuellerTarif : "";
   if (r.zu === aktuellerTarifNorm) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
-  const ab = r.ab === undefined ? folgemonatVon(heute) : r.ab;
   const aktivId = aktivePreisversionId();
+  const istSofort = r.sofort === true;
+  if (istSofort && !istTarifUpgrade(aktivId, aktuellerTarifNorm, r.zu)) {
+    return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Sofortige Wirkung ist nur für ein Upgrade auf einen höheren Tarif zulässig; Herabstufungen gelten ab dem Folgemonat.");
+  }
+  const ab = istSofort ? laufend : (r.ab === undefined ? folgemonatVon(heute) : r.ab);
   const pv = preisversionFuer(m, ab);
   if (pv !== aktivId)
     return absage(422, PREISVERSION_CODE, `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${aktivId}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${pv}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.`);
-  const vorTarif = tarifImMonat(m, monatPlus(ab, -1));
-  const eintrag = { ab, von_tarif: typeof vorTarif === "string" ? vorTarif : "", zu_tarif: r.zu, datum: heute, von: von.trim(),
-    zustimmung: r.zustimmung.trim(), preisversion: aktivId, zweiterFaktor };
+  const vorTarif = istSofort ? aktuellerTarifNorm : tarifImMonat(m, monatPlus(ab, -1));
+  const eintrag = {
+    ab,
+    ...(istSofort ? { abDatum: heute, sofort: true } : {}),
+    von_tarif: typeof vorTarif === "string" ? vorTarif : "",
+    zu_tarif: r.zu,
+    datum: heute,
+    von: von.trim(),
+    zustimmung: r.zustimmung.trim(),
+    preisversion: aktivId,
+    zweiterFaktor,
+    ...(typeof idempotenzSchluessel === "string" && idempotenzSchluessel ? { idempotenzSchluessel } : {}),
+  };
   return { ok: true, eintrag, felder: { tarif: ab > laufend ? aktuellerTarifNorm : r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
+}
+
+/**
+ * Nimmt eine noch nicht wirksame Tarifwechsel-Vormerkung (`ab > laufend` oder `abDatum > heute`)
+ * sauber zurück, ohne bereits aktive oder vergangene Verlaufseinträge zu verändern.
+ * @param {any} m @param {{ heute: string, von: string, zweiterFaktor?: boolean }} k
+ * @returns {{ ok: false, status: number, code: string, grund: string } | { ok: true, entfernt: any, felder: { tarif: string, tarifVerlauf: any[] } }}
+ */
+export function tarifVormerkungZuruecknehmen(m, { heute, von, zweiterFaktor = true }) {
+  if (!datumGueltig(heute)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Ungültiges Datum.");
+  if (zweiterFaktor !== true) return absage(403, "ZWEITER_FAKTOR", "Das Zurücknehmen einer Vormerkung verlangt einen geprüften zweiten Faktor.");
+  if (!textGueltig(von, 200)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Es fehlt, wer die Vormerkung zurücknimmt.");
+  if (!m || typeof m !== "object") return absage(404, TARIFWECHSEL_CODE.ANGABEN, "Kein Betrieb vorhanden.");
+  const roh = m[TARIF_VERLAUF_FELD];
+  if (roh !== undefined && !(Array.isArray(roh) && roh.every(verlaufEintragGueltig))) {
+    return absage(409, TARIFWECHSEL_CODE.VERLAUF, "Der gespeicherte Tarifverlauf ist unlesbar. Es wurde nichts geändert.");
+  }
+  const laufend = heute.slice(0, 7);
+  const listeV = Array.isArray(roh) ? roh : [];
+  const zukunft = listeV.filter((e) => e.ab > laufend || (e.abDatum && e.abDatum > heute));
+  if (!zukunft.length) {
+    return absage(409, "KEINE_VORMERKUNG", "Für diesen Vertrag ist kein künftiger Tarifwechsel vorgemerkt.");
+  }
+  const verbleibend = listeV.filter((e) => !(e.ab > laufend || (e.abDatum && e.abDatum > heute)));
+  const entfernt = zukunft[zukunft.length - 1];
+  const restTarif = tarifImMonat({ ...m, [TARIF_VERLAUF_FELD]: verbleibend }, laufend, heute);
+  const tarifAktuell = typeof restTarif === "string" ? restTarif : (typeof m.tarif === "string" ? m.tarif : "");
+  return {
+    ok: true,
+    entfernt,
+    felder: { tarif: tarifAktuell, [TARIF_VERLAUF_FELD]: verbleibend },
+  };
 }
 
 /**
@@ -2140,7 +2230,7 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
   let effTarif = betrieb.tarif;
   if (Array.isArray(betrieb.tarifVerlauf) && betrieb.tarifVerlauf.length && datumGueltig(pruefTag)) {
     try {
-      const tMonat = tarifImMonat(betrieb, pruefTag.slice(0, 7));
+      const tMonat = tarifImMonat(betrieb, pruefTag.slice(0, 7), pruefTag);
       if (typeof tMonat === "string") effTarif = tMonat;
     } catch { /* Rückfall auf betrieb.tarif */ }
   }

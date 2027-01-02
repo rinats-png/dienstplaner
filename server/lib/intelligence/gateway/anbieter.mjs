@@ -102,6 +102,10 @@ function metaBereinigen(roh) {
   const finishReason = typeof roh.finishReason === "string" && META_ENUM_RE.test(roh.finishReason) ? roh.finishReason : null;
   const promptBlockReason = typeof roh.promptBlockReason === "string" && META_ENUM_RE.test(roh.promptBlockReason) ? roh.promptBlockReason : null;
   const kostenQuelle = typeof roh.kostenQuelle === "string" && META_KOSTENQUELLEN.has(roh.kostenQuelle) ? roh.kostenQuelle : "unbekannt";
+  const kostenUnsicherBei5xx = Boolean(
+    roh.kostenUnsicherBei5xx === true
+    || (httpStatus !== null && httpStatus >= 500 && httpStatus <= 599),
+  );
   const status = typeof roh.status === "string" && META_STATUS_SET.has(roh.status) ? roh.status : null;
   const antwortzeitMs = typeof roh.antwortzeitMs === "number" && Number.isSafeInteger(roh.antwortzeitMs) && roh.antwortzeitMs >= 0 && roh.antwortzeitMs <= 3_600_000
     ? roh.antwortzeitMs
@@ -112,6 +116,7 @@ function metaBereinigen(roh) {
     finishReason,
     promptBlockReason,
     kostenQuelle,
+    ...(kostenUnsicherBei5xx ? { kostenUnsicherBei5xx: true } : {}),
     tokens,
     vorTransport: roh.vorTransport === true,
     antwortzeitMs,

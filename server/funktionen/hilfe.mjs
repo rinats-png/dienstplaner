@@ -15,6 +15,7 @@ import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { istKiFuerMandantGesperrt } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 
 /* ==========================================================================
    HILFE-ASSISTENT (WP-I23, F9)
@@ -83,7 +84,8 @@ export default async (req) => {
       const rolleStatus = wirksameRolle(s, bSt);
       if (!f9DarfRolle(rolleStatus)) return antwort({ modus, modell: false, art: HILFE_ART });
       const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleStatus }, betrieb: mSt, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
-      if (tarifStatus.blockiert || creditsGesperrt(mSt)) return antwort({ modus, modell: false, art: HILFE_ART });
+      const statusSperre = await istKiFuerMandantGesperrt(store(), s.bestand, mSt, laufenderTag());
+      if (tarifStatus.blockiert || statusSperre.gesperrt) return antwort({ modus, modell: false, art: HILFE_ART });
       return mitTarifHinweis(antwort({ modus, modell: true, art: HILFE_ART }), tarifStatus);
     }
     if (modus === "aus") return antwort({ fehler: "Gibt es nicht." }, 404);
@@ -118,8 +120,11 @@ export default async (req) => {
     if (modus === "an" && darfF9 && !notschalter(bestand) && hilfeGateway() && mandantH) {
       tarifH = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandantH, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
     }
+    const vorSperre = modus === "an" && darfF9 && !notschalter(bestand) && hilfeGateway() && mandantH
+      ? await istKiFuerMandantGesperrt(store(), s.bestand, mandantH, laufenderTag())
+      : null;
     const hilfeSitzung = { ...s, rolle: rolleWirksam, ...(typeof s.person === "number" ? { person: String(s.person) } : {}) };
-    const r = !darfF9 || (tarifH && tarifH.blockiert)
+    const r = !darfF9 || (tarifH && tarifH.blockiert) || (vorSperre && vorSperre.gesperrt)
       ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus: reinSuche ? "suche" : modus, gateway: null, sitzung: hilfeSitzung })
       : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
         gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: hilfeSitzung });
@@ -143,7 +148,8 @@ export default async (req) => {
           ? await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: nachRolle }, betrieb: nachMandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) })
           : null;
         if (nachTarif) tarifH = nachTarif;
-        if (notschalter(nachBestand) || hilfeModus() !== "an" || !nachMandant || (nachTarif && nachTarif.blockiert) || creditsGesperrt(nachMandant)) {
+        const nachSperre = nachMandant ? await istKiFuerMandantGesperrt(store(), s.bestand, nachMandant, laufenderTag()) : { gesperrt: true };
+        if (notschalter(nachBestand) || hilfeModus() !== "an" || !nachMandant || (nachTarif && nachTarif.blockiert) || nachSperre.gesperrt) {
           r.modell = { status: "nicht_verfuegbar", text: "nicht verfügbar" };
         }
       }

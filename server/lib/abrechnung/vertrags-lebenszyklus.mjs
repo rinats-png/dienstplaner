@@ -38,6 +38,7 @@ import { vertragsendeFristen } from "../vertragsfristen.mjs";
 import {
   AKTUELLE_PREISVERSION,
   PILOT_FREITAGE,
+  istTarifUpgrade,
   preisversion,
   preisversionBekannt,
   prozentKaskadeCent,
@@ -726,7 +727,7 @@ export function lebenszyklusPruefen(lz) {
     if (!zuBerlinTag(v.gueltigAb) || (v.gueltigBis !== null && (!zuBerlinTag(v.gueltigBis) || v.gueltigBis < v.gueltigAb))) {
       return absage("DATUM_UNGUELTIG", `Ungültiger Zeitraum in Version ${i + 1}.`, 503);
     }
-    if (vorherAb !== null && v.gueltigAb <= vorherAb) {
+    if (vorherAb !== null && (v.gueltigAb < vorherAb || (v.gueltigAb === vorherAb && v.grund !== "tarifwechsel"))) {
       return absage("UEBERLAPPUNG", `Version ${i + 1} beginnt nicht strikt nach Version ${i}.`, 409);
     }
     if (vorherBis !== null && v.gueltigAb <= vorherBis && v.grund !== "kuendigung_zurueckgenommen") {
@@ -769,7 +770,15 @@ export function vertragsAenderungPlanen(lz, aenderung) {
   }
 
   const letzte = lz.versionen[lz.versionen.length - 1];
-  if (gueltigAb <= letzte.gueltigAb) {
+  const zielPvId = aenderung.preisversion ?? letzte.preisversion;
+  const zielTarifId = aenderung.tarifId ?? letzte.tarifId;
+  const gleichtagUpgrade = gueltigAb === letzte.gueltigAb
+    && aenderung.grund === "tarifwechsel"
+    && aenderung.sofort === true
+    && typeof zielPvId === "string"
+    && preisversionBekannt(zielPvId)
+    && istTarifUpgrade(zielPvId, letzte.tarifId, zielTarifId);
+  if (gueltigAb < letzte.gueltigAb || (gueltigAb === letzte.gueltigAb && !gleichtagUpgrade)) {
     return absage("UEBERLAPPUNG", `gueltigAb (${gueltigAb}) muss strikt nach dem Beginn der letzten Version (${letzte.gueltigAb}) liegen.`, 409);
   }
   if (letzte.gueltigBis !== null && gueltigAb <= letzte.gueltigBis && aenderung.grund !== "kuendigung_zurueckgenommen") {
@@ -1014,6 +1023,7 @@ export function vertragStandAm(lz, datum) {
   for (let i = 0; i < lz.versionen.length; i += 1) {
     const v = lz.versionen[i];
     const naechste = lz.versionen[i + 1] ?? null;
+    if (naechste && naechste.gueltigAb === v.gueltigAb) continue;
     const abgeleitetBis = naechste ? tageAddieren(naechste.gueltigAb, -1) : null;
     const effektivBis = v.gueltigBis && abgeleitetBis
       ? (v.gueltigBis < abgeleitetBis ? v.gueltigBis : abgeleitetBis)

@@ -25,12 +25,11 @@ const ZENTRAL_MUSTER = /\bsitzungsRaumTor\b/;
 /** Mit eigener Freigabe-Prüfung (Löschbuch). */
 const TOR = ["daten", "einladung", "kalender", "planhistorie", "rueckmeldung", "sla-wartung", "zustellung"];
 /** BE-E7b: mit der zentralen Prüfung `sitzungsRaumTor` (seit der Betreiberentscheidung 16.12.2026, Variante B). */
-const ZENTRAL = ["altplan", "altplan-upload", "altplan-zuordnungen", "aufbewahrung-verwaltung", "ausfallvorschlag", "branchenregelwerke", "dienstmodell", "einladung-stapel", "einrichtungszugriff", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
+const ZENTRAL = ["altplan", "altplan-upload", "altplan-zuordnungen", "aufbewahrung-verwaltung", "ausfallvorschlag", "bank-abgleich", "branchenregelwerke", "dienstmodell", "einladung-stapel", "einrichtungszugriff", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
   "import", "lagerwellen", "mitbestimmung", "nachrichtenwerkstatt", "personalansatz", "planaenderungen", "planvorschlag-erklaerung", "preisverwaltung", "preiswiedervorlage", "qa-testausgang", "rabatte", "regel-erklaerer", "revierkontrolle", "schichtmodell-analyse", "supportzugriff", "tarifwechsel", "tourenplan", "vertretung", "wechselschicht", "zahlungsstatus"];
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
   abrechnung: "Nur-Betreiber-Rechnungsautomatisierung (WR-07 / Track B) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
-  "bank-abgleich": "Nur-Betreiber-Bankabgleich (W11-UI / W-R14) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   "betreiber-dok": "Nur-Betreiber-Route (E26 / O-3 Dokumentenverarbeitung § 7) mit unbedingter 2FA-Pflicht (zweifaktor === true), frischer Sitzung und frischem Code auf POST, liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   "betreiber-freigaben": "Nur-Betreiber-Route (P0-Sperren Bereich H, zentrale 13 Freigabeschalter) mit unbedingter 2FA-Pflicht (zweifaktor === true), frischer Sitzung und frischem Code auf POST, liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   "betreiber-wr4-status": "Nur-Betreiber-Statusroute (WR-4, rein lesend) mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",

@@ -6,7 +6,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, kiFrischFrei, mitKiHinweis, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
@@ -70,8 +70,9 @@ export function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
   return !stand || stand.gesperrt === true;
 }
 
-function waehleDispatcher(optionen, mandant) {
-  if (creditsGesperrt(mandant)) return null;
+async function waehleDispatcher(optionen, s, mandant) {
+  const sp = await istKiFuerMandantGesperrt(store(), s.bestand, mandant, laufenderTag());
+  if (sp.gesperrt) return null;
   const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
     && typeof optionen.dispatcher.status === "function"
     ? optionen.dispatcher
@@ -154,12 +155,20 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
       sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => vor.bestand, rohMandant: vor.mandant,
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: ["F5"],
-      dispatcher: waehleDispatcher(optionen, vor.mandant),
+      dispatcher: await waehleDispatcher(optionen, s, vor.mandant),
     });
     /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r && r.modell && r.modell.status === "fertig") {
-      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F5"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: creditsGesperrt, antwort });
+      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F5"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: null, nachAufruf: true, antwort });
       if (!nach.ok) return nach.response;
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nach.mandant, laufenderTag());
+      if (nachSperre.gesperrt) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: nachSperre.istPilot ? pilotFehlerText(nachSperre.pilotStatus) : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
     /* Herkunft: nur für ein tatsächlich gezeigtes Ergebnis (nicht bei Ablehnung). */
     return mitTarifHinweis(antwort(r.status === "ok" ? { ...r, herkunft: herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) } : r), tarifNW.erg);

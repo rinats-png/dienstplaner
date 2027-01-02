@@ -22,6 +22,7 @@ import {
   geminiGatePruefen,
   geminiLaufzeitFuerServer,
   erzeugeProduktivesGeminiGateway,
+  erzeugeStandardPilotBudgetSteuerung,
 } from "./gemini-server.mjs";
 
 const TARIFE_BE02 = Object.freeze(["intelligence", "plus", "max", "zusatzpaket"]);
@@ -285,7 +286,19 @@ function dispatcherAusLaufzeit(laufzeit, env, jetzt) {
  */
 export function erzeugeGeminiFunktionsDispatcher(deps = null) {
   const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
-  const laufzeit = geminiLaufzeitFuerServer(deps);
+  // BUG-6: Standardmäßig BE-24-Pilotbudget-Steuerung anhängen, sofern nicht explizit übergeben.
+  const mitPilot = deps && typeof deps === "object"
+    ? {
+      ...deps,
+      pilotBudgetSteuerung: deps.pilotBudgetSteuerung !== undefined
+        ? deps.pilotBudgetSteuerung
+        : erzeugeStandardPilotBudgetSteuerung({
+          storeHolen: deps.pilotBudgetStore ? () => deps.pilotBudgetStore : undefined,
+          warnungHaken: typeof deps.pilotWarnungHaken === "function" ? deps.pilotWarnungHaken : undefined,
+        }),
+    }
+    : deps;
+  const laufzeit = geminiLaufzeitFuerServer(mitPilot);
   return dispatcherAusLaufzeit(laufzeit, env, deps && deps.jetzt);
 }
 

@@ -827,6 +827,17 @@ export function TarifwechselKarte({
                   )}
                 </span>
               </div>
+              {aktuelleServerVorschau.upgradeDifferenz && (
+                <div style={{ fontSize: 12, color: C.dim }}>
+                  Anteilige Upgrade-Differenz (Jahresvorauszahlung, taggenau):{" "}
+                  <strong style={NUM}>{euro(aktuelleServerVorschau.upgradeDifferenz.differenzEuro)}</strong>{" "}
+                  netto für <span style={NUM}>{aktuelleServerVorschau.upgradeDifferenz.restTage}/{aktuelleServerVorschau.upgradeDifferenz.gesamtTagePeriode}</span> Tage
+                  {aktuelleServerVorschau.upgradeDifferenz.anrechnungCent > 0
+                    ? <> (Anrechnung Vorauszahlung: <span style={NUM}>{euro(aktuelleServerVorschau.upgradeDifferenz.anrechnungCent / 100)}</span>)</>
+                    : null}
+                  .
+                </div>
+              )}
               {aktuelleServerVorschau.zuordnungsHinweis && (
                 <div style={{ fontSize: 12, color: C.dim }}>{aktuelleServerVorschau.zuordnungsHinweis}</div>
               )}
@@ -1106,6 +1117,10 @@ export function TarifwechselKarte({
                 {euro(jahresrechnung.effektiverMonatsNetto)}
               </div>
             </div>
+          </div>
+
+          <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.45, overflowWrap: "anywhere" }}>
+            Hinweis: Autorisierte Tarif-Upgrades auf einen höheren Tarif wirken sofort ab heute (bei laufender Jahresvorauszahlung mit taggenauer anteiliger Differenzberechnung ohne Doppelberechnung); Herabstufungen und automatische Schwellenwechsel gelten ab dem 1. des Folgemonats.
           </div>
 
           {jahresrechnung.rabattProzent === 0 && (

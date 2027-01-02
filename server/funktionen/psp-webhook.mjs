@@ -30,8 +30,7 @@ import { getStore } from "../lib/ablage.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import {
   webhookSignaturPruefen,
-  erzeugePspHttpAdapter,
-  pspAdapterAusUmgebung,
+  eingehendesWebhookEreignisNormalisieren,
 } from "../lib/zahlungs-http-transport.mjs";
 import {
   liveZahlungFreigegeben,
@@ -628,7 +627,7 @@ function protokolliere(auditFn, geheimnis, eintrag) {
  *   jetztSek?: number | (() => number),
  *   toleranzSek?: number,
  *   maxBytes?: number,
- *   adapter?: ReturnType<typeof erzeugePspHttpAdapter>,
+ *   adapter?: ReturnType<typeof import("../lib/zahlungs-http-transport.mjs").erzeugePspHttpAdapter>,
  *   abgleichFn?: (e: { ereignis: Record<string, any>, ergebnis: Record<string, any> }) => Promise<Record<string, any>> | Record<string, any>,
  *   idempotenzSpeicher?: ReturnType<typeof erzeugeIdempotenzSpeicher> | ReturnType<typeof erzeugePersistenterIdempotenzSpeicher>,
  *   inArbeit?: Set<string>,
@@ -857,9 +856,13 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     return true;
   };
   try {
-    // Standardadapter liest bei gesetztem Store/Umgebung über pspAdapterAusUmgebung; bleibt fail-closed LIVE_GESPERRT.
-    const adapter = opt.adapter || erzeugePspHttpAdapter({ anbieterId: "psp-webhook-inaktiv" });
-    const ergebnis = await adapter.ereignisVerarbeiten(geheimnisEntfernen(ereignis, geheimnisSauber));
+    // Eingehende Webhooks werden lokal normalisiert (kein ausgehendes POST /ereignisse zurück zum PSP).
+    // Ohne injizierten Adapter bleiben die harten Sperren strikt geschlossen (202 LIVE_GESPERRT).
+    const ergebnis = opt.adapter
+      ? await opt.adapter.ereignisVerarbeiten(geheimnisEntfernen(ereignis, geheimnisSauber))
+      : ((!liveZahlungFreigegeben() || !buchungAktiv())
+        ? { ok: false, code: ADAPTER_FEHLERCODES.LIVE_GESPERRT, fehler: "Live-Zahlungsbetrieb ist gesperrt (fail-closed)." }
+        : eingehendesWebhookEreignisNormalisieren(geheimnisEntfernen(ereignis, geheimnisSauber)));
 
     if (ergebnis && ergebnis.ok === true) {
       const abgleichRoh = typeof opt.abgleichFn === "function"
@@ -1046,13 +1049,12 @@ export default async function pspWebhookDefault(req) {
   }
   try {
     const store = getStore({ name: "centric", consistency: "strong" });
-    const { adapter } = pspAdapterAusUmgebung(process.env);
     return await pspWebhookBehandeln(req, {
       env: process.env,
       store,
-      adapter,
       abgleichFn: ({ ereignis }) => ruecklastschriftAusBankEreignisBuchen(store, ereignis, {
         urheber: "psp-webhook",
+        syncAbrechnung: true,
       }),
     });
   } catch {

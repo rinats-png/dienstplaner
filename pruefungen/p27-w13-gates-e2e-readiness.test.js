@@ -617,7 +617,8 @@ describe("P27-W13 Teil 5: Selbstbuchung (/api/selbstbuchung)", () => {
     expect(ang.status).toBe(200);
     const optPro = ang.json.optionen.find((o) => o.bereich === "tarif" && o.zu === "pro");
     expect(optPro).toBeTruthy();
-    expect(optPro.ab).toBe("2027-01");
+    expect(optPro.ab).toBe("2026-12");
+    expect(optPro.sofort).toBe(true);
 
     const ohneZust = await anfrage(daten, "/api/selbstbuchung", {
       token: tL,
@@ -638,7 +639,7 @@ describe("P27-W13 Teil 5: Selbstbuchung (/api/selbstbuchung)", () => {
       rumpf: { bereich: "tarif", zu: "pro", gesamtpreis: optPro.preisNeu, zugestimmt: true },
     });
     expect(ok.status).toBe(200);
-    expect(ok.json.ab).toBe("2027-01");
+    expect(ok.json.ab).toBe("2026-12");
     const hist = await SB.historieLesen(laden(), "w13-sb", "m1");
     expect(hist.ok).toBe(true);
     expect(SB.historieGueltig(hist.kette)).toBe(true);

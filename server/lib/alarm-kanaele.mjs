@@ -90,9 +90,10 @@ function kanalErgebnisBewerten(r) {
   if (!r || typeof r !== "object") return "unklar";
   if (r.trocken === true) return "trocken";
   if (r.ok === true) return "angenommen";
-  if (r.klasse === "konfiguration") return "konfiguration";
-  if (r.klasse === "gesperrt") return "gesperrt";
-  if (r.klasse === "erloschen") return "erloschen";
+  if (r.klasse === "nicht_eingerichtet") return "nicht_eingerichtet";
+  if (r.klasse === "konfiguration" || r.klasse === "gesperrt" || r.klasse === "erloschen" || r.klasse === "abgelehnt") {
+    return "fehler_dauerhaft";
+  }
   return "unklar";
 }
 
@@ -266,9 +267,8 @@ export function kanaeleSender({ store, webhook = null, mail = sendeMail, mailAus
           if (weg.length) await historieAendern(store, (h) => { h.push = h.push.filter((g) => !weg.includes(g.endpoint)); });
           if (ergebnisse.every((s) => s === "angenommen")) kanalAnnahme.push = "angenommen";
           else if (ergebnisse.every((s) => s === "trocken")) kanalAnnahme.push = "trocken";
-          else if (ergebnisse.every((s) => s === "erloschen")) kanalAnnahme.push = "erloschen";
-          else if (ergebnisse.every((s) => s === "gesperrt")) kanalAnnahme.push = "gesperrt";
-          else if (ergebnisse.every((s) => s === "konfiguration")) kanalAnnahme.push = "konfiguration";
+          else if (ergebnisse.every((s) => s === "nicht_eingerichtet")) kanalAnnahme.push = "nicht_eingerichtet";
+          else if (ergebnisse.every((s) => s === "fehler_dauerhaft")) kanalAnnahme.push = "fehler_dauerhaft";
           else kanalAnnahme.push = "unklar";
         })());
       }

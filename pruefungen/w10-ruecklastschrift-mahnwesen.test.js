@@ -227,7 +227,23 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
     expect(zahlungsMod.SEPA_R_CODES).toEqual(RUECKLASTSCHRIFT_R_CODES);
     expect(zahlungsMod.SEPA_R_CODES).toHaveLength(23);
     expect(zahlungsMod.RUECKLASTSCHRIFT_CODES).toEqual(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
-    expect(zahlungsMod.MANDAT_WIDERRUF_R_CODES).toEqual(["MD01", "MD06", "MS02", "SL01"]);
+    expect(zahlungsMod.MANDAT_WIDERRUF_R_CODES).toEqual([
+      "AC01",
+      "AC04",
+      "AC06",
+      "AC13",
+      "AG01",
+      "MD01",
+      "MD02",
+      "MD06",
+      "MD07",
+      "MS02",
+      "RR01",
+      "RR02",
+      "RR03",
+      "RR04",
+      "SL01",
+    ]);
 
     const bad = zahlungsMod.rechnungValidieren({
       mandantId: "m-w10-a",
@@ -412,7 +428,8 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
   });
 
   it("akzeptiert alle 22 ISO-20022-SEPA-R-Codes + sonstige, gebuehrCent und Mandatswiderruf-Flags auf HTTP & Bank-Abgleich", async () => {
-    const revCodes = new Set(["MD01", "MD06", "MS02", "SL01"]);
+    const revCodes = new Set(zahlungsMod.MANDAT_WIDERRUF_R_CODES);
+    const explizitWiderruf = new Set(["MD01", "MD06", "SL01"]);
     let idx = 0;
     for (const rCode of zahlungsMod.SEPA_R_CODES) {
       idx += 1;
@@ -430,6 +447,9 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
         },
       });
       expect(res.status, `R-Code ${rCode}: ${res.text}`).toBe(200);
+      const erwartetVorschlag = revCodes.has(rCode)
+        ? (explizitWiderruf.has(rCode) ? "widerrufen" : "ausgesetzt")
+        : null;
       expect(res.json.ruecklastschrift).toMatchObject({
         ereignisId: `evt-rc-${idx}`,
         rTransaktionscode: rCode,
@@ -437,7 +457,7 @@ describe("W10-RTX (ID 66 Gaps #1/#4/#6): Webhook-Verdrahtung, Persistente Idempo
         gebuehrCent: 450,
         mandatWiderrufenZuPruefen: revCodes.has(rCode),
         mandatSperrGrund: revCodes.has(rCode) ? zahlungsMod.MANDAT_SPERR_GRUENDE[rCode] : null,
-        mandatStatusVorschlag: revCodes.has(rCode) ? "widerrufen" : null,
+        mandatStatusVorschlag: erwartetVorschlag,
       });
       expect(zahlungsMod.RUECKLASTSCHRIFT_CODES).toContain(res.json.ruecklastschrift.grundcode);
 

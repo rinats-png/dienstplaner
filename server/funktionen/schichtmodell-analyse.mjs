@@ -7,7 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, bestandFuerRolle }
 import { betriebIndexAusSitzung } from "../lib/intelligence/alias.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, kiFrischFrei, mitKiHinweis, istKiFuerMandantGesperrt, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { betriebstag, kalendertagEcht, zeitpunktAusWanduhr } from "../lib/betriebszeit.mjs";
@@ -287,7 +287,8 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
       }
       return antwort({ fehler: "Die Schichtmodell-Analyse konnte nicht berechnet werden." }, 400);
     }
-    const dispatcher = waehleDispatcher(optionen, vorMandant);
+    const vorSperre = await istKiFuerMandantGesperrt(store(), s.bestand, vorMandant, betriebstag(heute));
+    const dispatcher = vorSperre.gesperrt ? null : waehleDispatcher(optionen, vorMandant);
     const erklaerung = await f8ErklaerungHolen(dispatcher, sitzung, vorBestand, vorMandant, s.bestand, ergebnis);
     if (erklaerung) {
       const nachTor = await sitzungsRaumTor(store(), s);
@@ -310,11 +311,14 @@ export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
       if (!f8ImTarif(nachMandant, betriebstag(heute)) || !f8ImTarif(nachMandant, ergebnis.stichtag)) {
         return tarifAbweisung();
       }
-      if (creditsGesperrt(nachMandant)) {
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nachMandant, betriebstag(heute));
+      if (nachSperre.gesperrt) {
         return antwort(mitKiHinweis({
           ok: false,
           code: "KI_KONTINGENT",
-          fehler: "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+          fehler: nachSperre.istPilot
+            ? pilotFehlerText(nachSperre.pilotStatus)
+            : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
         }, KI_HINWEIS_CODES.creditsErschoepft), 402);
       }
       return antwort({ ...ergebnis, erklaerung }, 200);

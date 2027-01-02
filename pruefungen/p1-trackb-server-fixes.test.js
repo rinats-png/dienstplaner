@@ -395,18 +395,18 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
     }), basisDeps());
     expect(rLauf.status).toBe(200);
     const jLauf = await rLauf.json();
-    expect(jLauf.daten.erstellt).toBe(0);
-    expect(jLauf.daten.fehler).toBe(3);
-    const codesNachMandant = Object.fromEntries(
-      jLauf.daten.monate[0].eintraege.map((e) => [e.mandantId, e.fehlerCode]),
+    expect(jLauf.daten.erstellt).toBe(1);
+    expect(jLauf.daten.fehler).toBe(2);
+    const nachMandant = Object.fromEntries(
+      jLauf.daten.monate[0].eintraege.map((e) => [e.mandantId, e]),
     );
-    expect(codesNachMandant).toEqual({
-      "m-p1-indiv": "VERTRAG_PREISDATEN_FEHLEN",
-      "m-p1-posrab": "VERTRAG_RABATT_POSITIONEN_MANUELL",
-      "m-p1-excel-stub": "VERTRAG_PREISDATEN_FEHLEN",
-    });
+    expect(nachMandant["m-p1-indiv"].fehlerCode).toBe("VERTRAG_PREISDATEN_FEHLEN");
+    expect(nachMandant["m-p1-excel-stub"].fehlerCode).toBe("VERTRAG_PREISDATEN_FEHLEN");
+    expect(nachMandant["m-p1-posrab"].status).toBe("erstellt");
+    const rechPosRab = (await rechnungLesen(store, nachMandant["m-p1-posrab"].rechnungsNr)).rechnung;
+    expect(rechPosRab.nettoCent).toBe(9000);
     const zaehler = await zaehlerStandLesen(store, { modus: "test", jahr: 2026 });
-    expect(zaehler.lfd).toBe(0);
+    expect(zaehler.lfd).toBe(1);
   });
 
   it("(b) Bug #2: betreiber.iban/bic/bankname/glaeubigerId erscheinen in XRechnung (<cac:PayeeFinancialAccount>) & PDF; ungültige Bankdaten werden fail-closed abgewiesen", async () => {
@@ -889,12 +889,30 @@ describe("P1 Track B Server Fixes (Bug #1, Bug #2, Bug #4)", () => {
     }), basisDeps());
     expect(rLauf.status).toBe(200);
     const jLauf = await rLauf.json();
-    expect(jLauf.daten.erstellt).toBe(1);
-    expect(jLauf.daten.fehler).toBe(2);
+    expect(jLauf.daten.erstellt).toBe(3);
+    expect(jLauf.daten.fehler).toBe(0);
 
     const nachMandant = Object.fromEntries(jLauf.daten.monate[0].eintraege.map((e) => [e.mandantId, e]));
-    expect(nachMandant["m-p13-tm-pos"].fehlerCode).toBe("VERTRAG_TEILMONAT_POSITIONEN_MANUELL");
-    expect(nachMandant["m-p13-multi"].fehlerCode).toBe("VERTRAG_MEHRERE_VERSIONEN_IM_MONAT");
+    expect(nachMandant["m-p13-tm-pos"].status).toBe("erstellt");
+    const rechTmPos = (await rechnungLesen(store, nachMandant["m-p13-tm-pos"].rechnungsNr)).rechnung;
+    expect(rechTmPos.abrechnungsArt).toBe("anteilig");
+    expect(rechTmPos.leistungszeitraumVon).toBe("2026-12-01");
+    expect(rechTmPos.leistungszeitraumBis).toBe("2026-12-15");
+    expect(rechTmPos.nettoCent).toBe(4839);
+
+    expect(nachMandant["m-p13-multi"].status).toBe("erstellt");
+    const rechMulti = (await rechnungLesen(store, nachMandant["m-p13-multi"].rechnungsNr)).rechnung;
+    expect(rechMulti.abrechnungsArt).toBe("anteilig");
+    expect(rechMulti.leistungszeitraumVon).toBe("2026-12-01");
+    expect(rechMulti.leistungszeitraumBis).toBe("2026-12-31");
+    const erwartetMulti = berechnungErstellen({
+      abrechnungsMonat: "2026-12",
+      segmente: [
+        { von: "2026-12-01", bis: "2026-12-14", preisversion: AKTUELLE_PREISVERSION, tarif: "pro", standorte: 1, planer: 1, zahlweise: "monat" },
+        { von: "2026-12-15", bis: "2026-12-31", preisversion: AKTUELLE_PREISVERSION, tarif: "pro", standorte: 1, planer: 3, zahlweise: "monat" },
+      ],
+    });
+    expect(rechMulti.nettoCent).toBe(erwartetMulti.nettoCent);
     expect(nachMandant["m-p13-tm-kat"].status).toBe("erstellt");
 
     const rechKat = (await rechnungLesen(store, nachMandant["m-p13-tm-kat"].rechnungsNr)).rechnung;

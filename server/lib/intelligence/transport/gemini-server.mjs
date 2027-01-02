@@ -37,8 +37,9 @@ import {
 } from "../gateway/namenspolitik.mjs";
 import { parallelJeBetriebAufloesen } from "../gateway/limits.mjs";
 import { getStore } from "../../ablage.mjs";
-import { kalendertagEcht } from "../../betriebszeit.mjs";
+import { kalendertagEcht, betriebstag } from "../../betriebszeit.mjs";
 import { PILOT_FREITAGE } from "../../testbetrieb.mjs";
+import { kiBuchungAuswerten } from "../../intelligence-buchung.mjs";
 import {
   pilotBudgetAktivPruefen,
   pilotBudgetEinmaligInitialisieren,
@@ -87,33 +88,46 @@ function pilotEndeAusTagen(startTag, tage) {
   return d.toISOString().slice(0, 10);
 }
 
-function pilotStatusAusMandant(mandant, mandantId) {
+function hatAktivenBezahltTarifServer(mandant, monat = null) {
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) return false;
+  const zielMonat = typeof monat === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat)
+    ? monat
+    : betriebstag(new Date()).slice(0, 7);
+  const aus = kiBuchungAuswerten(mandant, zielMonat);
+  return aus.quelle === "preisgestaltung"
+    && Number.isSafeInteger(aus.creditsGesamt) && aus.creditsGesamt > 0
+    && Number.isSafeInteger(aus.budgetMikroEuro) && aus.budgetMikroEuro > 0;
+}
+
+function pilotStatusAusMandant(mandant, mandantId, monat = null) {
   if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) {
-    return { status: "ungueltig", grund: "mandant_ungueltig", initDaten: null };
+    return { status: "ungueltig", grund: "mandant_ungueltig", initDaten: null, bezahltTarifAktiv: false };
   }
-  if (mandant.demo === true) return { status: "kein_pilot", grund: null, initDaten: null };
+  if (mandant.demo === true) return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv: false };
   const pg = mandant.preisgestaltung;
-  if (pg === undefined || pg === null) return { status: "kein_pilot", grund: null, initDaten: null };
+  if (pg === undefined || pg === null) return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv: false };
   if (typeof pg !== "object" || Array.isArray(pg)) {
-    return { status: "ungueltig", grund: "preisgestaltung_ungueltig", initDaten: null };
+    return { status: "ungueltig", grund: "preisgestaltung_ungueltig", initDaten: null, bezahltTarifAktiv: false };
   }
+  const bezahltTarifAktiv = hatAktivenBezahltTarifServer(mandant, monat);
   const pilotNummer = pg.pilotrabatt && typeof pg.pilotrabatt === "object"
     && Number.isSafeInteger(pg.pilotrabatt.nummer) && pg.pilotrabatt.nummer > 0
     ? pg.pilotrabatt.nummer : null;
   if (Object.hasOwn(pg, "pilot") && pg.pilot !== undefined && pg.pilot !== null) {
     if (!pilotEintragValide(pg.pilot)) {
-      return { status: "ungueltig", grund: "pilot_eintrag_ungueltig", initDaten: null };
+      return { status: "ungueltig", grund: "pilot_eintrag_ungueltig", initDaten: null, bezahltTarifAktiv };
     }
     let pilotTage = PILOT_FREITAGE;
     if (Object.hasOwn(pg.pilot, "pilotTage") && pg.pilot.pilotTage !== undefined && pg.pilot.pilotTage !== null) {
       if (!Number.isInteger(pg.pilot.pilotTage) || pg.pilot.pilotTage < 1 || pg.pilot.pilotTage > 365) {
-        return { status: "ungueltig", grund: "pilot_tage_ungueltig", initDaten: null };
+        return { status: "ungueltig", grund: "pilot_tage_ungueltig", initDaten: null, bezahltTarifAktiv };
       }
       pilotTage = pg.pilot.pilotTage;
     }
     return {
       status: "pilot",
       grund: null,
+      bezahltTarifAktiv,
       initDaten: {
         mandantId: String(mandantId || mandant.id || "").trim(),
         unternehmensName: typeof mandant.name === "string" ? mandant.name : "",
@@ -128,17 +142,22 @@ function pilotStatusAusMandant(mandant, mandantId) {
   }
   if (Object.hasOwn(pg, "pilotHistorie") && pg.pilotHistorie !== undefined && pg.pilotHistorie !== null) {
     if (!Array.isArray(pg.pilotHistorie)) {
-      return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null };
+      return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null, bezahltTarifAktiv };
     }
     if (pg.pilotHistorie.length > 0) {
       const alleOk = pg.pilotHistorie.every((h) => pilotEintragValide(h) && kalendertagEcht(h.bis) && h.seit <= h.bis);
       if (!alleOk) {
-        return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null };
+        return { status: "ungueltig", grund: "pilot_historie_ungueltig", initDaten: null, bezahltTarifAktiv };
+      }
+      // BUG-2: Nach Pilotende übernimmt ein aktiver bezahlter Tarif.
+      if (bezahltTarifAktiv) {
+        return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv: true };
       }
       const letzter = [...pg.pilotHistorie].sort((a, b) => a.seit.localeCompare(b.seit)).at(-1);
       return {
         status: "pilot",
         grund: null,
+        bezahltTarifAktiv: false,
         initDaten: {
           mandantId: String(mandantId || mandant.id || "").trim(),
           unternehmensName: typeof mandant.name === "string" ? mandant.name : "",
@@ -152,7 +171,7 @@ function pilotStatusAusMandant(mandant, mandantId) {
       };
     }
   }
-  return { status: "kein_pilot", grund: null, initDaten: null };
+  return { status: "kein_pilot", grund: null, initDaten: null, bezahltTarifAktiv };
 }
 
 /**
@@ -178,24 +197,30 @@ export function erzeugeStandardPilotBudgetSteuerung({ storeHolen, warnungHaken }
       if (typeof raum !== "string" || !raum.trim() || typeof mandantId !== "string" || !mandantId.trim()) {
         return { ok: false, status: "ungueltig", istPilot: null, grund: "betrieb_ungueltig" };
       }
+      const aktMonat = (() => {
+        const ms = typeof jetzt === "number" && Number.isFinite(jetzt) ? jetzt : Date.now();
+        return betriebstag(ms).slice(0, 7);
+      })();
       const mStatus = mandant !== undefined
-        ? pilotStatusAusMandant(mandant, mandantId)
-        : { status: "fehlt", grund: "mandant_fehlt", initDaten: null };
+        ? pilotStatusAusMandant(mandant, mandantId, aktMonat)
+        : { status: "fehlt", grund: "mandant_fehlt", initDaten: null, bezahltTarifAktiv: false };
       if (mStatus.status === "ungueltig") {
         return { ok: false, status: "ungueltig", istPilot: null, grund: mStatus.grund };
       }
       const istDemo = Boolean(raum.startsWith("demo-") || (mandant && mandant.demo === true));
+      // BUG-28: Erst raumbezogene `dublette-fall:<raum>:`-Schlüssel streng prüfen; Legacy-Schlüssel
+      // nur dem eigenen (raum, mandantId) zuordnen, damit fremde Alt-Defekte nicht global blockieren.
       if (!istDemo && typeof s.list === "function") {
-        let faelle;
-        try { faelle = await s.list({ prefix: "dublette-fall:" }); }
+        let raumFaelle;
+        try { raumFaelle = await s.list({ prefix: `dublette-fall:${raum}:` }); }
         catch {
           return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
         }
-        if (!faelle || !Array.isArray(faelle.blobs)) {
+        if (!raumFaelle || !Array.isArray(raumFaelle.blobs)) {
           return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
         }
-        for (const bl of faelle.blobs) {
-          if (!bl || typeof bl.key !== "string" || !bl.key.startsWith("dublette-fall:")) continue;
+        for (const bl of raumFaelle.blobs) {
+          if (!bl || typeof bl.key !== "string" || !bl.key.startsWith(`dublette-fall:${raum}:`)) continue;
           let fall;
           try { fall = await s.get(bl.key, { type: "json" }); }
           catch {
@@ -204,6 +229,29 @@ export function erzeugeStandardPilotBudgetSteuerung({ storeHolen, warnungHaken }
           if (!fall || typeof fall !== "object" || Array.isArray(fall)) {
             return { ok: false, status: "ungueltig", istPilot: null, grund: "prueffall_ungueltig" };
           }
+          if (fall.raum === raum && String(fall.mandantId) === String(mandantId) && fall.status === "offen") {
+            return { ok: true, status: "pruefung_offen", istPilot: null, grund: "dublette_pruefung_offen" };
+          }
+        }
+        let alleFaelle;
+        try { alleFaelle = await s.list({ prefix: "dublette-fall:" }); }
+        catch {
+          return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
+        }
+        if (!alleFaelle || !Array.isArray(alleFaelle.blobs)) {
+          return { ok: false, status: "lesefehler", istPilot: null, grund: "prueffall_lesefehler" };
+        }
+        for (const bl of alleFaelle.blobs) {
+          if (!bl || typeof bl.key !== "string" || !bl.key.startsWith("dublette-fall:")) continue;
+          const rest = bl.key.slice("dublette-fall:".length);
+          if (rest.includes(":")) continue; // Bereits raumbezogen oben geprüft (fremde Räume ignorieren).
+          let fall;
+          try { fall = await s.get(bl.key, { type: "json" }); }
+          catch {
+            console.error("[BE24] Legacy-Prüffall nicht lesbar.");
+            continue;
+          }
+          if (!fall || typeof fall !== "object" || Array.isArray(fall)) continue;
           if (fall.raum === raum && String(fall.mandantId) === String(mandantId) && fall.status === "offen") {
             return { ok: true, status: "pruefung_offen", istPilot: null, grund: "dublette_pruefung_offen" };
           }
@@ -224,7 +272,18 @@ export function erzeugeStandardPilotBudgetSteuerung({ storeHolen, warnungHaken }
         };
       }
       if (pr.istPilot === true) {
-        return { ok: true, status: pr.status || (pr.aktiv ? "aktiv" : "gesperrt"), istPilot: true, grund: null };
+        // BUG-2: Nach Pilotende übernimmt ein aktiver bezahlter Tarif (historischer Datensatz bleibt read-only).
+        if (mStatus.status === "kein_pilot" && mStatus.bezahltTarifAktiv === true) {
+          return { ok: true, status: "kein_pilot", istPilot: false, grund: null };
+        }
+        return {
+          ok: true,
+          status: pr.status || (pr.aktiv ? "aktiv" : "gesperrt"),
+          istPilot: true,
+          aktiv: pr.aktiv === true,
+          kundenStand: pr.kundenStand ?? null,
+          grund: null,
+        };
       }
       if (pr.status !== "kein_pilot") {
         return { ok: false, status: pr.status || "lesefehler", istPilot: null, grund: "pilot_status_unklar" };
@@ -363,7 +422,14 @@ export function geminiLaufzeitFuerServer(deps) {
   const gate = geminiGatePruefen(env, deps.jetzt);
   const trockenTest = deps.erlaubeTrockenlauf === true && typeof deps.fetchFn === "function";
   if (!gate.offen && !trockenTest) return null;
-  return erzeugeGeminiLaufzeit({ ...deps, env, parallelJeBetrieb });
+  // BUG-6: Standardmäßig `erzeugeStandardPilotBudgetSteuerung()` verdrahten.
+  const pilotBudgetSteuerung = deps.pilotBudgetSteuerung !== undefined
+    ? deps.pilotBudgetSteuerung
+    : erzeugeStandardPilotBudgetSteuerung({
+      storeHolen: deps.pilotBudgetStore ? () => deps.pilotBudgetStore : undefined,
+      warnungHaken: typeof deps.pilotWarnungHaken === "function" ? deps.pilotWarnungHaken : undefined,
+    });
+  return erzeugeGeminiLaufzeit({ ...deps, env, parallelJeBetrieb, pilotBudgetSteuerung, requirePilotBudget: true });
 }
 
 /**
@@ -432,7 +498,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     ? optionen.klarnamenUebermittlung
     : (klarnamenPolitik ? GEMINI_KLARNAMEN_UEBERMITTLUNG_STANDARD : undefined);
 
-  const pilotBudgetSteuerung = Object.hasOwn(optionen, "pilotBudgetSteuerung")
+  const pilotBudgetSteuerung = optionen.pilotBudgetSteuerung !== undefined
     ? optionen.pilotBudgetSteuerung
     : erzeugeStandardPilotBudgetSteuerung({
       storeHolen: optionen.pilotBudgetStore ? () => optionen.pilotBudgetStore : undefined,
@@ -471,6 +537,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     tageslimitMinCredits: optionen.tageslimitMinCredits,
     ...(optionen.praxistestSteuerung !== undefined ? { praxistestSteuerung: optionen.praxistestSteuerung } : {}),
     ...(pilotBudgetSteuerung !== undefined ? { pilotBudgetSteuerung } : {}),
+    requirePilotBudget: true,
     ausgabeTokenMax: optionen.ausgabeTokenMax,
     fristMs: optionen.fristMs,
     zeiten: optionen.zeiten,

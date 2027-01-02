@@ -932,14 +932,45 @@ export function effektiverPreisAufloesen({
   if (typeof eingabe?.individuellerRabattProzent === "number" && eingabe.individuellerRabattProzent > 0) {
     rabattKandidaten.push(eingabe.individuellerRabattProzent);
   }
-  if (aktionsPreis && typeof aktionsPreis.prozent === "number" && aktionsPreis.prozent > 0) {
+  const aktionIstZusatzKaskade = Boolean(
+    aktionsPreis
+    && typeof aktionsPreis.prozent === "number"
+    && aktionsPreis.prozent > 0
+    && aktionsPreis.individuell === true
+    && aktionsPreis.kombinationsModus === "zusaetzlich",
+  );
+  const aktionIstErsetzen = Boolean(
+    aktionsPreis
+    && typeof aktionsPreis.prozent === "number"
+    && aktionsPreis.prozent >= 0
+    && aktionsPreis.individuell === true
+    && aktionsPreis.kombinationsModus === "ersetzen",
+  );
+  if (aktionsPreis && !aktionIstZusatzKaskade && !aktionIstErsetzen && typeof aktionsPreis.prozent === "number" && aktionsPreis.prozent > 0) {
     rabattKandidaten.push(aktionsPreis.prozent);
   }
   const maxRabatt = rabattKandidaten.length ? Math.max(...rabattKandidaten) : undefined;
+  const effZusatz = aktionIstZusatzKaskade
+    ? {
+      prozent: aktionsPreis.prozent,
+      ...(aktionsPreis.gueltigAb ? { gueltigAb: aktionsPreis.gueltigAb } : {}),
+      gueltigBis: aktionsPreis.gueltigBis,
+    }
+    : eingabe?.zusatzrabatt;
+  const effOverride = aktionIstErsetzen
+    ? {
+      ...(kundenOverride && istObjekt(kundenOverride) ? kundenOverride : {}),
+      rabattProzent: 0,
+      sonderrabattProzent: aktionsPreis.prozent,
+      jahresrabattProzent: 0,
+      ...(aktionsPreis.gueltigBis ? { rabattGueltigBis: aktionsPreis.gueltigBis } : {}),
+    }
+    : kundenOverride;
   const ergebnis = preisRechnen(effVersion, {
     ...eingabe,
-    ...(maxRabatt !== undefined ? { individuellerRabattProzent: maxRabatt } : {}),
-    ...(kundenOverride ? { override: kundenOverride } : {}),
+    ...(aktionIstErsetzen ? { individuellerRabattProzent: 0, pilotrabatt: null } : (maxRabatt !== undefined ? { individuellerRabattProzent: maxRabatt } : {})),
+    ...(effZusatz !== undefined ? { zusatzrabatt: effZusatz } : {}),
+    ...(effOverride ? { override: effOverride } : {}),
   });
   const ovBefristet = Boolean(kundenOverride && (
     (kundenOverride.gueltigAb !== undefined && kundenOverride.gueltigAb !== null)
@@ -951,7 +982,20 @@ export function effektiverPreisAufloesen({
   const quelle = overrideWirksam
     ? "kunden_override"
     : (aktionsPreis && typeof aktionsPreis.prozent === "number" ? "aktionspreis" : (hatBekannteVersion ? "listenpreis_vertragsversion" : "fallback_aktuell"));
-  return { quelle, unveraenderlich: false, ...ergebnis };
+  const rabatt = ergebnis.rabatt;
+  const hatKaskade = Boolean(rabatt && "kaskade" in rabatt && rabatt.kaskade === true);
+  const rabattBreakdown = rabatt
+    ? {
+      art: rabatt.art || null,
+      prozent: rabatt.prozent,
+      basisProzent: ("basisProzent" in rabatt ? rabatt.basisProzent : undefined) ?? rabatt.prozent,
+      zusatzrabattProzent: ("zusatzrabattProzent" in rabatt ? rabatt.zusatzrabattProzent : undefined) ?? null,
+      kaskade: hatKaskade,
+      kombinationsModus: aktionIstErsetzen ? "ersetzen" : (aktionIstZusatzKaskade || hatKaskade ? "zusaetzlich" : "standard"),
+      ...("schritte" in rabatt && Array.isArray(rabatt.schritte) ? { schritte: rabatt.schritte } : {}),
+    }
+    : null;
+  return { quelle, unveraenderlich: false, ...(rabattBreakdown ? { rabattBreakdown } : {}), ...ergebnis };
 }
 
 /**

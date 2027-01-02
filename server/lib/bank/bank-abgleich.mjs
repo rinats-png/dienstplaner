@@ -26,7 +26,7 @@
 import { createHash } from "node:crypto";
 import { iso20022XmlParsen } from "./iso20022-leser.mjs";
 import { csvKontoauszugParsen } from "./csv-kontoauszug-leser.mjs";
-import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../zahlungsadapter.mjs";
+import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES, mandatZielStatusFuerRCode } from "../zahlungsadapter.mjs";
 import { autoMahnungLiveFreigegeben } from "../abrechnung/abrechnung-freigaben.mjs";
 import {
   rCodeNormalisieren,
@@ -1656,6 +1656,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
   };
 
   /* 2. Zahlungseingänge aus bank:abgleich:konto-Rechnungen oder expliziter Liste */
+  const abgeglicheneSepaZahlungen = [];
   const zahlungsListe = [];
   if (Array.isArray(quelle.zahlungen)) {
     for (const z of quelle.zahlungen) if (z && typeof z === "object") zahlungsListe.push(z);
@@ -1711,6 +1712,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
   for (const z of zahlungsListe) {
     if (filterMandant && (!z.mandantId || String(z.mandantId) !== filterMandant)) continue;
     const scopedMandantId = filterMandant ? (z.mandantId || filterMandant) : z.mandantId;
+    const zDatum = isoTagAus(z.datum || z.buchungsDatum, stichtag);
     const erg = zahlungVerbuchen(zustand, {
       ereignisId: z.ereignisId,
       rechnungId: z.rechnungId,
@@ -1719,12 +1721,25 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
       quelle: z.quelle || "auto",
       betragCent: z.betragCent,
       waehrung: z.waehrung,
-      datum: isoTagAus(z.datum || z.buchungsDatum, stichtag),
+      datum: zDatum,
       referenz: z.referenz || z.ereignisId,
       urheber: z.urheber || urheber,
       notiz: z.notiz || "Bankabgleich",
     });
     verarbeiteErgebnis(erg, z.rechnungId, z.ereignisId, "zahlung");
+    if (erg.ok && (z.art === undefined || z.art === "zahlung")) {
+      const rZiel = zustand.rechnungen.find((r) => String(r.id) === String(z.rechnungId));
+      if (rZiel && (rZiel.sepaEinzug === true || Boolean(rZiel.mandatsRef) || z.sepaEinzug === true)) {
+        abgeglicheneSepaZahlungen.push({
+          rechnungId: String(rZiel.id),
+          mandantId: rZiel.mandantId,
+          raum: rZiel.raum || "standard",
+          mandatReferenz: rZiel.mandatsRef || z.mandatReferenz || null,
+          datum: zDatum,
+          ereignisId: z.ereignisId || null,
+        });
+      }
+    }
   }
 
   /* 3. Rücklastschriften + Chrgs-Gebühren */
@@ -1843,12 +1858,14 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     verarbeiteErgebnis(erg, rl.rechnungId, rl.ereignisId, "ruecklastschrift");
     const normCode = rCodeNormalisieren(rl.rohCode || rl.rsnCd || rl.rCode || rl.grundcode);
     if (erg.ok && MANDAT_PRUEFEN_CODES.has(normCode.rCode)) {
+      const zielStatus = mandatZielStatusFuerRCode(normCode.rCode) || "ausgesetzt";
       mandatPruefenHinweise.push({
         rechnungId: String(rl.rechnungId),
         mandantId: scopedMandantId || null,
         ereignisId: rl.ereignisId || null,
         datum: isoTagAus(rl.datum || rl.buchungsDatum, stichtag),
         rCode: normCode.rCode,
+        zielStatus,
         mandatWiderrufenZuPruefen: true,
       });
     }
@@ -2021,6 +2038,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     anzahlSynchronisiert,
     uebersprungenDuplikate,
     ungeklaerteRuecklastschriften,
+    abgeglicheneSepaZahlungen,
     mandatPruefenHinweise,
     abstimmungsStatusJeRechnung,
     fehlerListe,

@@ -97,12 +97,13 @@ import { laufzeitAm, kuendigungZum, monatsendeVereinbart, LAUFZEIT_HINWEIS } fro
 import { vertragsendeFristen, mitnahmeTermine } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
+import { mandateBeiVertragsendeSperren } from "../lib/sepa-mandat-ablage.mjs";
 import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
 import { tarifwechselBuchhaltungMetadatenSpeichern } from "./tarifwechsel.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, vertragsstatusFuerErklaerung } from "../lib/vertragsannahme.mjs";
 import { annahmeLesenVerankert, annahmeSchreibenVerankert, annahmeAnkerPfad } from "../lib/vertragsannahme-anker.mjs";
 import { vertragsannahmeAnkerWaechter } from "../lib/vertragsannahme-anker-pruef.mjs";
-import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, normalisiereKiDatenschutzZustimmung, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
+import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, monatsRechnung, normalisiereKiDatenschutzZustimmung, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { tarifDurchsetzungModus } from "../lib/tarifzugriff.mjs";
 import {
@@ -247,10 +248,11 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   SK_ZWECKE, SK_FAKTOR_WIEDER_MS, skAnlageLesen, skUmfangAnzeige, skIstTechnischeSicherung } from "../lib/sicherungsschluessel.mjs";
 import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
-import { paketTag } from "../lib/paketstand.mjs";
+import { pilotAktiv } from "../lib/paketstand.mjs";
+import { paketTag, pilotImZeitraum } from "../lib/paketstand.mjs";
 import { PREISGESTALTUNG_UNGUELTIG_CODE, pilotNummernDoppeltGlobal, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
-  TARIFWECHSEL_CODE } from "../lib/preise.mjs";
+  TARIFWECHSEL_CODE, datumGueltig, jahresUpgradeDifferenzTaggenau, preisversion, preisversionImMonat } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
 import { vertragsstandVon, paketAenderungen, paketKuendigungenFehler, pilotModusFehler } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
@@ -2558,10 +2560,32 @@ async function behandeln(req, context, ctx) {
           await protokoll("fehler", kennung(req, sB), "rechnung-trackb-sync", String(e && e.message || e).slice(0, 200)).catch(() => {});
         });
       }
+      const pilotBudgetFehler = [];
+      if (vorlage !== "demo" && Array.isArray(neuerBestand.mandanten)) {
+        for (const mP of neuerBestand.mandanten) {
+          if (!mP || mP.demo === true || !pilotAktiv(mP)) continue;
+          const pObj = mP.preisgestaltung.pilot;
+          const pTage = Number.isInteger(pObj.pilotTage) && pObj.pilotTage >= 1 && pObj.pilotTage <= 365 ? pObj.pilotTage : PILOT_FREITAGE;
+          const pEndeD = new Date(`${pObj.seit}T00:00:00Z`);
+          pEndeD.setUTCDate(pEndeD.getUTCDate() + Math.max(0, pTage - 1));
+          const pNr = mP.preisgestaltung.pilotrabatt && Number.isInteger(mP.preisgestaltung.pilotrabatt.nummer) ? mP.preisgestaltung.pilotrabatt.nummer : null;
+          const pbRes = await pilotBudgetEinmaligInitialisieren(store, {
+            raum: ziel, mandantId: String(mP.id), unternehmensName: typeof mP.name === "string" ? mP.name : "",
+            pilotNummer: pNr, pilotBeginn: pObj.seit, pilotEnde: pEndeD.toISOString().slice(0, 10),
+            kategorie: "pilot", demo: false, durch: sB.name || "Betreiber",
+          }).catch((e) => ({ ok: false, grund: String(e && e.message || "fehler").slice(0, 80) }));
+          if (!pbRes || pbRes.ok !== true) {
+            const grundPB = (pbRes && pbRes.grund) || "fehler";
+            pilotBudgetFehler.push({ mandantId: String(mP.id), grund: grundPB });
+            await protokoll("fehler", kennung(req, sB), "pilotbudget-init", `Raum ${ziel} (${mP.id}): ${grundPB}`).catch(() => {});
+          }
+        }
+      }
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
       const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
-        mandanten: neuerBestand.mandanten.map((m) => m.id) };
+        mandanten: neuerBestand.mandanten.map((m) => m.id),
+        ...(pilotBudgetFehler.length ? { pilotBudgetFehler } : {}) };
       vorgangR.erledigt(angelegtB);
       return antwort(angelegtB);
       } finally { vorgangR.freigeben(); }
@@ -5205,11 +5229,34 @@ async function behandeln(req, context, ctx) {
       }
       /* Review N-E: Änderungen an Paketen, Zustimmungen, Grundlagen und Pilot stehen im Serverprotokoll
          (ohne Freitexte). Ein Protokollfehler ändert nichts am gespeicherten Vorgang. */
+      const betreiberPilotBudgetFehler = [];
       if (s.rolle === "betreiber") {
         try {
           for (const z of paketAenderungen(jetzt ? jetzt.bestand : null, zuSchreiben))
             await protokoll("schreiben", ks, "paket", z, wer);
         } catch { /* egal */ }
+        // BUG-3: Neu gesetztes preisgestaltung.pilot im Betreiber-PUT initialisiert das Pilotbudget einmalig.
+        const altMandantenPB = jetzt && jetzt.bestand && Array.isArray(jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [];
+        for (const neuM of (Array.isArray(zuSchreiben && zuSchreiben.mandanten) ? zuSchreiben.mandanten : [])) {
+          if (!neuM || neuM.demo === true || !pilotAktiv(neuM)) continue;
+          const altM = altMandantenPB.find((x) => x && String(x.id) === String(neuM.id)) || null;
+          if (altM && pilotAktiv(altM)) continue;
+          const pObj = neuM.preisgestaltung.pilot;
+          const pTage = Number.isInteger(pObj.pilotTage) && pObj.pilotTage >= 1 && pObj.pilotTage <= 365 ? pObj.pilotTage : PILOT_FREITAGE;
+          const pEndeD = new Date(`${pObj.seit}T00:00:00Z`);
+          pEndeD.setUTCDate(pEndeD.getUTCDate() + Math.max(0, pTage - 1));
+          const pNr = neuM.preisgestaltung.pilotrabatt && Number.isInteger(neuM.preisgestaltung.pilotrabatt.nummer) ? neuM.preisgestaltung.pilotrabatt.nummer : null;
+          const pbRes = await pilotBudgetEinmaligInitialisieren(store, {
+            raum: s.bestand, mandantId: String(neuM.id), unternehmensName: typeof neuM.name === "string" ? neuM.name : "",
+            pilotNummer: pNr, pilotBeginn: pObj.seit, pilotEnde: pEndeD.toISOString().slice(0, 10),
+            kategorie: "pilot", demo: false, durch: s.name || "Betreiber",
+          }).catch((e) => ({ ok: false, grund: String(e && e.message || "fehler").slice(0, 80) }));
+          if (!pbRes || pbRes.ok !== true) {
+            const grundPB = (pbRes && pbRes.grund) || "fehler";
+            betreiberPilotBudgetFehler.push({ mandantId: String(neuM.id), grund: grundPB });
+            await protokoll("fehler", ks, "pilotbudget-init", `Betrieb ${neuM.id}: ${grundPB}`, wer).catch(() => {});
+          }
+        }
       }
       /* P0-A: Nach abgeschlossenem Speichern geänderte/neu freigeschaltete Horizonte persistent vormerken
          (striktes Opt-in `planerModus === "automatisch"`; ohne Opt-in 0 Schreibzugriffe). */
@@ -5334,6 +5381,7 @@ async function behandeln(req, context, ctx) {
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */
         vertragsstand: s.rolle === "betreiber" ? vertragsstandVon(zuSchreiben) : undefined,
         zusammengefuehrt: erg.zusammengefuehrt || null,
+        ...(betreiberPilotBudgetFehler.length ? { pilotBudgetFehler: betreiberPilotBudgetFehler } : {}),
         ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) }), tarifHinweisPut);
     }
 
@@ -7608,12 +7656,17 @@ async function behandeln(req, context, ctx) {
       if (schreibtS && !frisch(s)) return neuAnmelden();
       const bS = await bremse(schreibtS ? "schreiben" : "bestandlesen", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, kiDatenschutzZustimmung: kiDsS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { bereich: bereichS, zu: zuS, aktion: aktionS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, kiDatenschutzZustimmung: kiDsS, idempotenzSchluessel: idemS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const idemOkS = idemS === undefined || (typeof idemS === "string" && /^[A-Za-z0-9._:-]{8,128}$/.test(idemS));
+      const aktionOkS = aktionS === undefined
+        || (bereichS === "paket" && (aktionS === "buchen" || aktionS === "abbestellen"))
+        || ((bereichS === "tarif" || bereichS === "intelligence") && aktionS === "zuruecknehmen");
       if (schreibtS && (Object.keys(restS).length || !["tarif", "intelligence", "credits", "paket"].includes(bereichS)
         || !(zuS === undefined || zuS === null || (typeof zuS === "string" && zuS.length <= 40))
-        || !(aktionS === undefined || aktionS === "buchen" || aktionS === "abbestellen")
+        || !aktionOkS
+        || !idemOkS
         || ((bereichS === "tarif" || bereichS === "paket") && kiDsS !== undefined)))
-        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt, kiDatenschutzZustimmung (nur KI) oder anfrage." }, 400);
+        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits, paket), zu, aktion, gesamtpreis, zugestimmt, idempotenzSchluessel, kiDatenschutzZustimmung (nur KI) oder anfrage." }, 400);
       return await unterRaumsperre(s.bestand, async () => {
         const gS = await bestandLesenStreng(store, s.bestand).catch(() => null);
         const mS = gS && gS.bestand ? eigenerMandant(gS.bestand, s) : null;
@@ -7644,11 +7697,32 @@ async function behandeln(req, context, ctx) {
         }
         const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn(), kundenOverride: kundenOverrideS };
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
-          historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu, kiDatenschutzZustimmung }) => ({
+          historie: kette.map(({ nr, art, am, zu, von, ab, aktivAb, preisAlt, preisNeu, kiDatenschutzZustimmung, upgradeDifferenz }) => ({
             nr, art, am, zu, von, ab, preisAlt, preisNeu,
+            ...(aktivAb ? { aktivAb } : {}),
             ...(kiDatenschutzZustimmung ? { kiDatenschutzZustimmung } : {}),
+            ...(upgradeDifferenz ? { upgradeDifferenz } : {}),
           })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
+        const idemSigS = typeof idemS === "string"
+          ? createHash("sha256").update(JSON.stringify({ bereich: bereichS, zu: zuS ?? null, aktion: aktionS ?? null, anfrage: anfrageS === true })).digest("hex").slice(0, 32)
+          : undefined;
+        if (typeof idemS === "string") {
+          const vorhandenS = hS.kette.find((e) => e && e.idempotenzSchluessel === idemS);
+          if (vorhandenS) {
+            if (vorhandenS.idempotenzSignatur !== idemSigS) {
+              return antwort({ fehler: "Der Idempotenzschlüssel wurde bereits für eine andere Buchung verwendet.", code: "IDEMPOTENZ_KONFLIKT" }, 409);
+            }
+            return antwort({
+              ok: true,
+              idempotent: true,
+              ab: vorhandenS.ab,
+              aktivAb: vorhandenS.aktivAb ?? null,
+              ...(vorhandenS.upgradeDifferenz ? { upgradeDifferenz: vorhandenS.upgradeDifferenz } : {}),
+              ...ansichtS(mS, hS.kette),
+            });
+          }
+        }
         let annahmeKetteS = null;
         if (schreibtS && anfrageS !== true) {
           const lS = await annahmeLesenVerankert(store, s.bestand, betriebS, { mitAnker: true });
@@ -7701,8 +7775,10 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Bitte zuerst die aktuellen Vertragsunterlagen prüfen und annehmen.", code: "ANNAHME_FEHLT" }, 409);
         }
         const ketteS = historieAnhaengen(hS.kette, {
-          ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu,
+          ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, aktivAb: rS.aktivAb, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu,
           ...(kiDsWertS ? { kiDatenschutzZustimmung: kiDsWertS } : {}),
+          ...(typeof idemS === "string" ? { idempotenzSchluessel: idemS, idempotenzSignatur: idemSigS } : {}),
+          ...(rS.upgradeDifferenz ? { upgradeDifferenz: rS.upgradeDifferenz } : {}),
         });
         await historieSchreiben(store, s.bestand, betriebS, ketteS);
         const neuS = { ...mS, ...rS.felder };
@@ -7740,8 +7816,35 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kS, "konflikt", "Selbstbuchung", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts gebucht. Bitte neu laden." }, 409);
         }
+        if (bereichS === "tarif") {
+          const syncS = {
+            ausfuehrungsId: `selbstbuchung-${createHash("sha256").update(`${s.bestand}\n${betriebS}\n${ketteS.length}\n${rS.ab}\n${rS.von || ""}\n${rS.zu}\n${rS.aktivAb}`).digest("hex").slice(0, 24)}`,
+            mandantId: betriebS,
+            raum: s.bestand,
+            vonTarif: rS.von || null,
+            zuTarif: rS.zu,
+            wirksamAb: rS.aktivAb || (/^\d{4}-\d{2}$/.test(rS.ab) ? `${rS.ab}-01` : rS.ab),
+            vollzogenAm: eintragS.am,
+            versionId: preisversionImMonat(neuS, rS.ab) || null,
+            grund: rS.istRuecknahme ? "vormerkung_zurueckgenommen" : (rS.sofort ? "selbstbuchung_upgrade_sofort" : "selbstbuchung_tarifwechsel"),
+            aktion: rS.sofort === true ? "tarifwechsel_vollzogen" : "tarifwechsel_zustimmung",
+            ...(rS.upgradeDifferenz ? { upgradeDifferenz: rS.upgradeDifferenz } : {}),
+          };
+          const bhErgS = await tarifwechselBuchhaltungMetadatenSpeichern(store, syncS);
+          if (!bhErgS.ok) {
+            await protokoll("schreiben", kS, "fehler", `Selbstbuchung-Buchhaltung-Sync: ${bhErgS.grund || "fehler"} · Betrieb ${betriebS}`, wer);
+          }
+        }
         await protokoll("schreiben", kS, "erfolg", `Selbstbuchung ${bereichS}`, wer);
-        return antwort({ ok: true, ab: rS.ab, aktivAb: rS.aktivAb, ...ansichtS(neuS, ketteS) });
+        return antwort({
+          ok: true,
+          ab: rS.ab,
+          aktivAb: rS.aktivAb,
+          ...(rS.istUpgrade ? { istUpgrade: true, sofort: true } : {}),
+          ...(rS.istRuecknahme ? { istRuecknahme: true } : {}),
+          ...(rS.upgradeDifferenz ? { upgradeDifferenz: rS.upgradeDifferenz } : {}),
+          ...ansichtS(neuS, ketteS),
+        });
       });
     }
 
@@ -8003,6 +8106,22 @@ async function behandeln(req, context, ctx) {
         try { await vertragSchreiben(store, ergV.vertrag, ankerOptV); } catch {
           await protokoll("schreiben", kV, "fehler", `Vertragsdaten ${aktionV}: nicht schreibbar`, wer);
           return antwort({ fehler: "Der Vertragsdatensatz ließ sich nicht schreiben. Nichts geändert." }, 503);
+        }
+        if (aktionV === "wechseln" && (ergV.vertrag.status === "vertragsende" || ergV.vertrag.status === "abgeschlossen")) {
+          try {
+            const sperreV = await mandateBeiVertragsendeSperren(store, {
+              raum: raumV,
+              mandantId: mandantV,
+              vertragsStatus: ergV.vertrag.status,
+              grund: `Vertragsstatus ${ergV.vertrag.status}`,
+              akteur: `betreiber-${betreiberZweifaktorId(String(s0.konto || "")).slice(0, 12)}`,
+            });
+            if (!sperreV || sperreV.ok !== true) {
+              await protokoll("schreiben", kV, "fehler", "SEPA-Mandatssperre bei Vertragsende fehlgeschlagen", wer);
+            }
+          } catch {
+            await protokoll("schreiben", kV, "fehler", "SEPA-Mandatssperre bei Vertragsende fehlgeschlagen", wer);
+          }
         }
         const spurV = aktionV === "kennungen"
           ? `Vertragsdaten kennungen · Felder ${Array.isArray(ergV.geaendert) ? ergV.geaendert.join(",") : ""}`
@@ -9333,7 +9452,10 @@ async function behandeln(req, context, ctx) {
       if (!frisch(s)) return neuAnmelden();
       const bT = await bremse("schreiben", kT);
       if (!bT.frei) return zuVielAntwort(bT.wartet);
-      const { mandantId: zielT, zweifaktor: codeT, ...angabenT } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { mandantId: zielT, zweifaktor: codeT, idempotenzSchluessel: idemT, ...angabenT } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (idemT !== undefined && !(typeof idemT === "string" && /^[A-Za-z0-9._:-]{8,128}$/.test(idemT))) {
+        return antwort({ fehler: "Ungültiger idempotenzSchluessel.", code: TARIFWECHSEL_CODE.ANGABEN }, 400);
+      }
       await preisCacheAusStoreLaden(store);
       const heuteT = heuteBerlin();
       const fehlerT = tarifwechselAngabenFehler(angabenT, heuteT);
@@ -9355,32 +9477,102 @@ async function behandeln(req, context, ctx) {
         const listeT = Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [];
         const mT = typeof zielT === "string" ? listeT.find((x) => x && typeof x === "object" && x.id === zielT) : null;
         if (!mT) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        if (typeof idemT === "string" && Array.isArray(mT.tarifVerlauf)) {
+          const vorhandenT = mT.tarifVerlauf.find((e) => e && e.idempotenzSchluessel === idemT);
+          if (vorhandenT) {
+            if (vorhandenT.zu_tarif !== angabenT.zu
+              || (angabenT.ab !== undefined && vorhandenT.ab !== angabenT.ab)
+              || Boolean(vorhandenT.sofort) !== Boolean(angabenT.sofort)) {
+              return antwort({ fehler: "Der Idempotenzschlüssel wurde bereits für einen anderen Tarifwechsel verwendet.", code: "IDEMPOTENZ_KONFLIKT" }, 409);
+            }
+            return antwort({
+              ok: true,
+              idempotent: true,
+              tarif: mT.tarif,
+              ab: vorhandenT.ab,
+              ...(vorhandenT.abDatum ? { abDatum: vorhandenT.abDatum } : {}),
+              tarifVerlauf: mT.tarifVerlauf,
+              etag: mitT.stand || null,
+            });
+          }
+        }
         await preisCacheAusStoreLaden(store);
-        const w = tarifWechseln(mT, angabenT, { heute: heuteT, von: s.name || "Betreiber" });
+        const w = tarifWechseln(mT, angabenT, { heute: heuteT, von: s.name || "Betreiber", idempotenzSchluessel: idemT });
         if (!w.ok) {
           await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel: ${w.code}`, wer);
           return antwort({ fehler: w.grund, code: w.code }, w.status);
         }
+        let felderT = w.felder;
+        let upgradeDiffT = null;
+        const jT = mT.preisgestaltung && typeof mT.preisgestaltung === "object" ? mT.preisgestaltung.jahresvorauszahlung : null;
+        if (w.eintrag.sofort === true && jT && typeof jT === "object" && datumGueltig(jT.ab)) {
+          const abschnittT = laufzeitAm({ vertragsbeginn: datumGueltig(mT.vertragsbeginn) ? mT.vertragsbeginn : jT.ab, jahresAb: jT.ab }, heuteT);
+          if (abschnittT && abschnittT.art === "jahr") {
+            const altRechT = monatsRechnung(mT, w.eintrag.ab, heuteT);
+            const neuRechT = monatsRechnung({ ...mT, ...w.felder }, w.eintrag.ab, heuteT);
+            const altNettoT = Math.max(0, Math.round((altRechT.zwischensumme - (Number(altRechT.festbetrag) || 0)) * 100) / 100);
+            const neuNettoT = Math.max(0, Math.round((neuRechT.zwischensumme - (Number(neuRechT.festbetrag) || 0)) * 100) / 100);
+            const vT = preisversion(w.eintrag.preisversion);
+            const jahrProzT = vT.rabatte && typeof vT.rabatte.jahresvorauszahlungProzent === "number" ? vT.rabatte.jahresvorauszahlungProzent : null;
+            if (jahrProzT !== null && neuNettoT >= altNettoT) {
+              const pilotProzT = pilotImZeitraum(mT, heuteT) && vT.rabatte && vT.rabatte.pilot && typeof vT.rabatte.pilot.prozent === "number" ? vT.rabatte.pilot.prozent : 0;
+              const bereitsT = (Number.isSafeInteger(jT.bereitsAbgerechnetCent) ? jT.bereitsAbgerechnetCent : 0)
+                + (Number.isSafeInteger(jT.vorgemerkteDifferenzCent) ? jT.vorgemerkteDifferenzCent : 0);
+              upgradeDiffT = jahresUpgradeDifferenzTaggenau({
+                altMonatsNetto: altNettoT,
+                neuMonatsNetto: neuNettoT,
+                zeitraumVon: abschnittT.von,
+                zeitraumBis: abschnittT.bis,
+                wechselAm: heuteT,
+                rabattProzent: Math.max(jahrProzT, pilotProzT),
+                ...(Number.isSafeInteger(jT.vorauszahlungCent) && jT.vorauszahlungCent >= 0 ? { vorauszahlungCent: jT.vorauszahlungCent } : {}),
+                bereitsAbgerechnetCent: bereitsT,
+              });
+              const altVmT = Number.isSafeInteger(jT.vorgemerkteDifferenzCent) && jT.vorgemerkteDifferenzCent >= 0 ? jT.vorgemerkteDifferenzCent : 0;
+              felderT = {
+                ...w.felder,
+                preisgestaltung: {
+                  ...mT.preisgestaltung,
+                  jahresvorauszahlung: {
+                    ...jT,
+                    vorgemerkteDifferenzCent: altVmT + upgradeDiffT.differenzCent,
+                    rechnungErzeugt: false,
+                    zahlungAusgeloest: false,
+                  },
+                },
+              };
+            }
+          }
+        }
         const ergT = await bestandSchreiben(store, s.bestand,
-          { ...mitT.bestand, mandanten: listeT.map((x) => (x === mT ? { ...mT, ...w.felder } : x)) },
+          { ...mitT.bestand, mandanten: listeT.map((x) => (x === mT ? { ...mT, ...felderT } : x)) },
           { erwarteterStand: mitT.stand, durch: s.name || "Tarifwechsel" });
         if (!ergT.ok) {
           await protokoll("schreiben", kT, "konflikt", "Tarifwechsel", wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts geändert — bitte neu laden." }, 409);
         }
         syncT = {
-          ausfuehrungsId: `zustimmung-${createHash("sha256").update(`${s.bestand}\n${mT.id}\n${w.eintrag.ab}\n${w.eintrag.von_tarif || ""}\n${w.eintrag.zu_tarif}\n${w.eintrag.datum}`).digest("hex").slice(0, 24)}`,
+          ausfuehrungsId: `zustimmung-${createHash("sha256").update(`${s.bestand}\n${mT.id}\n${w.eintrag.ab}\n${w.eintrag.abDatum || ""}\n${w.eintrag.von_tarif || ""}\n${w.eintrag.zu_tarif}\n${w.eintrag.datum}`).digest("hex").slice(0, 24)}`,
           mandantId: mT.id,
           raum: s.bestand,
           vonTarif: w.eintrag.von_tarif || null,
           zuTarif: w.eintrag.zu_tarif,
-          wirksamAb: /^\d{4}-\d{2}$/.test(w.eintrag.ab) ? `${w.eintrag.ab}-01` : w.eintrag.ab,
+          wirksamAb: w.eintrag.abDatum || (/^\d{4}-\d{2}$/.test(w.eintrag.ab) ? `${w.eintrag.ab}-01` : w.eintrag.ab),
           vollzogenAm: new Date().toISOString(),
           versionId: w.eintrag.preisversion || null,
-          aktion: "tarifwechsel_zustimmung",
+          aktion: w.eintrag.sofort === true ? "tarifwechsel_vollzogen" : "tarifwechsel_zustimmung",
+          ...(upgradeDiffT ? { upgradeDifferenz: upgradeDiffT } : {}),
         };
-        await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif || "ohne Tarif"} → ${w.eintrag.zu_tarif} ab ${w.eintrag.ab} · Betrieb ${mT.id}`, wer);
-        return antwort({ ok: true, tarif: w.felder.tarif, ab: w.eintrag.ab, tarifVerlauf: w.felder.tarifVerlauf, etag: ergT.stand || null });
+        await protokoll("schreiben", kT, "erfolg", `Tarifwechsel ${w.eintrag.von_tarif || "ohne Tarif"} → ${w.eintrag.zu_tarif} ab ${w.eintrag.abDatum || w.eintrag.ab} · Betrieb ${mT.id}`, wer);
+        return antwort({
+          ok: true,
+          tarif: w.felder.tarif,
+          ab: w.eintrag.ab,
+          ...(w.eintrag.abDatum ? { abDatum: w.eintrag.abDatum, sofort: true } : {}),
+          ...(upgradeDiffT ? { upgradeDifferenz: upgradeDiffT } : {}),
+          tarifVerlauf: w.felder.tarifVerlauf,
+          etag: ergT.stand || null,
+        });
       });
       if (syncT) {
         const bhErgT = await tarifwechselBuchhaltungMetadatenSpeichern(store, syncT);
@@ -10058,22 +10250,11 @@ async function behandeln(req, context, ctx) {
               const gLH = await bestandLesenStreng(store, s.bestand);
               const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
               const heuteLH = betriebstag(jetztLH);
-              const monatLH = heuteLH.slice(0, 7);
-              const [{ kiBuchungAuswerten }, { geminiKundenCreditStand }] = await Promise.all([
-                import("../lib/intelligence-buchung.mjs"),
-                import("../lib/intelligence/transport/gemini-status.mjs"),
-              ]);
-              const creditsBlockiert = (mandant) => {
-                const b = kiBuchungAuswerten(mandant, monatLH);
-                if (b.quelle === "keine") return false;
-                if (b.gesperrt) return true;
-                if (b.quelle === "preisgestaltung") return false;
-                const stand = geminiKundenCreditStand(b.standEingabe);
-                return !stand || stand.gesperrt === true;
-              };
+              const { istKiFuerMandantGesperrt } = await import("../lib/intelligence/transport/ki-route-schutz.mjs");
+              const sperreVorLH = mLH ? await istKiFuerMandantGesperrt(store, s.bestand, mLH, heuteLH) : { gesperrt: true };
               if (mLH && !kiNotschalterGreift(s.bestand, mLH.id)
                 && kiBetriebsEntscheidung(mLH.einstellungen, kiFn) === "OK"
-                && !creditsBlockiert(mLH)) {
+                && !sperreVorLH.gesperrt) {
                 const [{ leitstandMitDispatcher }, { betriebSichtVoll }] = await Promise.all([
                   import("../lib/intelligence/funktionen/leitstand-fakten.mjs"),
                   import("../lib/sicht.mjs"),
@@ -10112,11 +10293,12 @@ async function behandeln(req, context, ctx) {
                   && zf.kennzeichnung.entwurf === true
                   && zf.kennzeichnung.veroeffentlicht === false) {
                   const mNach = gNach && gNach.bestand ? eigenerMandant(gNach.bestand, s) : null;
+                  const sperreNachLH = mNach ? await istKiFuerMandantGesperrt(store, s.bestand, mNach, heuteLH) : { gesperrt: true };
                   if (process.env.CENTRIC_KI_MODUS === "an"
                     && injLH.status()?.bereit === true
                     && mNach && !kiNotschalterGreift(s.bestand, mNach.id)
                     && kiBetriebsEntscheidung(mNach.einstellungen, kiFn) === "OK"
-                    && !creditsBlockiert(mNach)) {
+                    && !sperreNachLH.gesperrt) {
                     datenLH = { ...eH.daten, zusammenfassung: zf };
                   }
                 }

@@ -6,7 +6,7 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { kiFrischFrei } from "../lib/ki-route-schutz.mjs";
+import { KI_HINWEIS_CODES, istKiFuerMandantGesperrt, kiFrischFrei, mitKiHinweis, pilotFehlerText } from "../lib/intelligence/transport/ki-route-schutz.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
@@ -69,8 +69,9 @@ export function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
   return !stand || stand.gesperrt === true;
 }
 
-function waehleDispatcher(optionen, mandant) {
-  if (creditsGesperrt(mandant)) return null;
+async function waehleDispatcher(optionen, s, mandant) {
+  const sp = await istKiFuerMandantGesperrt(store(), s.bestand, mandant, laufenderTag());
+  if (sp.gesperrt) return null;
   const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
     && typeof optionen.dispatcher.status === "function"
     ? optionen.dispatcher
@@ -157,14 +158,22 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = 
       bremse: async () => { const bz = await bremse("fragendaten", kennungPerson(s)); wartet = bz.wartet; return bz; },
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: ["F6"],
-      dispatcher: waehleDispatcher(optionen, vor.mandant),
+      dispatcher: await waehleDispatcher(optionen, s, vor.mandant),
       modellZuordnung: optionen && typeof optionen.modellZuordnung === "boolean" ? optionen.modellZuordnung : !!(optionen && optionen.dispatcher),
     }).catch((e) => { if (e && e.code === "KI_LIMIT") return { grenze: wartet }; throw e; });
     if (r.grenze !== undefined) return zuVielAntwort(r.grenze);
     /* Nach optionalem KI-Aufruf Raumtor, Pflicht-2FA, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
     if (r && (r.zuordnung === "modell" || (r.modell && r.modell.status === "fertig"))) {
-      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F6"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: creditsGesperrt, antwort });
+      const nach = await kiFrischFrei({ store: store(), s, sitzungsToken, rollen: PLANUNG, funktionen: ["F6"], pfad, art: "lesen", tarifPruefen: true, creditsPruefen: null, nachAufruf: true, antwort });
       if (!nach.ok) return nach.response;
+      const nachSperre = await istKiFuerMandantGesperrt(store(), s.bestand, nach.mandant, laufenderTag());
+      if (nachSperre.gesperrt) {
+        return antwort(mitKiHinweis({
+          ok: false,
+          code: "KI_KONTINGENT",
+          fehler: nachSperre.istPilot ? pilotFehlerText(nachSperre.pilotStatus) : "Das monatliche Credit-Kontingent ist ausgeschöpft.",
+        }, KI_HINWEIS_CODES.creditsErschoepft), 402);
+      }
     }
     /* Herkunft: die Rechnung ist systemgestützt; ein Text des Modells wäre KI-unterstützt (getrennt ausgewiesen). */
     return mitTarifHinweis(antwort(r.status === "ok"

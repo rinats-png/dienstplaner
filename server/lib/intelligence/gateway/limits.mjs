@@ -381,7 +381,7 @@ export class Limits {
    * Prüft ALLE Limits und bucht erst, wenn alle bestehen. Gibt einen Beleg zurück,
    * der mit `abschliessen` genau einmal einzulösen ist.
    * @param {{ betrieb: string, person: string, rolle: string, klasse: string, tokens: number, fingerprint: string,
-   *   credits: number, kostenMaxMikroEuro?: number }} a
+   *   credits: number, kostenMaxMikroEuro?: number, pilotModus?: boolean }} a
    * @returns {{ ok: true, beleg: any } | { ok: false, code: string, grund: string }}
    */
   reservieren(a) {
@@ -389,6 +389,7 @@ export class Limits {
     if (!a || typeof a !== "object" || !ganz(a.credits, MAX_CREDITS)) return nein("KI_LIMIT", "credits_ungueltig");
     const kosten = a.kostenMaxMikroEuro === undefined ? 0 : a.kostenMaxMikroEuro;
     if (!ganz(kosten, MAX_KOSTEN)) return nein("KI_LIMIT", "kosten_ungueltig");
+    const pilotModus = a.pilotModus === true;
     let t;
     try { t = this._zeit(); } catch { return nein("KI_LIMIT", "zeit"); }
     if (!groesseAusTokens(a.tokens ?? 0)) return nein("KI_GROESSE", "eingabe_zu_gross");
@@ -406,7 +407,7 @@ export class Limits {
     const gKey = h("g", a.betrieb, a.person, a.fingerprint);
     const gz = this.gleich.get(gKey) || [];
 
-    /* Sicherheitslimits — für jede Klasse (B3). */
+    /* Sicherheitslimits — für jede Klasse (B3), auch im BE-24-Pilotmodus. */
     if (bs.laufend >= this.k.parallelJeBetrieb) return nein("KI_LIMIT", "parallel");
     Limits._zaehle(pz.zeiten, t - TAG);
     const stunde = pz.zeiten.filter((z) => z > t - STUNDE).length;
@@ -415,9 +416,9 @@ export class Limits {
     if (!klasseA && pz.zeiten.length >= proTag) return nein("KI_LIMIT", "person_tag");
     if (Limits._zaehle(gz, t - ZEHN_MIN) >= this.k.gleicheAnfrageJe10Min) return nein("KI_LIMIT", "gleiche_anfrage");
 
-    /* Geschäftslimits — streng, für jede Klasse (B4). */
-    const tarif = this._tarif(a.betrieb, bs.monat);
-    const g = this._geschaeft(bs, tarif, a.credits, kosten, t, false, a.betrieb);
+    /* Geschäftslimits — streng, für jede Klasse (B4); im BE-24-Pilotmodus delegiert an pilotBudgetSteuerung (BUG-1). */
+    const tarif = pilotModus ? null : this._tarif(a.betrieb, bs.monat);
+    const g = this._geschaeft(bs, tarif, a.credits, kosten, t, false, a.betrieb, pilotModus);
     if (!g.ok) return nein(g.code, g.grund);
 
     if (!this.person.has(pKey) && this.person.size >= MAX_PERSONEN) this._aufraeumen(t);
@@ -433,7 +434,7 @@ export class Limits {
     if (this.k.betriebJeStundeCredits !== undefined && a.credits > 0) {
       bs.stunde.push(std);
     }
-    const beleg = { std, bKey, betrieb: a.betrieb, credits: a.credits, kostenMax: kosten, offen: true, tag: bs.tag, monat: bs.monat, dauer: [] };
+    const beleg = { std, bKey, betrieb: a.betrieb, credits: a.credits, kostenMax: kosten, offen: true, tag: bs.tag, monat: bs.monat, pilotModus, dauer: [] };
     this._ereignis(beleg, a.credits, kosten);
     return { ok: true, beleg };
   }
@@ -443,9 +444,12 @@ export class Limits {
   }
 
   /** Geschäftslimits für zusätzliche Credits und Kosten (B4, streng). 0/0 ist eine lokale Funktion und frei. */
-  _geschaeft(bs, tarif, credits, kosten, t, istAnhebung = false, betrieb = null) {
+  _geschaeft(bs, tarif, credits, kosten, t, istAnhebung = false, betrieb = null, pilotModus = false) {
     const nein = (code, grund) => ({ ok: false, code, grund });
     if (credits === 0 && kosten === 0) return { ok: true };
+    // BUG-1: Im aktiven BE-24-Pilotmodus werden Credit- und EUR-Kappen ausschließlich
+    // durch `pilotBudgetSteuerung` durchgesetzt (kein `kein_tarif`).
+    if (pilotModus) return { ok: true };
     if (!tarif) return nein("KI_KONTINGENT", "kein_tarif");
     let effTagesKostenDach = this.k.gesamtHartTagesKostenMikroEuro;
     let effMonatsKostenDach = this.k.gesamtHartMonatsKostenMikroEuro;
@@ -547,7 +551,16 @@ export class Limits {
     if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag || this.gesamt.monat !== beleg.monat || this.gesamt.tag !== beleg.tag) {
       return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
     }
-    const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t, true, beleg.betrieb);
+    const g = this._geschaeft(
+      bs,
+      beleg.pilotModus === true ? null : this._tarif(beleg.betrieb, beleg.monat),
+      dc,
+      dk,
+      t,
+      true,
+      beleg.betrieb,
+      beleg.pilotModus === true,
+    );
     if (!g.ok) return g;
     this._addieren(bs, dc, dk);
     beleg.credits += dc; beleg.kostenMax += dk;

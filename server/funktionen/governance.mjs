@@ -115,7 +115,6 @@ async function pilotNachbewilligungAlarmSenden(hauptStore, raum, mandantId, zeit
       const alt = await hauptStore.get(dedupKey, { type: "json" }).catch(() => null);
       const zuletztMs = alt && typeof alt.am === "string" ? Date.parse(alt.am) : NaN;
       if (Number.isFinite(zuletztMs) && jetztMs - zuletztMs < PILOT_NACHBEWILLIGUNG_DEDUP_MS) return false;
-      await hauptStore.setJSON(dedupKey, { am: new Date(jetztMs).toISOString(), art: "nachbewilligung" });
       return true;
     });
     if (!darfSenden) return;
@@ -126,7 +125,7 @@ async function pilotNachbewilligungAlarmSenden(hauptStore, raum, mandantId, zeit
     const standIso = typeof zeitIso === "string" && !Number.isNaN(Date.parse(zeitIso))
       ? zeitIso
       : new Date(jetztMs).toISOString();
-    await senden({
+    const versand = await senden({
       dienst: "CENTRIC",
       art: "ki-pilot-budget-nachbewilligung",
       stufe: "warnung",
@@ -140,6 +139,12 @@ async function pilotNachbewilligungAlarmSenden(hauptStore, raum, mandantId, zeit
         standIso,
       },
     });
+    // BUG-27: 60-Min.-Dedup-Marker erst schreiben, wenn mindestens ein Kanal angenommen hat.
+    if (versand && versand.ok === true) {
+      await unterRaumsperre(`@ki-pilot-budget:alarm:${raum}:${mandantId}`, async () => {
+        await hauptStore.setJSON(dedupKey, { am: new Date(jetztMs).toISOString(), art: "nachbewilligung" });
+      });
+    }
   } catch {
     /* Benachrichtigungsfehler blockieren niemals die Kundenanfrage. */
   }
@@ -240,13 +245,15 @@ async function pilotNachbewilligungBehandeln(req) {
 
   await pilotNachbewilligungAlarmSenden(hauptStore, s.bestand, mandantId, ergebnis.anfrage && ergebnis.anfrage.angefragtAm);
   await protokoll("ki-kosten", kennungPerson(s), "ok", "pilot-nachbewilligung: angefragt", { rolle }).catch(() => {});
-  const pilotBudget = kundenPilotBudgetAllowlist(
-    await pilotBudgetKundenSicht(hauptStore, { raum: s.bestand, mandantId }).catch(() => ({ istPilot: false })),
-  );
+  const pilotBudgetRes = await pilotBudgetKundenSicht(hauptStore, { raum: s.bestand, mandantId })
+    .catch(() => ({ ok: false, status: "lesefehler", istPilot: null }));
+  const pilotBudgetFehler = !pilotBudgetRes || pilotBudgetRes.ok === false;
+  const pilotBudget = pilotBudgetFehler ? null : kundenPilotBudgetAllowlist(pilotBudgetRes);
   return antwort({
     ok: true,
     anfrage: kundenPilotAnfrageAllowlist(ergebnis.anfrage),
     pilotBudget,
+    ...(pilotBudgetFehler ? { pilotBudgetFehler: true } : {}),
   }, 201);
 }
 
@@ -635,9 +642,12 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
       : null;
     const credits = kundenCreditStandAusBuchung(buchung, mandant, aktuellerMonat, storeStand);
     const mandantId = (typeof mandant.id === "string" && mandant.id) ? mandant.id : s.mandantId;
-    const pilotBudget = kundenPilotBudgetAllowlist(
-      await pilotBudgetKundenSicht(hauptStore, { raum: s.bestand, mandantId }).catch(() => ({ istPilot: false })),
-    );
+    const pilotBudgetRes = await pilotBudgetKundenSicht(hauptStore, { raum: s.bestand, mandantId })
+      .catch(() => ({ ok: false, status: "lesefehler", istPilot: null }));
+    if (!pilotBudgetRes || pilotBudgetRes.ok === false) {
+      return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    }
+    const pilotBudget = kundenPilotBudgetAllowlist(pilotBudgetRes);
     return antwort({ ...blaetter, kiAnbieterBereit, ...(credits ? { credits } : {}), pilotBudget });
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);

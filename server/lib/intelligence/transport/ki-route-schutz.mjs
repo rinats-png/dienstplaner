@@ -1,12 +1,17 @@
-import { sitzungsRaumTor } from "./loeschbuch.mjs";
-import { bestandLesenStreng, voruebergehend } from "./bestand.mjs";
-import { wirksameRolle, eigenerMandant } from "./rechte.mjs";
-import { rollenSitzungOhneFaktor } from "./betreiber-zweifaktor.mjs";
-import { sitzungBeenden } from "./sitzungen.mjs";
-import { kiBetriebsEntscheidung } from "./ki-steuerung.mjs";
-import { kiNotschalterGreift } from "./schalter.mjs";
-import { tarifZugriffPruefen } from "./tarif-weg.mjs";
-import { TARIF_FEHLERCODES } from "./tarifzugriff.mjs";
+import { sitzungsRaumTor } from "../../loeschbuch.mjs";
+import { bestandLesenStreng, voruebergehend } from "../../bestand.mjs";
+import { wirksameRolle, eigenerMandant } from "../../rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../../betreiber-zweifaktor.mjs";
+import { sitzungBeenden } from "../../sitzungen.mjs";
+import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
+import { kiNotschalterGreift } from "../../schalter.mjs";
+import { tarifZugriffPruefen } from "../../tarif-weg.mjs";
+import { TARIF_FEHLERCODES } from "../../tarifzugriff.mjs";
+import { pilotAktiv } from "../../paketstand-basis.mjs";
+import { pilotBudgetAktivPruefen } from "../monitoring/pilot-budget.mjs";
+import { kiBuchungAuswerten } from "../../intelligence-buchung.mjs";
+import { geminiKundenCreditStand } from "./gemini-status.mjs";
+import { laufenderTag } from "../../planfreigabe.mjs";
 
 /* ==========================================================================
    GEMEINSAMER ROUTENSCHUTZ FÜR INTELLIGENCE-ENDPUNKTE (W29-19 P2/P3)
@@ -29,6 +34,115 @@ export const KI_HINWEIS_CODES = Object.freeze({
   creditsErschoepft: "credits_erschoepft",
   limitErreicht: "limit_erreicht",
 });
+
+const PILOT_INTERN_LECK_RE = /(€|\bEUR\b|\beuro\b|mikroeuro|marge|finanzierung|global(?:es|en|er|e)?\s*(?:monats|betriebs|kosten)?limit|gesamt(?:betriebs)?limit|api-?budget)/i;
+
+/** Kundensicherer Sperrtext für Pilotbetriebe (ohne interne EUR-Werte oder globale Limits). */
+export function pilotFehlerText(pilotStatus) {
+  if (pilotStatus?.abgelaufen) {
+    return "Ihr 60-tägiger Pilotzeitraum ist beendet. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+  }
+  if (pilotStatus?.pausiert) {
+    return "Ihr KI-Pilotkontingent ist derzeit pausiert. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+  }
+  const hinweis = pilotStatus?.kundenStand?.erschoepfungsGrundKunde;
+  if (typeof hinweis === "string" && hinweis.trim() && !PILOT_INTERN_LECK_RE.test(hinweis)) {
+    return hinweis.trim();
+  }
+  return "Ihr verfügbares KI-Pilotkontingent ist ausgeschöpft. Regelbasierte Funktionen bleiben weiterhin vollständig nutzbar.";
+}
+
+function hatAktivenBezahltTarifRoute(mandant, monat) {
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) return false;
+  const aus = kiBuchungAuswerten(mandant, monat);
+  return aus.quelle === "preisgestaltung"
+    && Number.isSafeInteger(aus.creditsGesamt) && aus.creditsGesamt > 0
+    && Number.isSafeInteger(aus.budgetMikroEuro) && aus.budgetMikroEuro > 0;
+}
+
+/**
+ * BUG-4 & BUG-5 (BE-24): Gemeinsame fail-closed Sperrprüfung für alle KI-Routen.
+ * - Gibt `{ gesperrt: true }` zurück bei Lesefehlern/ungültigem Pilotdatensatz (`!ps || ps.ok !== true`).
+ * - Gibt `{ gesperrt: true }` zurück bei `mandantHatPilotOderHistorie && !hatAktivenBezahltTarif`
+ *   ohne aktiven Pilotbudget-Stand.
+ * - Bei abgeschlossenem Pilot und aktivem bezahltem Tarif gilt Vorrang des bezahlten Tarifs (BUG-2).
+ * @param {any} store
+ * @param {string} raum
+ * @param {any} mandant
+ * @param {string} [datum]
+ * @returns {Promise<{ gesperrt: boolean, istPilot: boolean, grund: string | null, pilotStatus: any }>}
+ */
+export async function istKiFuerMandantGesperrt(store, raum, mandant, datum = laufenderTag()) {
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant)) {
+    return { gesperrt: true, istPilot: false, grund: "mandant_ungueltig", pilotStatus: null };
+  }
+  const monat = String(datum || laufenderTag()).slice(0, 7);
+  const hatBezahlt = hatAktivenBezahltTarifRoute(mandant, monat);
+  const hatAktivPilot = pilotAktiv(mandant);
+  const pg = mandant.preisgestaltung;
+  const hatHistPilot = Boolean(pg && typeof pg === "object" && !Array.isArray(pg)
+    && Array.isArray(pg.pilotHistorie) && pg.pilotHistorie.length > 0);
+  const mandantPilotOderHist = hatAktivPilot || hatHistPilot;
+  const raumStr = typeof raum === "string" ? raum : "";
+  const mandantId = mandant.id !== undefined && mandant.id !== null ? String(mandant.id).trim() : "";
+  const istDemo = !raumStr || raumStr.startsWith("demo-") || mandant.demo === true;
+  const istPraxistest = raumStr.startsWith("pt-") || mandantId.startsWith("pt-");
+
+  if (!istDemo && !istPraxistest) {
+    if (mandantId && store && typeof store.get === "function") {
+      let ps = null;
+      try {
+        ps = await pilotBudgetAktivPruefen(store, { raum: raumStr, mandantId });
+      } catch {
+        ps = null;
+      }
+      if (!ps || ps.ok !== true) {
+        return {
+          gesperrt: true,
+          istPilot: Boolean(ps && ps.istPilot === true) || mandantPilotOderHist,
+          grund: (ps && typeof ps.fehler === "string" && ps.fehler) || "pilot_status_unlesbar",
+          pilotStatus: ps,
+        };
+      }
+      if (ps.istPilot === true && !(hatBezahlt && !hatAktivPilot)) {
+        return {
+          gesperrt: ps.aktiv !== true,
+          istPilot: true,
+          grund: ps.aktiv === true ? null : (ps.status || "pilot_gesperrt"),
+          pilotStatus: ps,
+        };
+      }
+      if (ps.istPilot === false && mandantPilotOderHist && !hatBezahlt) {
+        return {
+          gesperrt: true,
+          istPilot: true,
+          grund: "pilot_budget_fehlt",
+          pilotStatus: ps,
+        };
+      }
+    } else if (mandantPilotOderHist && !hatBezahlt) {
+      return {
+        gesperrt: true,
+        istPilot: true,
+        grund: "pilot_status_unlesbar",
+        pilotStatus: null,
+      };
+    }
+  }
+
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return { gesperrt: false, istPilot: false, grund: null, pilotStatus: null };
+  if (b.gesperrt) return { gesperrt: true, istPilot: false, grund: "credits_erschoepft", pilotStatus: null };
+  if (b.quelle === "preisgestaltung") return { gesperrt: false, istPilot: false, grund: null, pilotStatus: null };
+  const stand = geminiKundenCreditStand(b.standEingabe);
+  const gesperrt = !stand || stand.gesperrt === true;
+  return {
+    gesperrt,
+    istPilot: false,
+    grund: gesperrt ? "credits_erschoepft" : null,
+    pilotStatus: null,
+  };
+}
 
 /** @type {Set<string>} */
 const ERLAUBTE_HINWEIS_CODES = new Set(Object.values(KI_HINWEIS_CODES));

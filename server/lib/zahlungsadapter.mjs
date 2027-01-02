@@ -237,7 +237,56 @@ export const RUECKLASTSCHRIFT_R_CODES = Object.freeze([
 ]);
 
 const BASIS_R_CODES = new Set(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
-export const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD06", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
+export const MANDAT_PRUEFEN_CODES = new Set([
+  "AC01",
+  "AC04",
+  "AC06",
+  "AC13",
+  "AG01",
+  "MD01",
+  "MD02",
+  "MD06",
+  "MD07",
+  "MS02",
+  "RR01",
+  "RR02",
+  "RR03",
+  "RR04",
+  "SL01",
+]);
+export const MANDAT_EXPLIZIT_WIDERRUF_CODES = Object.freeze(["MD01", "MD06", "SL01"]);
+const MANDAT_EXPLIZIT_WIDERRUF_SET = new Set(MANDAT_EXPLIZIT_WIDERRUF_CODES);
+export const MANDAT_SPERR_GRUENDE_ALLE = Object.freeze({
+  AC01: "kontonummer_oder_iban_fehlerhaft",
+  AC04: "konto_aufgeloest",
+  AC06: "konto_gesperrt",
+  AC13: "schuldnerkontotyp_ungueltig",
+  AG01: "transaktion_fuer_konto_unzulaessig",
+  MD01: "mandat_fehlt_oder_widerrufen",
+  MD02: "mandatsdaten_unvollstaendig_oder_fehlerhaft",
+  MD06: "erstattung_durch_zahler",
+  MD07: "kunde_verstorben",
+  MS02: "ablehnung_durch_zahler",
+  RR01: "regulatorischer_grund_kontodaten_fehlen",
+  RR02: "regulatorischer_grund_name_oder_anschrift_fehlt",
+  RR03: "regulatorischer_grund_glaeubiger_daten_fehlen",
+  RR04: "regulatorischer_grund",
+  SL01: "spezifischer_dienst_mandat_sperren",
+});
+
+/**
+ * Liefert den Zielstatus für ein persistentes SEPA-Mandat anhand des R-Codes.
+ * Explizite Widerrufe/Erstattungsforderungen (`MD01`, `MD06`, `SL01`) führen zu
+ * `"widerrufen"`, alle übrigen mandatsrelevanten R-Codes zu `"ausgesetzt"`.
+ * @param {unknown} rCode
+ * @returns {"widerrufen" | "ausgesetzt" | null}
+ */
+export function mandatZielStatusFuerRCode(rCode) {
+  if (typeof rCode !== "string") return null;
+  const norm = rCode.trim().toUpperCase();
+  if (!MANDAT_PRUEFEN_CODES.has(norm)) return null;
+  return MANDAT_EXPLIZIT_WIDERRUF_SET.has(norm) ? "widerrufen" : "ausgesetzt";
+}
 
 export const ZUORDNUNG_ARTEN = Object.freeze([
   "exakt",
@@ -802,11 +851,18 @@ function istMusterGlaeubigerId(gid) {
 
 /**
  * Prüft sämtliche Voraussetzungen für einen echten Zahlungsbetrieb strikt
- * fail-closed (harte Code-Sperren + echte Betreiber-Bankdaten + echte PSP-Zugangsdaten).
+ * fail-closed (harte Code-Sperren + echte Betreiber-Bankdaten + kanalabhängige
+ * Transport-Zugangsdaten). Für Direktbank (`bank` / GRENKE `pain.008`) sowie
+ * `rechnung`/`ueberweisung` werden keine PSP-Zugangsdaten verlangt.
  * Gibt ausschließlich Booleans und feste Blocker-Codes zurück — niemals Secrets, IBANs oder URLs.
  * @param {{
+ *   bevorzugterKanal?: string,
+ *   verfahren?: string,
  *   betreiber?: Record<string, any> | null,
  *   psp?: Record<string, any> | null,
+ *   bankProfil?: Record<string, any> | null,
+ *   bank?: Record<string, any> | null,
+ *   bankAdapter?: Record<string, any> | null,
  *   synthetischeIbans?: Iterable<string>,
  * }} [konfig]
  */
@@ -814,6 +870,13 @@ export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
   const cfg = istObjekt(konfig) ? konfig : {};
   const bt = istObjekt(cfg.betreiber) ? cfg.betreiber : {};
   const psp = istObjekt(cfg.psp) ? cfg.psp : {};
+  const rohKanal = typeof cfg.bevorzugterKanal === "string" ? cfg.bevorzugterKanal.trim().toLowerCase() : "";
+  const rohVerfahren = typeof cfg.verfahren === "string" ? cfg.verfahren.trim().toLowerCase() : "";
+  const kanal = (rohKanal === "bank" || rohKanal === "rechnung" || rohKanal === "ueberweisung" || rohKanal === "psp")
+    ? rohKanal
+    : ((rohVerfahren === "rechnung" || rohVerfahren === "ueberweisung") ? rohVerfahren : "psp");
+  const pspErforderlich = kanal === "psp";
+  const glaeubigerErforderlich = kanal === "psp" || kanal === "bank" || rohVerfahren === "sepa_lastschrift";
   const synthSet = new Set(BEKANNTE_TEST_IBANS);
   if (cfg.synthetischeIbans && typeof cfg.synthetischeIbans[Symbol.iterator] === "function") {
     for (const x of cfg.synthetischeIbans) {
@@ -847,56 +910,81 @@ export function liveZahlungVoraussetzungenPruefen(konfig = {}) {
 
   const btGid = glaeubigerIdNormalisieren(bt.glaeubigerId ?? bt.glaubigerId);
   const gidEcht = Boolean(btGid && !istMusterGlaeubigerId(btGid));
-  if (!gidEcht) blocker.push("BETREIBER_GLAEUBIGER_ID_MUSTER_ODER_UNGUELTIG");
+  if (glaeubigerErforderlich && !gidEcht) blocker.push("BETREIBER_GLAEUBIGER_ID_MUSTER_ODER_UNGUELTIG");
 
-  const betreiberBankBereit = gegruendet && firmaEcht && ibanEcht && bicEcht && gidEcht;
+  const betreiberBankBereit = gegruendet && firmaEcht && ibanEcht && bicEcht && (!glaeubigerErforderlich || gidEcht);
 
-  let urlEcht = false;
-  if (typeof psp.basisUrl === "string" && psp.basisUrl.trim() && !STEUERZEICHEN_RE.test(psp.basisUrl)) {
-    try {
-      const parsed = new URL(psp.basisUrl.trim());
-      const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
-      urlEcht = parsed.protocol === "https:"
-        && !parsed.username
-        && !parsed.password
-        && !parsed.search
-        && !parsed.hash
-        && Boolean(host)
-        && !PLATZHALTER_HOST_RE.test(host)
-        && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
-        && !host.includes(":");
-    } catch {
-      urlEcht = false;
+  let pspBereit = false;
+  if (pspErforderlich) {
+    let urlEcht = false;
+    if (typeof psp.basisUrl === "string" && psp.basisUrl.trim() && !STEUERZEICHEN_RE.test(psp.basisUrl)) {
+      try {
+        const parsed = new URL(psp.basisUrl.trim());
+        const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
+        urlEcht = parsed.protocol === "https:"
+          && !parsed.username
+          && !parsed.password
+          && !parsed.search
+          && !parsed.hash
+          && Boolean(host)
+          && !PLATZHALTER_HOST_RE.test(host)
+          && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)
+          && !host.includes(":");
+      } catch {
+        urlEcht = false;
+      }
+    }
+    if (!urlEcht) blocker.push("PSP_URL_PLATZHALTER_ODER_UNGUELTIG");
+
+    const apiEcht = !istSynthetischesGeheimnis(psp.apiSchluessel, 24);
+    if (!apiEcht) blocker.push("PSP_API_SCHLUESSEL_SYNTHETISCH_ODER_SCHWACH");
+
+    const hookEcht = !istSynthetischesGeheimnis(psp.webhookGeheimnis, 24);
+    if (!hookEcht) blocker.push("PSP_WEBHOOK_GEHEIMNIS_SYNTHETISCH_ODER_SCHWACH");
+
+    const getrennteSchluessel = typeof psp.apiSchluessel === "string"
+      && typeof psp.webhookGeheimnis === "string"
+      && psp.apiSchluessel.trim() !== ""
+      && psp.apiSchluessel.trim() === psp.webhookGeheimnis.trim();
+    if (getrennteSchluessel) blocker.push("PSP_SCHLUESSEL_IDENTISCH");
+
+    pspBereit = urlEcht && apiEcht && hookEcht && !getrennteSchluessel;
+  }
+
+  let bankBereit = true;
+  if (kanal === "bank") {
+    const bp = istObjekt(cfg.bankProfil) ? cfg.bankProfil : (istObjekt(cfg.bank) ? cfg.bank : null);
+    if (bp) {
+      const bestaetigt = bp.unbestaetigt === false;
+      const liveZulaessig = bp.liveZulaessig === true;
+      if (!bestaetigt) blocker.push("BANK_PROFIL_UNBESTAETIGT");
+      if (!liveZulaessig) blocker.push("BANK_PROFIL_LIVE_NICHT_ZULAESSIG");
+      bankBereit = bestaetigt && liveZulaessig;
+    } else if (istObjekt(cfg.bankAdapter) && cfg.bankAdapter.einsatzbereit === true) {
+      bankBereit = true;
+    } else {
+      blocker.push("BANK_PROFIL_UNBESTAETIGT");
+      bankBereit = false;
     }
   }
-  if (!urlEcht) blocker.push("PSP_URL_PLATZHALTER_ODER_UNGUELTIG");
 
-  const apiEcht = !istSynthetischesGeheimnis(psp.apiSchluessel, 24);
-  if (!apiEcht) blocker.push("PSP_API_SCHLUESSEL_SYNTHETISCH_ODER_SCHWACH");
-
-  const hookEcht = !istSynthetischesGeheimnis(psp.webhookGeheimnis, 24);
-  if (!hookEcht) blocker.push("PSP_WEBHOOK_GEHEIMNIS_SYNTHETISCH_ODER_SCHWACH");
-
-  const getrennteSchluessel = typeof psp.apiSchluessel === "string"
-    && typeof psp.webhookGeheimnis === "string"
-    && psp.apiSchluessel.trim() !== ""
-    && psp.apiSchluessel.trim() === psp.webhookGeheimnis.trim();
-  if (getrennteSchluessel) blocker.push("PSP_SCHLUESSEL_IDENTISCH");
-
-  const pspBereit = urlEcht && apiEcht && hookEcht && !getrennteSchluessel;
+  const transportBereit = pspErforderlich ? pspBereit : (kanal === "bank" ? bankBereit : true);
   const bereitFuerLive = Boolean(liveFrei)
     && Boolean(buchungFrei)
     && betreiberBankBereit
-    && pspBereit
+    && transportBereit
     && blocker.length === 0;
 
   return Object.freeze({
     ok: bereitFuerLive,
     bereitFuerLive,
+    kanal,
+    pspErforderlich,
     liveZahlungFreigegeben: liveFrei,
     buchungAktiv: buchungFrei,
     betreiberBankBereit,
     pspBereit,
+    bankBereit: kanal === "bank" ? bankBereit : false,
     code: bereitFuerLive ? "LIVE_BEREIT" : ADAPTER_FEHLERCODES.LIVE_GESPERRT,
     blocker: Object.freeze(blocker),
   });

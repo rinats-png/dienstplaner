@@ -209,12 +209,24 @@ const datumGueltigIso = (tag) => {
   return d.getUTCFullYear() === j && d.getUTCMonth() === m - 1 && d.getUTCDate() === t;
 };
 
+function hatAktivenBezahltTarifLokal(mandant, monat = null) {
+  if (!istObjekt(mandant)) return false;
+  const zielMonat = typeof monat === "string" && MUSTER_MONAT.test(monat) ? monat : berlinMonatAusMs(Date.now());
+  const aus = kiBuchungAuswerten(mandant, zielMonat);
+  if (aus.quelle === "preisgestaltung") {
+    return Number.isSafeInteger(aus.creditsGesamt) && aus.creditsGesamt > 0
+      && Number.isSafeInteger(aus.budgetMikroEuro) && aus.budgetMikroEuro > 0;
+  }
+  return false;
+}
+
 /**
  * Klassifiziert einen Betrieb strikt und konservativ (`kunde` als Fail-Closed-Standard).
  * @param {any} mandant
+ * @param {string | null} [monat]
  * @returns {"kunde"|"pilot"|"test"|"demo"|"entwicklung"}
  */
-export function ermittleKategorie(mandant) {
+export function ermittleKategorie(mandant, monat = null) {
   if (!istObjekt(mandant)) return "kunde";
   let explizitKunde = false;
   for (const feld of [mandant.kategorie, mandant.mandantTyp, mandant.typ]) {
@@ -233,12 +245,18 @@ export function ermittleKategorie(mandant) {
     ? mandant.id.trim()
     : (typeof mandant.mandantId === "string" ? mandant.mandantId.trim() : "");
   if (idRoh && PRAXISTEST_MANDANT_PRAEFIX_RE.test(idRoh)) return "test";
-  if (explizitKunde) return "kunde";
   if (mandant.istEntwicklung === true || mandant.entwicklungsbetrieb === true) return "entwicklung";
-  if (mandant.istDemo === true || mandant.demobetrieb === true) return "demo";
+  if (mandant.istDemo === true || mandant.demobetrieb === true || mandant.demo === true) return "demo";
   if (mandant.istTest === true) return "test";
-  if (mandant.istPilot === true || mandant.pilotbetrieb === true || mandant.pilot === true) return "pilot";
   if (mandant.testbetrieb === true) return "test";
+  if (mandant.istPilot === true || mandant.pilotbetrieb === true || mandant.pilot === true) return "pilot";
+  const hatPgPilot = istObjekt(mandant.preisgestaltung)
+    && istObjekt(mandant.preisgestaltung.pilot)
+    && datumGueltigIso(mandant.preisgestaltung.pilot.seit)
+    && typeof mandant.preisgestaltung.pilot.von === "string" && mandant.preisgestaltung.pilot.von.trim() !== ""
+    && typeof mandant.preisgestaltung.pilot.grund === "string" && mandant.preisgestaltung.pilot.grund.trim() !== "";
+  if (hatPgPilot && !hatAktivenBezahltTarifLokal(mandant, monat)) return "pilot";
+  if (explizitKunde) return "kunde";
   return "kunde";
 }
 

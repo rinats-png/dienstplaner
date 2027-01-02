@@ -31,9 +31,13 @@ import { betreiberPflicht, betreiberFaktorFrisch } from "../lib/betreiber-zweifa
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES } from "../lib/zahlungsadapter.mjs";
+import { auditDetailsBereinigen, MANDAT_PRUEFEN_CODES, mandatZielStatusFuerRCode } from "../lib/zahlungsadapter.mjs";
 import { istFreigegeben } from "../lib/betreiber-freigaben-leser.mjs";
 import { unterRaumsperre, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "../lib/raumsperre.mjs";
+import { bestandLesenStreng } from "../lib/bestand.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import {
   qaBetreiberRaum,
   qaRaumMandanten,
@@ -42,11 +46,11 @@ import {
   istEinzelRaum,
   brauchtEinzelRaumPruefung,
 } from "../lib/qa-raum.mjs";
-import { zahlungLesen } from "./zahlungsstatus.mjs";
+import { zahlungLesen, ruecklastschriftAusBankEreignisBuchen } from "./zahlungsstatus.mjs";
 import { iso20022XmlParsen } from "../lib/bank/iso20022-leser.mjs";
 import { bankKonfigAusUmgebung } from "../lib/bank/bank-konfig.mjs";
 import { GRENKE_BANK_PROFIL, protokollNameNormalisieren, grenkeProfilStatusLesen } from "../lib/bank/grenke-profil.mjs";
-import { bankTreiberVertragPruefen } from "../lib/bank/bank-schnittstelle.mjs";
+import { bankTreiberVertragPruefen, erzeugeBankSchnittstelle } from "../lib/bank/bank-schnittstelle.mjs";
 import {
   bankSidecarKonfigAusUmgebung,
   erzeugeBankSidecarTreiberAusUmgebung,
@@ -59,9 +63,27 @@ import {
   rCodeNormalisieren,
 } from "../lib/bank/bank-abgleich.mjs";
 import { csvKontoauszugParsen } from "../lib/bank/csv-kontoauszug-leser.mjs";
-import { rechnungSaldoBerechnen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
+import { rechnungSaldoBerechnen, zustandErstellen } from "../lib/abrechnung/korrektur-mahnwesen.mjs";
 import { kanonischenAbrechnungZustandLaden } from "../lib/abrechnung/rechnungen-bruecke.mjs";
-import { mandatAusRuecklastschriftAktualisieren, mandatRechnungsStatusZusammenfassen } from "../lib/sepa-mandat-ablage.mjs";
+import {
+  sepaSammelEinzugErstellen,
+  vorankuendigungFristPruefen,
+} from "../lib/sepa-mandat.mjs";
+import {
+  SEPA_ABLAGE_FEHLERCODES,
+  mandatInAblageAnlegen,
+  mandatInAblageStatusWechseln,
+  mandatAusAblageLesen,
+  mandateFuerMandantLesen,
+  mandatNutzungVermerken,
+  mandatAusRuecklastschriftAktualisieren,
+  vorankuendigungInAblageAnlegen,
+  vorankuendigungInAblageStatusWechseln,
+  vorankuendigungenFuerMandantLesen,
+  mandatRechnungsStatusZusammenfassen,
+  ibanReferenzAufloesen,
+  zahlungsartFallbackHinweisFuerMandat,
+} from "../lib/sepa-mandat-ablage.mjs";
 import { ABRECHNUNG_ZUSTAND_SPERRE } from "./abrechnung.mjs";
 
 /**
@@ -92,6 +114,12 @@ export const BANK_ABGLEICH_PFADE = Object.freeze([
   "/api/bank-abgleich/import",
   "/api/bank-abgleich/klaeren",
   "/api/bank-abgleich/status",
+  "/api/bank-abgleich/mandate",
+  "/api/bank-abgleich/mandate/detail",
+  "/api/bank-abgleich/mandate/status",
+  "/api/bank-abgleich/vorankuendigungen",
+  "/api/bank-abgleich/vorankuendigungen/status",
+  "/api/bank-abgleich/einreichung",
 ]);
 
 export const BANK_FORMATE = Object.freeze([
@@ -1662,6 +1690,166 @@ async function standardRechnungenLesen(store, stichtagRoh) {
   return zusammengefuehrt;
 }
 
+function httpStatusFuerSepaAblageCode(code) {
+  if (
+    code === SEPA_ABLAGE_FEHLERCODES.STORE_FEHLT
+    || code === SEPA_ABLAGE_FEHLERCODES.STORE_BESCHAEDIGT
+    || code === SEPA_ABLAGE_FEHLERCODES.IBAN_REFERENZ_NICHT_VERFUEGBAR
+  ) return 503;
+  if (
+    code === SEPA_ABLAGE_FEHLERCODES.MANDAT_NICHT_GEFUNDEN
+    || code === SEPA_ABLAGE_FEHLERCODES.VORANKUENDIGUNG_NICHT_GEFUNDEN
+  ) return 404;
+  if (
+    code === SEPA_ABLAGE_FEHLERCODES.MANDAT_MANDANT_KONFLIKT
+    || code === SEPA_ABLAGE_FEHLERCODES.MANDAT_VERTRAG_KONFLIKT
+    || code === SEPA_ABLAGE_FEHLERCODES.MANDAT_ROLLE_VERBOTEN
+    || code === SEPA_ABLAGE_FEHLERCODES.ECHTE_BANKDATEN_GESPERRT
+    || code === SEPA_ABLAGE_FEHLERCODES.LIVE_GESPERRT
+  ) return 403;
+  if (
+    code === SEPA_ABLAGE_FEHLERCODES.MANDAT_BEREITS_VORHANDEN
+    || code === SEPA_ABLAGE_FEHLERCODES.IDEMPOTENZ_KONFLIKT
+    || code === SEPA_ABLAGE_FEHLERCODES.MANDAT_VERSION_KONFLIKT
+    || code === SEPA_ABLAGE_FEHLERCODES.MANDAT_STATUS_UNGUELTIG
+    || code === SEPA_ABLAGE_FEHLERCODES.MANDAT_NICHT_AKTIV
+    || code === SEPA_ABLAGE_FEHLERCODES.VORANKUENDIGUNG_STATUS_UNGUELTIG
+    || code === SEPA_ABLAGE_FEHLERCODES.VORANKUENDIGUNG_ABSTIMMUNG_ERFORDERLICH
+  ) return 409;
+  return 422;
+}
+
+/**
+ * Bestimmt den Zahlungskanal je Rechnung (`rechnung`, `ueberweisung`,
+ * `sepa_lastschrift` über GRENKE/Direktbank bzw. PSP).
+ * @param {Record<string, any> | null | undefined} rechnung
+ * @param {Record<string, any>} [deps]
+ */
+export function zahlungskanalFuerRechnung(rechnung, deps = {}) {
+  const roh = rechnung && typeof rechnung === "object"
+    ? String(rechnung.zahlungsart || rechnung.anbieter || "").trim().toLowerCase()
+    : "";
+  if (roh === "rechnung") {
+    return { zahlungsart: "rechnung", kanal: "rechnung", anbieter: "rechnung", sepaErforderlich: false };
+  }
+  if (roh === "ueberweisung") {
+    return { zahlungsart: "ueberweisung", kanal: "ueberweisung", anbieter: "ueberweisung", sepaErforderlich: false };
+  }
+  const bevorzugt = deps && typeof deps.bevorzugterKanal === "string" ? deps.bevorzugterKanal.trim().toLowerCase() : "bank";
+  if (bevorzugt === "psp") {
+    return { zahlungsart: "sepa_lastschrift", kanal: "psp", anbieter: "psp", sepaErforderlich: true };
+  }
+  return { zahlungsart: "sepa_lastschrift", kanal: "bank", anbieter: "GRENKE Business", sepaErforderlich: true };
+}
+
+async function zahlungsartFallbackInAbrechnungVermerken(store, { mandantId, mandatReferenz, mandatStatus, grund, jetzt, akteur }) {
+  const fallback = zahlungsartFallbackHinweisFuerMandat(mandatStatus, grund);
+  if (!fallback) return null;
+  const tag = datumKurz(jetzt) || jetzt.slice(0, 10);
+  await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, async () => {
+    let roh;
+    try {
+      roh = await store.get(ABRECHNUNG_ZUSTAND_KEY, { type: "json" });
+    } catch {
+      return;
+    }
+    const val = abrechnungZustandValidieren(roh);
+    if (!val.ok || !val.vorhanden) return;
+    const eid = `mndt-fallback:${mandantId}:${mandatReferenz}:${mandatStatus}:${tag}`;
+    if (val.zustand.ereignisIds.includes(eid)) return;
+    const eintrag = auditDetailsBereinigen({
+      datum: tag,
+      ereignisId: eid,
+      aktion: "zahlungsart_fallback_hinweis",
+      mandantId,
+      mandatReferenz,
+      mandatStatus,
+      zahlungsartEmpfehlung: fallback.zahlungsart,
+      preisUnveraendert: true,
+      grund: fallback.grund || mandatStatus,
+      akteur,
+    });
+    const neu = zustandErstellen({
+      ...val.zustand,
+      ereignisIds: [...val.zustand.ereignisIds, eid],
+      audit: [...val.zustand.audit, { id: `wr06-aud-${val.zustand.audit.length + 1}`, zeit: tag, ...eintrag }],
+      historie: [...(Array.isArray(val.zustand.historie) ? val.zustand.historie : []), { id: `wr06-his-${(val.zustand.historie || []).length + 1}`, ...eintrag }],
+    });
+    await store.setJSON(ABRECHNUNG_ZUSTAND_KEY, neu);
+  }).catch(() => {});
+  return fallback;
+}
+
+async function zahlungZustandAusAbgleichSpiegeln(store, { zahlungen = [], ruecklastschriften = [], jetzt, akteur }) {
+  if (zahlungen.length === 0 && ruecklastschriften.length === 0) return { ok: true, anzahl: 0 };
+  let zDepot;
+  try {
+    zDepot = await zahlungLesen(store);
+  } catch {
+    return { ok: false, anzahl: 0 };
+  }
+  const liste = Array.isArray(zDepot && zDepot.rechnungen) ? zDepot.rechnungen : [];
+  if (liste.length === 0) return { ok: true, anzahl: 0 };
+  const byId = new Map(liste.map((r) => [String(r.id), r]));
+  let anzahl = 0;
+  for (const z of zahlungen) {
+    const r = byId.get(String(z.rechnungId || ""));
+    if (!r || !r.mandantId) continue;
+    const erg = await ruecklastschriftAusBankEreignisBuchen(store, {
+      ereignisId: String(z.ereignisId || `bank-ze:${r.id}:${z.datum}:${z.betragCent}`),
+      mandantId: r.mandantId,
+      rechnungsNummer: r.rechnungsNummer,
+      typ: "bezahlt",
+      datum: datumKurz(z.datum) || jetzt.slice(0, 10),
+      betragCent: Number.isSafeInteger(z.betragCent) ? z.betragCent : undefined,
+      hinweis: z.notiz || "Aus Bankabgleich übernommen",
+    }, { jetztIso: jetzt, urheber: akteur, nurZahlungZustand: true });
+    if (erg && erg.ok && !erg.idempotent) anzahl += 1;
+  }
+  for (const rl of ruecklastschriften) {
+    const r = byId.get(String(rl.rechnungId || ""));
+    if (!r || !r.mandantId) continue;
+    const normCode = rCodeNormalisieren(rl.rohCode || rl.rCode || rl.grundcode || rl.rsnCd);
+    const erg = await ruecklastschriftAusBankEreignisBuchen(store, {
+      ereignisId: String(rl.ereignisId || `bank-rl:${r.id}:${rl.datum}:${normCode.rCode}`),
+      mandantId: r.mandantId,
+      rechnungsNummer: r.rechnungsNummer,
+      typ: "ruecklastschrift",
+      datum: datumKurz(rl.datum) || jetzt.slice(0, 10),
+      grundcode: normCode.rCode,
+      betragCent: Number.isSafeInteger(rl.betragCent) ? rl.betragCent : undefined,
+      gebuehrCent: Number.isSafeInteger(rl.gebuehrenCent) ? rl.gebuehrenCent : (Number.isSafeInteger(rl.gebuehrCent) ? rl.gebuehrCent : 0),
+      hinweis: rl.hinweis || rl.addtlInf || "",
+    }, { jetztIso: jetzt, urheber: akteur, nurZahlungZustand: true });
+    if (erg && erg.ok && !erg.idempotent) anzahl += 1;
+  }
+  return { ok: true, anzahl };
+}
+
+function bankSchnittstelleAufloesen(deps, store, modus, jetzt) {
+  if (istObjekt(deps.bankSchnittstelle)) return deps.bankSchnittstelle;
+  const profil = istObjekt(deps.profil) ? deps.profil : GRENKE_BANK_PROFIL;
+  const env = istObjekt(deps.sidecarEnv) ? deps.sidecarEnv : process.env;
+  const treiber = istObjekt(deps.sidecarTreiber)
+    ? deps.sidecarTreiber
+    : erzeugeBankSidecarTreiberAusUmgebung(env, { profil, modus });
+  return erzeugeBankSchnittstelle({
+    profil,
+    treiber,
+    modus,
+    store,
+    jetzt: () => jetzt,
+  });
+}
+
+function pfadErlaubtFuerLeitungLesen(pfad, methode) {
+  return methode === "GET" && (
+    pfad === "/api/bank-abgleich/mandate"
+    || pfad === "/api/bank-abgleich/mandate/detail"
+    || pfad === "/api/bank-abgleich/vorankuendigungen"
+  );
+}
+
 export function erzeugeBankAbgleichHandler(deps = {}) {
   const sitzungLesenFn = typeof deps.sitzungLesenFn === "function" ? deps.sitzungLesenFn : arbeitssitzungLesen;
   const sitzungBeendenFn = typeof deps.sitzungBeendenFn === "function" ? deps.sitzungBeendenFn : sitzungBeenden;
@@ -1702,9 +1890,19 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
 
     if (!PFAD_MENGE.has(pfad)) return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
 
-    const istGetRoute = pfad === "/api/bank-abgleich/uebersicht" || pfad === "/api/bank-abgleich/status";
-    if (istGetRoute && methode !== "GET") return methodenFehler("GET");
-    if (!istGetRoute && methode !== "POST") return methodenFehler("POST");
+    const istGetRoute = pfad === "/api/bank-abgleich/uebersicht"
+      || pfad === "/api/bank-abgleich/status"
+      || (pfad === "/api/bank-abgleich/mandate" && methode === "GET")
+      || pfad === "/api/bank-abgleich/mandate/detail"
+      || (pfad === "/api/bank-abgleich/vorankuendigungen" && methode === "GET");
+    const istGetOderPost = pfad === "/api/bank-abgleich/mandate" || pfad === "/api/bank-abgleich/vorankuendigungen";
+    if (istGetOderPost) {
+      if (methode !== "GET" && methode !== "POST") return methodenFehler("GET, POST");
+    } else if (istGetRoute && methode !== "GET") {
+      return methodenFehler("GET");
+    } else if (!istGetRoute && methode !== "POST") {
+      return methodenFehler("POST");
+    }
 
     if (methode === "POST" && !herkunftFn(req)) {
       return fehler(403, "HERKUNFT", "Diese Anfrage kommt nicht von der Anwendung.");
@@ -1718,10 +1916,33 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       if (s.demo === true || s.support === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
         return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
       }
+      let istLeitungLeser = false;
+      let leitungMandantId = null;
+      let leitungRaum = null;
       if (s.rolle !== "betreiber") {
-        return fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.");
-      }
-      if (betreiberPflichtFn() && s.zweifaktor !== true) {
+        if (!pfadErlaubtFuerLeitungLesen(pfad, methode) || !sitzungsRolleBekannt(s.rolle)) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Nur für den Betreiber.");
+        }
+        const tor = await sitzungsRaumTor(store, s);
+        if (tor) return tor;
+        const gelesen = await bestandLesenStreng(store, s.bestand);
+        const bestand = gelesen && gelesen.bestand;
+        const m = bestand ? eigenerMandant(bestand, s) : null;
+        if (!m) return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
+        const rolle = wirksameRolle(s, bestand);
+        if (rollenSitzungOhneFaktor(s, rolle)) {
+          await sitzungBeendenFn(merkmalAusFn(req));
+          return fehler(401, "ZWEIFAKTOR_PFLICHT", "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", {
+            zweifaktor: "neu-anmelden",
+          });
+        }
+        if (rolle !== "leitung" || !s.mandantId) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
+        }
+        istLeitungLeser = true;
+        leitungMandantId = String(s.mandantId);
+        leitungRaum = String(s.bestand);
+      } else if (betreiberPflichtFn() && s.zweifaktor !== true) {
         await sitzungBeendenFn(merkmalAusFn(req));
         return fehler(401, "ZWEIFAKTOR_PFLICHT", "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", {
           zweifaktor: "neu-anmelden",
@@ -1732,7 +1953,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       const b = await bremseFn(methode === "GET" ? "lesen" : "schreiben", k);
       if (!b || !b.frei) return zuVielAntwort(b ? b.wartet : 60);
 
-      const qaRaum = qaBetreiberRaum(s);
+      const qaRaum = istLeitungLeser ? null : qaBetreiberRaum(s);
       if (qaRaum && methode === "POST") {
         return fehler(
           403,
@@ -1744,6 +1965,142 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
       const jetzt = zeitAusDeps(deps);
       const heuteTag = datumKurz(jetzt);
       const akteur = akteurHash(s);
+
+      if (pfad === "/api/bank-abgleich/mandate" && methode === "GET") {
+        const paramMandant = (url.searchParams.get("mandantId") || "").trim();
+        const paramRaum = (url.searchParams.get("raum") || "").trim();
+        const paramVertrag = (url.searchParams.get("vertragId") || "").trim();
+        const paramStatus = (url.searchParams.get("status") || "").trim();
+        const zielMandant = istLeitungLeser ? leitungMandantId : paramMandant;
+        const zielRaum = istLeitungLeser ? leitungRaum : (qaRaum || paramRaum || "standard");
+        if (istLeitungLeser && paramMandant && paramMandant !== leitungMandantId) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Mandanten nicht erlaubt.");
+        }
+        if (istLeitungLeser && paramRaum && paramRaum !== leitungRaum) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Datenraum nicht erlaubt.");
+        }
+        if (qaRaum && paramRaum && paramRaum !== qaRaum) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Datenraum nicht erlaubt.");
+        }
+        if (!zielMandant) {
+          return fehler(400, "MANDANT_FEHLT", "Bitte mandantId angeben.");
+        }
+        if (qaRaum) {
+          const qaMandanten = await qaRaumMandanten(store, qaRaum);
+          if (!qaMandanten.has(zielMandant)) {
+            return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Mandanten nicht erlaubt.");
+          }
+        }
+        const erg = await mandateFuerMandantLesen(store, {
+          raum: zielRaum,
+          mandantId: zielMandant,
+          ...(paramVertrag ? { vertragId: paramVertrag } : {}),
+          ...(paramStatus ? { status: paramStatus } : {}),
+        });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        const mandate = erg.mandate.map((m) => ({
+          ...m,
+          zahlungsartFallback: zahlungsartFallbackHinweisFuerMandat(m.status, m.widerrufsGrund || m.aussetzungsGrund || null),
+        }));
+        return jsonAntwort({
+          ok: true,
+          stand: jetzt,
+          raum: zielRaum,
+          mandantId: zielMandant,
+          mandate,
+          sperren: sperrenStand(),
+        });
+      }
+
+      if (pfad === "/api/bank-abgleich/mandate/detail" && methode === "GET") {
+        const paramMandant = (url.searchParams.get("mandantId") || "").trim();
+        const paramRaum = (url.searchParams.get("raum") || "").trim();
+        const mandatReferenz = (url.searchParams.get("mandatReferenz") || "").trim();
+        const paramVertrag = (url.searchParams.get("vertragId") || "").trim();
+        const zielMandant = istLeitungLeser ? leitungMandantId : paramMandant;
+        const zielRaum = istLeitungLeser ? leitungRaum : (qaRaum || paramRaum || "standard");
+        if (istLeitungLeser && ((paramMandant && paramMandant !== leitungMandantId) || (paramRaum && paramRaum !== leitungRaum))) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Mandanten oder Raum nicht erlaubt.");
+        }
+        if (qaRaum && paramRaum && paramRaum !== qaRaum) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Datenraum nicht erlaubt.");
+        }
+        if (!zielMandant || !mandatReferenz) {
+          return fehler(400, "EINGABE_UNGUELTIG", "mandantId und mandatReferenz sind erforderlich.");
+        }
+        if (qaRaum) {
+          const qaMandanten = await qaRaumMandanten(store, qaRaum);
+          if (!qaMandanten.has(zielMandant)) {
+            return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Mandanten nicht erlaubt.");
+          }
+        }
+        const erg = await mandatAusAblageLesen(store, {
+          raum: zielRaum,
+          mandantId: zielMandant,
+          mandatReferenz,
+          ...(paramVertrag ? { vertragId: paramVertrag } : {}),
+        });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        const pnRes = await vorankuendigungenFuerMandantLesen(store, {
+          raum: zielRaum,
+          mandantId: zielMandant,
+          mandatReferenz,
+        });
+        return jsonAntwort({
+          ok: true,
+          stand: jetzt,
+          mandat: {
+            ...erg.mandat,
+            zahlungsartFallback: zahlungsartFallbackHinweisFuerMandat(
+              erg.mandat.status,
+              erg.mandat.widerrufsGrund || erg.mandat.aussetzungsGrund || null,
+            ),
+          },
+          preNotifications: pnRes.ok ? pnRes.preNotifications : [],
+          sperren: sperrenStand(),
+        });
+      }
+
+      if (pfad === "/api/bank-abgleich/vorankuendigungen" && methode === "GET") {
+        const paramMandant = (url.searchParams.get("mandantId") || "").trim();
+        const paramRaum = (url.searchParams.get("raum") || "").trim();
+        const mandatReferenz = (url.searchParams.get("mandatReferenz") || "").trim();
+        const rechnungsNummer = (url.searchParams.get("rechnungsNummer") || "").trim();
+        const rechnungId = (url.searchParams.get("rechnungId") || "").trim();
+        const zielMandant = istLeitungLeser ? leitungMandantId : paramMandant;
+        const zielRaum = istLeitungLeser ? leitungRaum : (qaRaum || paramRaum || "standard");
+        if (istLeitungLeser && ((paramMandant && paramMandant !== leitungMandantId) || (paramRaum && paramRaum !== leitungRaum))) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Mandanten oder Raum nicht erlaubt.");
+        }
+        if (qaRaum && paramRaum && paramRaum !== qaRaum) {
+          return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Datenraum nicht erlaubt.");
+        }
+        if (!zielMandant) {
+          return fehler(400, "MANDANT_FEHLT", "Bitte mandantId angeben.");
+        }
+        if (qaRaum) {
+          const qaMandanten = await qaRaumMandanten(store, qaRaum);
+          if (!qaMandanten.has(zielMandant)) {
+            return fehler(403, "KEINE_BERECHTIGUNG", "Zugriff auf fremden Mandanten nicht erlaubt.");
+          }
+        }
+        const erg = await vorankuendigungenFuerMandantLesen(store, {
+          raum: zielRaum,
+          mandantId: zielMandant,
+          ...(mandatReferenz ? { mandatReferenz } : {}),
+          ...(rechnungsNummer ? { rechnungsNummer } : {}),
+          ...(rechnungId ? { rechnungId } : {}),
+        });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        return jsonAntwort({
+          ok: true,
+          stand: jetzt,
+          raum: zielRaum,
+          mandantId: zielMandant,
+          preNotifications: erg.preNotifications,
+          sperren: sperrenStand(),
+        });
+      }
 
       if (pfad === "/api/bank-abgleich/status") {
         const depot = qaRaum ? leeresBankDepot() : await bankAbgleichLesen(store);
@@ -1758,6 +2115,11 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           sidecarBereitschaft,
           sperren: bankanbindung.sperren,
           autoSperren: autoSperrenStand(),
+          kanalRouting: {
+            standardSepaKanal: deps.bevorzugterKanal === "psp" ? "psp" : "bank",
+            bankAnbieter: "GRENKE Business",
+            unterstuetzteVerfahren: ["rechnung", "ueberweisung", "sepa_lastschrift"],
+          },
           letzterBankabruf: qaRaum ? null : depot.letzterBankabruf,
           freigaben: freigabenErstellen(bankanbindung.parserVerfuegbar, deps),
           unterstuetzteFormate: BANK_FORMATE,
@@ -1820,6 +2182,243 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         code: daten.zweifaktorCode !== undefined ? daten.zweifaktorCode : daten.zweifaktor,
       });
       if (faktorErg.antwort) return faktorErg.antwort;
+
+      if (pfad === "/api/bank-abgleich/mandate" && methode === "POST") {
+        const raum = typeof daten.raum === "string" && daten.raum.trim() ? daten.raum.trim() : "standard";
+        const erg = await mandatInAblageAnlegen(store, {
+          ...daten,
+          raum,
+          rolle: "betreiber",
+          akteur,
+          jetztIso: jetzt,
+          stichtag: heuteTag,
+        }, {
+          raum,
+          jetzt: () => jetzt,
+          nurSynthetisch: !(sperrenStand().LIVE_ZAHLUNG_FREIGEGEBEN === true),
+        });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        await protokollFn("bank-abgleich", k, "mandat_anlegen", `Mandat ${erg.mandat?.mandatReferenz || ""} (${erg.mandat?.status || ""})`).catch(() => {});
+        return jsonAntwort({
+          ok: true,
+          idempotent: erg.idempotent === true,
+          mandat: erg.mandat,
+          sperren: sperrenStand(),
+        }, erg.idempotent ? 200 : 201);
+      }
+
+      if (pfad === "/api/bank-abgleich/mandate/status" && methode === "POST") {
+        const raum = typeof daten.raum === "string" && daten.raum.trim() ? daten.raum.trim() : "standard";
+        const erg = await mandatInAblageStatusWechseln(store, {
+          ...daten,
+          raum,
+          rolle: "betreiber",
+          akteur,
+          jetztIso: jetzt,
+          stichtag: heuteTag,
+        }, { raum, jetzt: () => jetzt });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        let zahlungsartFallback = null;
+        if (erg.mandat && (erg.mandat.status === "ausgesetzt" || erg.mandat.status === "widerrufen" || erg.mandat.status === "abgelaufen")) {
+          zahlungsartFallback = await zahlungsartFallbackInAbrechnungVermerken(store, {
+            mandantId: erg.mandat.mandantId,
+            mandatReferenz: erg.mandat.mandatReferenz,
+            mandatStatus: erg.mandat.status,
+            grund: erg.mandat.widerrufsGrund || erg.mandat.aussetzungsGrund || daten.grund || null,
+            jetzt,
+            akteur,
+          });
+        }
+        await protokollFn("bank-abgleich", k, "mandat_status", `Mandat ${erg.mandat?.mandatReferenz || ""} -> ${erg.mandat?.status || ""}`).catch(() => {});
+        return jsonAntwort({
+          ok: true,
+          idempotent: erg.idempotent === true,
+          mandat: erg.mandat,
+          ...(zahlungsartFallback ? { zahlungsartFallback } : {}),
+          sperren: sperrenStand(),
+        });
+      }
+
+      if (pfad === "/api/bank-abgleich/vorankuendigungen" && methode === "POST") {
+        const raum = typeof daten.raum === "string" && daten.raum.trim() ? daten.raum.trim() : "standard";
+        const erg = await vorankuendigungInAblageAnlegen(store, {
+          ...daten,
+          raum,
+          rolle: "betreiber",
+          akteur,
+          jetztIso: jetzt,
+        }, { raum, jetzt: () => jetzt });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        await protokollFn("bank-abgleich", k, "vorankuendigung_anlegen", `Pre-Notification ${erg.preNotification?.id || ""}`).catch(() => {});
+        return jsonAntwort({
+          ok: true,
+          idempotent: erg.idempotent === true,
+          preNotification: erg.preNotification,
+          sperren: sperrenStand(),
+        }, erg.idempotent ? 200 : 201);
+      }
+
+      if (pfad === "/api/bank-abgleich/vorankuendigungen/status" && methode === "POST") {
+        const raum = typeof daten.raum === "string" && daten.raum.trim() ? daten.raum.trim() : "standard";
+        const erg = await vorankuendigungInAblageStatusWechseln(store, {
+          ...daten,
+          raum,
+          rolle: "betreiber",
+          akteur,
+          jetztIso: jetzt,
+        }, { raum, jetzt: () => jetzt });
+        if (!erg.ok) return fehler(httpStatusFuerSepaAblageCode(erg.code), erg.code, erg.fehler);
+        await protokollFn("bank-abgleich", k, "vorankuendigung_status", `Pre-Notification ${erg.preNotification?.id || ""} -> ${erg.preNotification?.status || ""}`).catch(() => {});
+        return jsonAntwort({
+          ok: true,
+          idempotent: erg.idempotent === true,
+          preNotification: erg.preNotification,
+          sperren: sperrenStand(),
+        });
+      }
+
+      if (pfad === "/api/bank-abgleich/einreichung" && methode === "POST") {
+        const aktion = typeof daten.aktion === "string" ? daten.aktion.trim() : "";
+        const freigabe = liveBankFreigabeBewerten(deps);
+        const modusEingabe = typeof daten.modus === "string" ? daten.modus.trim().toLowerCase() : "test";
+        if (aktion === "sammel_erstellen") {
+          if (modusEingabe !== "vorschau" && modusEingabe !== "synthetisch" && modusEingabe !== "produktiv") {
+            return fehler(400, "MODUS_UNGUELTIG", "Erlaubte Modi: vorschau, synthetisch, produktiv.");
+          }
+          if (modusEingabe === "produktiv" && (!freigabe.erlaubt || freigabe.sperren.SEPA_AUTO_EINZUG_ERLAUBT !== true)) {
+            return fehler(403, "LIVE_GESPERRT", "Produktive SEPA-Sammeleinzug-Erstellung ist gesperrt.", {
+              sperren: freigabe.sperren,
+              blocker: freigabe.blocker,
+            });
+          }
+          const rohPositionen = Array.isArray(daten.positionen) ? daten.positionen : [];
+          if (rohPositionen.length === 0) {
+            return fehler(400, "EINGABE_UNGUELTIG", "Mindestens eine Position ist erforderlich.");
+          }
+          const aufgeloestePositionen = [];
+          for (const pos of rohPositionen) {
+            if (!istObjekt(pos)) return fehler(400, "EINGABE_UNGUELTIG", "Position muss ein Objekt sein.");
+            const mRef = pos.mandat && istObjekt(pos.mandat) ? (pos.mandat.mandatReferenz || pos.mandat.mandatId) : pos.mandatReferenz;
+            const mId = pos.mandantId;
+            const raum = typeof pos.raum === "string" && pos.raum.trim() ? pos.raum.trim() : "standard";
+            if (!pos.mandat || !pos.mandat.iban) {
+              const ibanErg = await ibanReferenzAufloesen(deps.ibanReferenzResolver, {
+                raum,
+                mandantId: mId,
+                mandatReferenz: mRef,
+                kontoreferenz: pos.mandat?.kontoreferenz ?? pos.kontoreferenz ?? null,
+                nurSynthetisch: modusEingabe !== "produktiv",
+              });
+              if (!ibanErg.ok) {
+                return fehler(httpStatusFuerSepaAblageCode(ibanErg.code), ibanErg.code, ibanErg.fehler);
+              }
+              const gespeichert = await mandatAusAblageLesen(store, { raum, mandantId: mId, mandatReferenz: mRef });
+              if (!gespeichert.ok) {
+                return fehler(httpStatusFuerSepaAblageCode(gespeichert.code), gespeichert.code, gespeichert.fehler);
+              }
+              aufgeloestePositionen.push({
+                ...pos,
+                mandat: {
+                  ...gespeichert.mandat,
+                  ...(istObjekt(pos.mandat) ? pos.mandat : {}),
+                  iban: ibanErg.iban,
+                  ...(ibanErg.bic ? { bic: ibanErg.bic } : {}),
+                },
+              });
+            } else {
+              aufgeloestePositionen.push(pos);
+            }
+          }
+          const sammelErg = sepaSammelEinzugErstellen({
+            ...daten,
+            modus: modusEingabe,
+            erstellungsZeitIso: daten.erstellungsZeitIso || jetzt,
+            positionen: aufgeloestePositionen,
+          });
+          if (!sammelErg.ok) {
+            return fehler(
+              sammelErg.code === "LIVE_GESPERRT" || sammelErg.code === "ECHTE_BANKDATEN_GESPERRT" ? 403 : 422,
+              sammelErg.code || "EINGABE_UNGUELTIG",
+              sammelErg.fehler || "SEPA-Sammeleinzug konnte nicht erstellt werden.",
+              { abgelehnt: sammelErg.abgelehnt || [], ausgeschlossen: sammelErg.ausgeschlossen || [] },
+            );
+          }
+          const sichereDateien = (sammelErg.dateien || []).map((d) => ({
+            dateiIndex: d.dateiIndex,
+            msgId: d.msgId,
+            schema: d.schema,
+            anzahl: d.anzahl,
+            ctrlSumCent: d.ctrlSumCent,
+            betragIso: d.betragIso,
+            pmtInfAnzahl: d.pmtInfAnzahl,
+            sha256: d.sha256,
+            xmlLaengeBytes: Buffer.byteLength(d.xml || "", "utf8"),
+            transaktionen: d.transaktionen,
+          }));
+          if (typeof deps.sammelXmlUebergebenFn === "function" && modusEingabe === "produktiv") {
+            await deps.sammelXmlUebergebenFn({ dateien: sammelErg.dateien, akteur, jetzt });
+          }
+          await protokollFn("bank-abgleich", k, "sammel_erstellen", `pain.008 (${modusEingabe}, ${sammelErg.gesamtAnzahl} Tx)`).catch(() => {});
+          return jsonAntwort({
+            ok: true,
+            modus: sammelErg.modus,
+            schemaVersion: sammelErg.schemaVersion,
+            istSynthetischeVorschau: sammelErg.istSynthetischeVorschau,
+            gesamtAnzahl: sammelErg.gesamtAnzahl,
+            gesamtBetragCent: sammelErg.gesamtBetragCent,
+            gesamtBetragIso: sammelErg.gesamtBetragIso,
+            dateien: sichereDateien,
+            abgelehnt: sammelErg.abgelehnt,
+            ausgeschlossen: sammelErg.ausgeschlossen,
+            sperren: freigabe.sperren,
+          });
+        }
+
+        const bankAktionen = new Set([
+          "einreichen",
+          "freigabe_status",
+          "freigabe_bestaetigen",
+          "uebertragung_pruefen",
+          "wiederholen",
+          "umsaetze_holen",
+        ]);
+        if (!bankAktionen.has(aktion)) {
+          return fehler(400, "AKTION_UNGUELTIG", "Erlaubte Aktionen: sammel_erstellen, einreichen, freigabe_status, freigabe_bestaetigen, uebertragung_pruefen, wiederholen, umsaetze_holen.");
+        }
+        const istProduktiv = modusEingabe === "produktiv" || daten.produktiv === true;
+        if ((istProduktiv || aktion === "einreichen" || aktion === "wiederholen") && (!freigabe.erlaubt || freigabe.sperren.SEPA_AUTO_EINZUG_ERLAUBT !== true)) {
+          if (istProduktiv || !istObjekt(deps.bankSchnittstelle) || deps.bankSchnittstelle.modus !== "test") {
+            return fehler(403, "LIVE_GESPERRT", "Bank-Einreichung ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN / SEPA_AUTO_EINZUG_ERLAUBT / GRENKE-Profil).", {
+              sperren: freigabe.sperren,
+              blocker: freigabe.blocker,
+            });
+          }
+        }
+        const schnittstelle = bankSchnittstelleAufloesen(deps, store, istProduktiv ? "produktiv" : "test", jetzt);
+        let erg;
+        if (aktion === "einreichen") {
+          erg = await schnittstelle.auftragEinreichen(daten.auftrag || daten);
+        } else if (aktion === "freigabe_status") {
+          erg = await schnittstelle.freigabeStatus(daten);
+        } else if (aktion === "freigabe_bestaetigen") {
+          erg = await schnittstelle.freigabeBestaetigen({ ...daten, bestaetigtDurch: akteur });
+        } else if (aktion === "uebertragung_pruefen") {
+          erg = await schnittstelle.uebertragungPruefen(daten);
+        } else if (aktion === "wiederholen") {
+          erg = await schnittstelle.wiederholen(daten);
+        } else {
+          erg = await schnittstelle.umsaetzeAbrufen(daten);
+        }
+        if (!erg || erg.ok === false) {
+          const code = (erg && erg.code) || "BANK_MODUS_GESPERRT";
+          const status = (code === "BANK_MODUS_GESPERRT" || code === "LIVE_GESPERRT" || code === "BANK_FREIGABE_ERFORDERLICH")
+            ? 403
+            : (code === "BANK_AUFTRAG_NICHT_GEFUNDEN" ? 404 : (code === "EINGABE_UNGUELTIG" ? 422 : 409));
+          return fehler(status, code, (erg && erg.fehler) || "Bankaktion fehlgeschlagen.", { sperren: freigabe.sperren });
+        }
+        await protokollFn("bank-abgleich", k, `einreichung_${aktion}`, `Bankaktion ${aktion}`).catch(() => {});
+        return jsonAntwort({ ok: true, aktion, ergebnis: auditDetailsBereinigen(erg), sperren: freigabe.sperren });
+      }
 
       if (pfad === "/api/bank-abgleich/lauf-vorbereiten") {
         let modusWahl = "test";
@@ -1887,8 +2486,16 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           return fehler(409, "KEINE_OFFENEN_RECHNUNGEN", "Keine offenen Rechnungen für einen Vorschau-Lauf gefunden.");
         }
 
+        const kanalVerteilung = { bank: 0, psp: 0, ueberweisung: 0, rechnung: 0 };
+        for (const r of geeignet) {
+          const kInfo = zahlungskanalFuerRechnung(r, deps);
+          kanalVerteilung[kInfo.kanal] = (kanalVerteilung[kInfo.kanal] || 0) + 1;
+        }
+
         if (produktivAnfrage) {
           for (const r of geeignet) {
+            const kInfo = zahlungskanalFuerRechnung(r, deps);
+            if (!kInfo.sepaErforderlich) continue;
             const mInfo = await mandatRechnungsStatusZusammenfassen(store, {
               raum: r.raum || "standard",
               mandantId: r.mandantId,
@@ -1914,6 +2521,39 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
                 { rechnungId: String(r.id) },
               );
             }
+            if (!mInfo.vorankuendigungId) {
+              return fehler(
+                409,
+                "VORANKUENDIGUNG_FEHLT",
+                `Rechnung ${r.rechnungsNummer || r.id}: keine gültige SEPA-Vorankündigung (Pre-Notification) vorhanden.`,
+                { rechnungId: String(r.id) },
+              );
+            }
+            if (mInfo.vorankuendigungStatus !== "versendet" && mInfo.vorankuendigungStatus !== "zugestellt") {
+              return fehler(
+                409,
+                "VORANKUENDIGUNG_NICHT_VERSENDET",
+                `Rechnung ${r.rechnungsNummer || r.id}: SEPA-Vorankündigung hat Status „${mInfo.vorankuendigungStatus}“ (erforderlich: versendet oder zugestellt).`,
+                { rechnungId: String(r.id), vorankuendigungStatus: mInfo.vorankuendigungStatus },
+              );
+            }
+            const pnFrist = vorankuendigungFristPruefen({
+              faelligkeitsDatum: r.faelligAm || mInfo.vorankuendigungFaelligkeitsDatum,
+              versandDatum: mInfo.vorankuendigungVersandDatum,
+              schema: mInfo.mandatSchema || "CORE",
+              cor1: mInfo.vorankuendigungCor1Aktiv === true,
+              ...(Number.isSafeInteger(mInfo.vorankuendigungMindestVorlaufTage)
+                ? { mindestVorlaufTage: mInfo.vorankuendigungMindestVorlaufTage }
+                : {}),
+            });
+            if (!pnFrist.ok) {
+              return fehler(
+                409,
+                "VORANKUENDIGUNG_FRIST_ZU_KURZ",
+                `Rechnung ${r.rechnungsNummer || r.id}: Vorankündigungsfrist nicht eingehalten (${pnFrist.code}).`,
+                { rechnungId: String(r.id), fristCode: pnFrist.code },
+              );
+            }
           }
         }
 
@@ -1926,6 +2566,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           summeEuro: runde2(geeignet.reduce((s0, r) => s0 + betragWert(r.bruttoEuro), 0)),
           rechnungIds: geeignet.map((r) => String(r.id)),
           modus: modusWahl,
+          kanalVerteilung,
           nurVorschau: !produktivAnfrage,
           gesperrt: !produktivAnfrage,
           status: produktivAnfrage ? "freigabebereit_produktiv" : "vorschau_gesperrt",
@@ -2184,6 +2825,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             if (ungeklaerteRuecklastschriftenAnzahl > 0) {
               const neueUkRl = syncErg.ungeklaerteRuecklastschriften.map((u) => {
                 const gebInfo = gebuehrenInfoAus(u, u.waehrung || "EUR");
+                const normCode = rCodeNormalisieren(u.rohCode || u.rsnCd || u.rCode || u.grundcode);
                 return auditDetailsBereinigen({
                   id: ID_RE.test(String(u.id || "")) ? String(u.id) : deterministischeId("uk", ["rl-unmatched", format, u.referenz || "", u.betragCent]),
                   datum: datumKurz(u.datum) || heuteTag,
@@ -2191,6 +2833,8 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
                   referenz: referenzKurzSauber(String(u.referenz || ""), "", 140),
                   grund: "Rücklastschrift ohne eindeutige Rechnungszuordnung",
                   art: "ruecklastschrift",
+                  rsnCd: normCode.rohCode || normCode.rCode,
+                  rCode: normCode.rCode,
                   waehrung: typeof u.waehrung === "string" && WAEHRUNG_ISO_RE.test(u.waehrung) ? u.waehrung : "EUR",
                   cdtDbtInd: "DBIT",
                   gebucht: true,
@@ -2229,6 +2873,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
               for (const hinweis of syncErg.mandatPruefenHinweise) {
                 if (!hinweis || !hinweis.mandantId) continue;
                 const rAbr = abrRechnungen.find((x) => istObjekt(x) && String(x.id) === String(hinweis.rechnungId));
+                const zielStatus = hinweis.zielStatus || mandatZielStatusFuerRCode(hinweis.rCode) || "ausgesetzt";
                 const mEnt = await mandatAusRuecklastschriftAktualisieren(store, {
                   raum: (rAbr && typeof rAbr.raum === "string" && rAbr.raum.trim()) ? rAbr.raum.trim() : "standard",
                   mandantId: hinweis.mandantId,
@@ -2237,15 +2882,51 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
                   ereignisId: hinweis.ereignisId || hinweis.rCode,
                   rTransaktionscode: hinweis.rCode,
                   mandatSperrGrund: `Rücklastschrift ${hinweis.rCode}`,
-                  zielStatus: "ausgesetzt",
+                  zielStatus,
                   datum: hinweis.datum || heuteTag,
                   jetztIso: jetzt,
                   rolle: "betreiber",
                   akteur,
                 });
+                if (mEnt && mEnt.dokumentiert === true && mEnt.mandatReferenz) {
+                  await zahlungsartFallbackInAbrechnungVermerken(store, {
+                    mandantId: hinweis.mandantId,
+                    mandatReferenz: mEnt.mandatReferenz,
+                    mandatStatus: mEnt.neuerStatus || zielStatus,
+                    grund: mEnt.grund || `Rücklastschrift ${hinweis.rCode}`,
+                    jetzt,
+                    akteur,
+                  });
+                }
                 mandatEntscheidungen.push({ rechnungId: hinweis.rechnungId, ...mEnt });
               }
             }
+            if (Array.isArray(syncErg.abgeglicheneSepaZahlungen)) {
+              for (const sz of syncErg.abgeglicheneSepaZahlungen) {
+                if (!sz || !sz.mandantId || !sz.mandatReferenz || !sz.datum) continue;
+                await mandatNutzungVermerken(store, {
+                  raum: sz.raum || "standard",
+                  mandantId: sz.mandantId,
+                  mandatReferenz: sz.mandatReferenz,
+                  nutzungsDatum: sz.datum,
+                  ereignisId: sz.ereignisId || `sepa-ze:${sz.rechnungId}`,
+                  jetztIso: jetzt,
+                  akteur,
+                });
+              }
+            }
+            await zahlungZustandAusAbgleichSpiegeln(store, {
+              zahlungen: mitMandant(norm.eingaenge).map((e) => ({
+                ...e,
+                betragCent: Math.round(betragWert(e.betragEuro) * 100),
+              })).filter((e) => Boolean(e.rechnungId) && e.betragCent > 0),
+              ruecklastschriften: mitMandant(norm.ruecklastschriften).map((r) => ({
+                ...r,
+                betragCent: Math.round(betragWert(r.betragEuro) * 100),
+              })).filter((r) => Boolean(r.rechnungId)),
+              jetzt,
+              akteur,
+            });
             abrechnungSync = {
               anzahlSynchronisiert: syncErg.anzahlSynchronisiert,
               uebersprungenDuplikate: syncErg.uebersprungenDuplikate,
@@ -2269,8 +2950,21 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
         const vorgangId = typeof daten.vorgangId === "string" ? daten.vorgangId.trim() : "";
         const rechnungId = typeof daten.rechnungId === "string" ? daten.rechnungId.trim() : "";
         const begruendung = textBereinigen(daten.begruendung, BEGRUENDUNG_MAX, BEGRUENDUNG_MIN);
+        const aufloesungRoh = daten.aufloesung === undefined || daten.aufloesung === null || daten.aufloesung === ""
+          ? "zahlung_zuordnen"
+          : (typeof daten.aufloesung === "string" ? daten.aufloesung.trim().toLowerCase() : "");
+        const erlaubteAufloesungen = new Set([
+          "zahlung_zuordnen",
+          "ruecklastschrift_zuordnen",
+          "ablehnung_bestaetigen",
+          "sammel_zuordnen",
+          "klaeren_ohne_zahlung",
+        ]);
         if (!ID_RE.test(vorgangId)) return fehler(400, "VORGANG_UNGUELTIG", "Ungültige Vorgangs-ID.");
         if (!ID_RE.test(rechnungId)) return fehler(400, "RECHNUNG_UNGUELTIG", "Ungültige Rechnungs-ID.");
+        if (!erlaubteAufloesungen.has(aufloesungRoh)) {
+          return fehler(400, "AUFLOESUNG_UNGUELTIG", "Ungültige Auflösungsart.");
+        }
         if (!begruendung) {
           return fehler(
             400,
@@ -2305,16 +2999,31 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           if (vorgang.status === "zugeordnet") {
             return { status: 409, code: "BEREITS_ZUGEORDNET", fehler: "Dieser Vorgang ist bereits zugeordnet." };
           }
-          if (
-            vorgang.art !== "crdt_eur_gebucht"
-            || vorgang.waehrung !== "EUR"
-            || vorgang.cdtDbtInd !== "CRDT"
-            || vorgang.gebucht !== true
-          ) {
+          const istCrdtEurBuchbar = vorgang.art === "crdt_eur_gebucht"
+            && vorgang.waehrung === "EUR"
+            && vorgang.cdtDbtInd === "CRDT"
+            && vorgang.gebucht === true;
+          const istRlBuchbar = vorgang.art === "ruecklastschrift"
+            && vorgang.waehrung === "EUR"
+            && vorgang.cdtDbtInd === "DBIT"
+            && vorgang.gebucht === true;
+          const istRjct = vorgang.art === "pain002_rjct";
+          const istSammel = vorgang.art === "sammel_unvollstaendig";
+          const istSammelBuchbar = istSammel
+            && vorgang.waehrung === "EUR"
+            && vorgang.cdtDbtInd === "CRDT"
+            && vorgang.gebucht === true;
+
+          const zulaessig = (aufloesungRoh === "zahlung_zuordnen" && istCrdtEurBuchbar)
+            || (aufloesungRoh === "ruecklastschrift_zuordnen" && istRlBuchbar)
+            || (aufloesungRoh === "ablehnung_bestaetigen" && istRjct)
+            || (aufloesungRoh === "sammel_zuordnen" && istSammelBuchbar)
+            || (aufloesungRoh === "klaeren_ohne_zahlung" && (istRlBuchbar || istRjct || istSammel));
+          if (!zulaessig) {
             return {
               status: 409,
               code: "VORGANG_NICHT_BUCHBAR",
-              fehler: "Dieser Klärungsvorgang ist keine gebuchte EUR-Gutschrift und kann nicht als Zahlungseingang zugeordnet werden.",
+              fehler: "Dieser Klärungsvorgang ist für die gewählte Auflösung nicht zulässig (z. B. pain.002 RJCT darf niemals als bezahlt gebucht werden).",
             };
           }
           const cap = kapazitaetPruefen(depot, { audit: 1 });
@@ -2323,6 +3032,7 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           vorgang.zuordnung = auditDetailsBereinigen({
             rechnungId: String(zielRechnung.id),
             rechnungsNummer: zielNummer,
+            aufloesung: aufloesungRoh,
             begruendung,
             zugeordnetAm: jetzt,
             zugeordnetVon: akteur,
@@ -2331,12 +3041,14 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           depot.audit.push(auditDetailsBereinigen({
             id: auditId,
             zeit: jetzt,
-            aktion: "manuellZuordnen",
+            aktion: aufloesungRoh === "zahlung_zuordnen" ? "manuellZuordnen" : `manuell_${aufloesungRoh}`,
             vorgangId,
             rechnungId: String(zielRechnung.id),
             urheber: akteur,
             details: {
               rechnungsNummer: zielNummer,
+              art: vorgang.art,
+              aufloesung: aufloesungRoh,
               betragEuro: betragWert(vorgang.betragEuro),
               begruendung,
             },
@@ -2350,22 +3062,61 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
           const abrVorhanden = erzwingeSync || daten.synchronisieren === true || abrVorab.vorhanden;
           if (abrVorhanden) {
             const betragCent = Math.round(betragWert(erg.vorgang.betragEuro) * 100);
-            const syncErg = await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
-              store,
-              {
-                zahlungen: betragCent > 0 ? [{
-                  ereignisId: `bank-manuell:${vorgangId}:${rechnungId}`,
+            const vDatum = datumKurz(erg.vorgang.datum) || heuteTag;
+            let syncPayload = null;
+            let spiegelZahlungen = [];
+            let spiegelRl = [];
+            if (aufloesungRoh === "zahlung_zuordnen" || aufloesungRoh === "sammel_zuordnen") {
+              const payObj = {
+                ereignisId: `bank-manuell:${vorgangId}:${rechnungId}`,
+                rechnungId,
+                mandantId: zielRechnung.mandantId || null,
+                betragCent,
+                waehrung: "EUR",
+                datum: vDatum,
+                referenz: erg.vorgang.referenz || vorgangId,
+                quelle: "manuell",
+                urheber: akteur,
+                notiz: begruendung,
+              };
+              syncPayload = { zahlungen: betragCent > 0 ? [payObj] : [] };
+              spiegelZahlungen = betragCent > 0 ? [payObj] : [];
+            } else if (aufloesungRoh === "ruecklastschrift_zuordnen") {
+              const normCode = rCodeNormalisieren(erg.vorgang.rsnCd || erg.vorgang.rCode || erg.vorgang.grundcode || "sonstige");
+              const gebInfo = gebuehrenInfoAus(erg.vorgang, "EUR");
+              const rlObj = {
+                ereignisId: `bank-manuell-rl:${vorgangId}:${rechnungId}`,
+                rechnungId,
+                mandantId: zielRechnung.mandantId || null,
+                betragCent,
+                waehrung: "EUR",
+                datum: vDatum,
+                referenz: erg.vorgang.referenz || vorgangId,
+                rsnCd: normCode.rohCode || normCode.rCode,
+                gebuehrenCent: gebInfo.gebuehrenCent,
+                gebuehrenWaehrung: gebInfo.gebuehrenWaehrung || "EUR",
+                gebuehrenDetails: gebInfo.gebuehrenDetails,
+                addtlInf: begruendung,
+                quelle: "manuell",
+                urheber: akteur,
+              };
+              syncPayload = { ruecklastschriften: [rlObj] };
+              spiegelRl = [rlObj];
+            } else {
+              syncPayload = {
+                mahnstopps: [{
+                  ereignisId: `bank-manuell-kl:${vorgangId}:${rechnungId}`,
                   rechnungId,
                   mandantId: zielRechnung.mandantId || null,
-                  betragCent,
-                  waehrung: "EUR",
-                  datum: datumKurz(erg.vorgang.datum) || heuteTag,
-                  referenz: erg.vorgang.referenz || vorgangId,
-                  quelle: "manuell",
+                  grund: `${aufloesungRoh}: ${begruendung}`.slice(0, 200),
+                  datum: vDatum,
                   urheber: akteur,
-                  notiz: begruendung,
-                }] : [],
-              },
+                }],
+              };
+            }
+            const syncErg = await unterRaumsperre(ABRECHNUNG_ZUSTAND_SPERRE, () => abgleichMitAbrechnungSynchronisieren(
+              store,
+              syncPayload,
               {
                 mandantId: zielRechnung.mandantId || null,
                 stichtag: heuteTag,
@@ -2376,6 +3127,56 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             if (!syncErg.ok) {
               return fehler(503, syncErg.code || "STORE_BESCHAEDIGT", syncErg.fehler || "Abrechnungsabgleich fehlgeschlagen.");
             }
+            if (Array.isArray(syncErg.mandatPruefenHinweise)) {
+              for (const hinweis of syncErg.mandatPruefenHinweise) {
+                if (!hinweis || !hinweis.mandantId) continue;
+                const zielStatus = hinweis.zielStatus || mandatZielStatusFuerRCode(hinweis.rCode) || "ausgesetzt";
+                const mEnt = await mandatAusRuecklastschriftAktualisieren(store, {
+                  raum: zielRechnung.raum || "standard",
+                  mandantId: hinweis.mandantId,
+                  mandatReferenz: zielRechnung.mandatsRef || zielRechnung.mandatReferenz || null,
+                  vertragId: zielRechnung.vertragId || null,
+                  ereignisId: hinweis.ereignisId || hinweis.rCode,
+                  rTransaktionscode: hinweis.rCode,
+                  mandatSperrGrund: `Rücklastschrift ${hinweis.rCode}`,
+                  zielStatus,
+                  datum: hinweis.datum || heuteTag,
+                  jetztIso: jetzt,
+                  rolle: "betreiber",
+                  akteur,
+                });
+                if (mEnt && mEnt.dokumentiert === true && mEnt.mandatReferenz) {
+                  await zahlungsartFallbackInAbrechnungVermerken(store, {
+                    mandantId: hinweis.mandantId,
+                    mandatReferenz: mEnt.mandatReferenz,
+                    mandatStatus: mEnt.neuerStatus || zielStatus,
+                    grund: mEnt.grund || `Rücklastschrift ${hinweis.rCode}`,
+                    jetzt,
+                    akteur,
+                  });
+                }
+              }
+            }
+            if (Array.isArray(syncErg.abgeglicheneSepaZahlungen)) {
+              for (const sz of syncErg.abgeglicheneSepaZahlungen) {
+                if (!sz || !sz.mandantId || !sz.mandatReferenz || !sz.datum) continue;
+                await mandatNutzungVermerken(store, {
+                  raum: sz.raum || "standard",
+                  mandantId: sz.mandantId,
+                  mandatReferenz: sz.mandatReferenz,
+                  nutzungsDatum: sz.datum,
+                  ereignisId: sz.ereignisId || `sepa-manuell:${vorgangId}`,
+                  jetztIso: jetzt,
+                  akteur,
+                });
+              }
+            }
+            await zahlungZustandAusAbgleichSpiegeln(store, {
+              zahlungen: spiegelZahlungen,
+              ruecklastschriften: spiegelRl,
+              jetzt,
+              akteur,
+            });
             abrechnungSync = {
               anzahlSynchronisiert: syncErg.anzahlSynchronisiert,
               uebersprungenDuplikate: syncErg.uebersprungenDuplikate,
@@ -2384,9 +3185,10 @@ export function erzeugeBankAbgleichHandler(deps = {}) {
             };
           }
         }
-        await protokollFn("bank-abgleich", k, "klaeren", `Manuelle Zuordnung ${vorgangId} -> ${rechnungId}`).catch(() => {});
+        await protokollFn("bank-abgleich", k, "klaeren", `Manuelle Auflösung (${aufloesungRoh}) ${vorgangId} -> ${rechnungId}`).catch(() => {});
         return jsonAntwort({
           ok: true,
+          aufloesung: aufloesungRoh,
           vorgang: erg.vorgang,
           auditId: erg.auditId,
           ...(abrechnungSync ? { abrechnungSync } : {}),
