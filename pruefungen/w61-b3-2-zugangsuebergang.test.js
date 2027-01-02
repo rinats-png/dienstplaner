@@ -35,7 +35,7 @@ const konto = (code, felder) => kontoSchreiben(laden(), ablageSchluessel(code), 
 const person = (id, rolle, extra = {}) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "ALLE", status: "aktiv",
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
 const betrieb = (id, aktiv) => ({ id, name: `Betrieb ${id} (synthetisch)`, status: "aktiv", tarif: "pro", einheiten: [{ id: "e1", name: "E1" }],
-  dienstarten: [], personen: [person("l1", "leitung"), person("p1", "planer"), person("a1", "mitarbeiter", { vorname: "Planung", nachname: "(bitte umbenennen)" })],
+  dienstarten: [], personen: [person("l1", "leitung"), person("p1", "planer"), person("b1", "betriebsrat"), person("a1", "mitarbeiter", { vorname: "Planung", nachname: "(bitte umbenennen)" })],
   einstellungen: aktiv ? { entwurfsmodell: { aktiv: true, am: AKTIVIERT } } : {},
   abweichungen: {}, anfragen: [], nachrichten: [], abwesenheiten: [] });
 
@@ -86,14 +86,19 @@ beforeAll(async () => {
   await konto(CODES.sicherung, { rolle: "leitung", nurSicherung: true });
   await konto("W61P-OHNE-BETR1", { bestand: "w61-ohne", mandantId: "m-c" });
 
-  const sitz = (rolle, extra = {}) => sitzungAnlegen({ bestand: RAUM, name: rolle, rolle, person: rolle === "leitung" ? "l1" : "p1",
-    betrieb: 0, mandantId: "m-a", konto: ablageSchluessel(CODES.leitung), zweifaktor: true, ...extra }, 400 * 86400000).then((x) => x.token);
+  const sitz = (rolle, extra = {}) => {
+    const person = Object.hasOwn(extra, "person") ? extra.person : rolle === "leitung" ? "l1" : "p1";
+    const mandantId = Object.hasOwn(extra, "mandantId") ? extra.mandantId : "m-a";
+    const passtZuLeitung = rolle === "leitung" && person === "l1" && mandantId === "m-a";
+    return sitzungAnlegen({ bestand: RAUM, name: rolle, rolle, person,
+      betrieb: 0, mandantId, ...(passtZuLeitung ? { konto: ablageSchluessel(CODES.leitung) } : {}), zweifaktor: true, ...extra }, 400 * 86400000).then((x) => x.token);
+  };
   T.leitung = await sitz("leitung");
   T.leitungB = await sitz("leitung", { mandantId: "m-b", betrieb: 1 });
   T.leitungOhne = await sitzungAnlegen({ bestand: "w61-ohne", name: "L", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m-c", zweifaktor: true }, 3600000).then((x) => x.token);
   T.planer = await sitz("planer");
   T.mitarbeiter = await sitz("mitarbeiter");
-  T.betriebsrat = await sitz("betriebsrat");
+  T.betriebsrat = await sitz("betriebsrat", { person: "b1" });
   T.betreiber = await sitz("betreiber", { person: null, mandantId: null });
   T.leitungOhnePerson = await sitz("leitung", { person: null });
   T.platzhalter = await sitz("leitung", { platzhalter: true });

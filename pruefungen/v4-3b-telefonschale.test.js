@@ -645,10 +645,12 @@ function rueckgerechnetMobil() {
       '            </MKarte>);\n'
       + '        })}\n'
       + '        </>)}\n'
-      + '      </MBlatt>',
+      + '      </MBlatt>\n\n'
+      + '      <MBlatt offen={blatt === "kalender"',
       '            </MKarte>);\n'
       + '        })}\n'
-      + '      </MBlatt>',
+      + '      </MBlatt>\n\n'
+      + '      <MBlatt offen={blatt === "kalender"',
     ],
   ];
   let rohMobil = lies(MOBIL);

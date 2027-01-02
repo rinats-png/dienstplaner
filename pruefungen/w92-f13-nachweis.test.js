@@ -47,9 +47,15 @@ async function zugangAnlegen(id) {
     generation: 1, aktiviert: am });
   ZUGANG[id] = schluessel;
 }
-const token = async (id, extra = {}) => (await sitzungAnlegen({ bestand: RX, name: `Testperson ${String(id).toUpperCase()}`,
-  rolle: ROLLEN[id], person: id, betrieb: 0, mandantId: "m1", einheit: null, ...(ZUGANG[id] ? { konto: ZUGANG[id] } : {}), ...extra },
-  24 * 3600 * 1000)).token;
+const token = async (id, extra = {}) => {
+  const rolle = Object.hasOwn(extra, "rolle") ? extra.rolle : ROLLEN[id];
+  const person = Object.hasOwn(extra, "person") ? extra.person : id;
+  const mandantId = Object.hasOwn(extra, "mandantId") ? extra.mandantId : "m1";
+  const passtZuZugang = !!ZUGANG[id] && rolle === ROLLEN[id] && person === id && mandantId === "m1";
+  return (await sitzungAnlegen({ bestand: RX, name: `Testperson ${String(id).toUpperCase()}`,
+    rolle, person, betrieb: 0, mandantId, einheit: null, ...(passtZuZugang ? { konto: ZUGANG[id] } : {}), ...extra },
+    24 * 3600 * 1000)).token;
+};
 const mandant = async () => (await B.bestandLesen(laden(), RX)).bestand.mandanten[0];
 const stempel = (d) => ({ start: "06:02", startAm: `${d}T05:02:00.000Z`, ende: "14:01", endeAm: `${d}T13:01:00.000Z` });
 const IST = { start: "06:02", ende: "14:01", bestaetigt: true, grund: "" };

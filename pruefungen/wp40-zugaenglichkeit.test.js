@@ -102,7 +102,7 @@ describe("Einrichtung und Konto", () => {
     expect(main).not.toMatch(/border: `1px solid \$\{C\.line\}`, fontFamily: "inherit", boxSizing: "border-box",\n\s+background: C\.bg, color: C\.text \}\} \/>/);
   });
   it("die E-Mail-Adresse im Telefon-Konto hat einen Namen", () => {
-    expect(quelle).toContain('<input type="email" aria-label="E-Mail-Adresse"');
+    expect(quelle).toMatch(/<input\b[^>]*type="email"[^>]*aria-label="E-Mail-Adresse"/);
   });
 });
 

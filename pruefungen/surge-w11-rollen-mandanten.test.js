@@ -1155,12 +1155,64 @@ describe("5. Export- & Audit-Abwehr, Sicherungsschlüssel-Isolation & Support-Fr
     }
     expect((await httpAnfrage("/api/vollausgabe", { methode: "GET", token: betreiberGlobal.token })).status).toBe(403);
 
-    /* Leitung A1 erhält ausschließlich m-w11-a1 (nicht Nachbar m-w11-a2 im selben Raum!) */
-    const vaLt = await httpAnfrage(`/api/vollausgabe?bestand=${RAUM_BETA}&mandantId=${MANDANTEN.B1.id}`, {
+    /* § 13: Bei aktivem CENTRIC_VERTRAGSDATEN wird eine interaktive Kunden-Vollausgabe ohne Freigaberichtlinie abgewiesen. */
+    const vaOhneFreigabe = await httpAnfrage(`/api/vollausgabe?bestand=${RAUM_BETA}&mandantId=${MANDANTEN.B1.id}`, {
+      methode: "GET",
+      token: rollenTokens.A1.leitung.token,
+    });
+    expect(vaOhneFreigabe.status).toBe(403);
+    expect(vaOhneFreigabe.code).toBe("PROFIL_UNGUELTIG");
+
+    /* Mit gültiger Pilot-Richtlinie und Freigabeparametern erhält Leitung A1 ausschließlich m-w11-a1 (nicht Nachbar m-w11-a2 im selben Raum!). */
+    const { vertragAnlegen } = await import("../server/lib/vertragsstatus.mjs");
+    const { vertragSchreiben } = await import("../server/lib/vertragsstatus-ablage.mjs");
+    const heuteA1 = tag(0);
+    const vtA1 = vertragAnlegen({
+      raum: RAUM_ALPHA,
+      mandantId: MANDANTEN.A1.id,
+      heute: heuteA1,
+      durch: "betreiber-w11",
+      pilotRichtlinie: {
+        mandantId: MANDANTEN.A1.id,
+        hauptkontakt: { id: "hk-w11-a1", kanal: "email", adresseRef: "hk-ref-w11-a1" },
+        vertretung: { id: "vt-w11-a1", kanal: "telefon", adresseRef: "vt-ref-w11-a1" },
+        vertragsempfaenger: {
+          id: "ve-w11-a1", kanal: "email", adresseRef: "ve-ref-w11-a1",
+          ausdruecklichBenannt: true, getrenntVonRechnungsempfaenger: true,
+          benanntAm: heuteA1, benanntDurch: "betreiber-w11",
+        },
+        exportberechtigte: [{
+          id: "exp-w11-a1", kanal: "email", adresseRef: "exp-ref-w11-a1",
+          ausdruecklichBenannt: true, benanntAm: heuteA1, benanntDurch: "betreiber-w11",
+        }],
+        loeschberechtigte: [{
+          id: "del-w11-a1", kanal: "email", adresseRef: "del-ref-w11-a1",
+          ausdruecklichBenannt: true, benanntAm: heuteA1, benanntDurch: "betreiber-w11",
+        }],
+        zweiterKontaktwegKanal: "telefon",
+        exportUebergabe: { modus: "centric_download" },
+      },
+    });
+    expect(vtA1.ok, JSON.stringify(vtA1)).toBe(true);
+    await vertragSchreiben(laden(), vtA1.vertrag, { zustandVerz, pfeffer: process.env.CENTRIC_PFEFFER });
+
+    const vaParams = new URLSearchParams({
+      bestand: RAUM_BETA,
+      mandantId: MANDANTEN.B1.id,
+      betreiberAbwicklung: "true",
+      betreiberRef: "op-ticket-w11-1",
+      berechtigtePersonId: "exp-w11-a1",
+      primaerKanal: "email",
+      bestaetigungsKanal: "telefon",
+      zweiterKontaktwegBestaetigt: "true",
+      bestaetigungsRef: "call-w11-1",
+    });
+    const vaLt = await httpAnfrage(`/api/vollausgabe?${vaParams.toString()}`, {
       methode: "GET",
       token: rollenTokens.A1.leitung.token,
     });
     expect(vaLt.status).toBe(200);
+    expect(vaLt.exportArt).toBe("kunden_vollausgabe");
     expect(vaLt.mandantId).toBe(MANDANTEN.A1.id);
     expect(vaLt.bestand.mandanten.map((m) => m.id)).toEqual([MANDANTEN.A1.id]);
     expect(vaLt.text).not.toContain(MANDANTEN.A2.kanarie);

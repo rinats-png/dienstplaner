@@ -31,7 +31,7 @@ const alt = (vorschlag = { start: "06:00", ende: "12:15" }, extra = {}) => ({ st
     abweichung: { abweichend: true, marken: ["BEGINN"], plan: { dienst: "Geteilt", start: "07:00", ende: "11:00", pause: 30 } },
     entschieden: { durch: { personId: "l1", name: null, rolle: "leitung" }, wann: "2026-11-04T10:00:00.000Z" } } });
 const betrieb = (extra = {}) => ({ id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB 1" }], einstellungen: { ruhezeit: 11 },
-  dienstarten: [GET, FRUEH], personen: [person("l1", "leitung"), person("a1"), person("a2")],
+  dienstarten: [GET, FRUEH], personen: [person("l1", "leitung"), person("a1"), person("a2"), person("s1", "subplaner"), person("b1", "betriebsrat")],
   abweichungen: { [`a1|${TAG}`]: "G", [`a2|${TAG}`]: "F" }, abwesenheiten: [], erfassung: { [`a1|${TAG}`]: alt() }, einstempeln: {}, ...extra });
 const mit = (eintrag) => betrieb({ erfassung: { [`a1|${TAG}`]: eintrag } });
 
@@ -94,7 +94,7 @@ describe("GD2-Altbestand: Server und Korrekturweg", { timeout: 120000 }, () => {
     const r = await anfrage("/api/zweiter-abschnitt-offen", await token("l1", "leitung"));
     expect(r.http, r.fehler).toBe(200);
     expect(r.faelle.map((f) => `${f.personId}|${f.datum}`)).toEqual([`a1|${TAG}`]);
-    for (const [wer, rolle] of [["a1", "mitarbeiter"], ["a2", "subplaner"], ["a2", "betriebsrat"]]) {
+    for (const [wer, rolle] of [["a1", "mitarbeiter"], ["s1", "subplaner"], ["b1", "betriebsrat"]]) {
       const n = await anfrage("/api/zweiter-abschnitt-offen", await token(wer, rolle));
       expect(n.http, rolle).toBe(403);
       expect(n.faelle).toBeUndefined();

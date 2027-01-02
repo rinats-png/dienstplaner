@@ -789,8 +789,74 @@ describe("W30-W11 [SIMULIERT-LOKAL-PROD]: Kundenreisen A–E & Rollenmatrix auf 
       const va = await anfrage("/api/vollausgabe", { token: T[r] });
       expect(va.status, `vollausgabe durch ${r}`).toBe(403);
     }
-    const vaL = await anfrage("/api/vollausgabe", { token: T.leitung });
+    // § 13: Bei aktivem CENTRIC_VERTRAGSDATEN wird eine interaktive Kunden-Vollausgabe ohne Freigaberichtlinie abgewiesen.
+    const vaOhne = await anfrage("/api/vollausgabe", { token: T.leitung });
+    expect(vaOhne.status, vaOhne.fehler || vaOhne.text).toBe(403);
+    expect(vaOhne.code).toBe("PROFIL_UNGUELTIG");
+
+    const nordMandantId = (await lesen(T.leitung)).bestand.mandanten[0].id;
+    const prevEnvVa = {
+      CENTRIC_DATEN: process.env.CENTRIC_DATEN,
+      CENTRIC_ZUSTAND: process.env.CENTRIC_ZUSTAND,
+      CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
+      CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
+    };
+    Object.assign(process.env, {
+      CENTRIC_DATEN: daten,
+      CENTRIC_ZUSTAND: zustand,
+      CENTRIC_ABLAGE: "dateien",
+      CENTRIC_PFEFFER: PFEFFER,
+    });
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { vertragAnlegen } = await import("../server/lib/vertragsstatus.mjs");
+      const { vertragSchreiben } = await import("../server/lib/vertragsstatus-ablage.mjs");
+      const vtNord = vertragAnlegen({
+        raum: NORD,
+        mandantId: nordMandantId,
+        heute: HEUTE,
+        durch: "betreiber-w30-w11",
+        pilotRichtlinie: {
+          mandantId: nordMandantId,
+          hauptkontakt: { id: "hk-nord", kanal: "email", adresseRef: "hk-ref-nord" },
+          vertretung: { id: "vt-nord", kanal: "telefon", adresseRef: "vt-ref-nord" },
+          vertragsempfaenger: {
+            id: "ve-nord", kanal: "email", adresseRef: "ve-ref-nord",
+            ausdruecklichBenannt: true, getrenntVonRechnungsempfaenger: true,
+            benanntAm: HEUTE, benanntDurch: "betreiber-w30-w11",
+          },
+          exportberechtigte: [{
+            id: "exp-nord", kanal: "email", adresseRef: "exp-ref-nord",
+            ausdruecklichBenannt: true, benanntAm: HEUTE, benanntDurch: "betreiber-w30-w11",
+          }],
+          loeschberechtigte: [{
+            id: "del-nord", kanal: "email", adresseRef: "del-ref-nord",
+            ausdruecklichBenannt: true, benanntAm: HEUTE, benanntDurch: "betreiber-w30-w11",
+          }],
+          zweiterKontaktwegKanal: "telefon",
+          exportUebergabe: { modus: "centric_download" },
+        },
+      });
+      expect(vtNord.ok, JSON.stringify(vtNord)).toBe(true);
+      await vertragSchreiben(getStore({ name: "centric", consistency: "strong" }), vtNord.vertrag, { zustandVerz: zustand, pfeffer: PFEFFER });
+    } finally {
+      for (const [k, v] of Object.entries(prevEnvVa)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    const vaNordQs = new URLSearchParams({
+      betreiberAbwicklung: "true",
+      betreiberRef: "op-ticket-w30-1",
+      berechtigtePersonId: "exp-nord",
+      primaerKanal: "email",
+      bestaetigungsKanal: "telefon",
+      zweiterKontaktwegBestaetigt: "true",
+      bestaetigungsRef: "call-w30-1",
+    });
+    const vaL = await anfrage(`/api/vollausgabe?${vaNordQs.toString()}`, { token: T.leitung });
     expect(vaL.status, vaL.fehler || vaL.text).toBe(200);
+    expect(vaL.exportArt).toBe("kunden_vollausgabe");
     expect(vaL.text).not.toContain(MK_SUED);
 
     const brAuswMa = await anfrage("/api/br-auswertung", { token: T.a1 });

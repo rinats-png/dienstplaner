@@ -184,6 +184,7 @@ function schluesselumfang(szenario, x) {
     if (s.schritt === "Sicherungsschlüssel anlegen" && s.status === 200) { nimm(s.rumpf, "umfang", "betrieb"); nimm(s.rumpf, "zweck", "datensicherung"); }
     if (/^Vollausgabe/.test(s.schritt) && s.status === 200 && s.rumpf) {
       nimm(s.rumpf, "personaldaten", false); nimm(s.rumpf, "zweck", "datensicherung");
+      nimm(s.rumpf, "exportArt", s.schritt === "Vollausgabe mit Sicherungsschlüssel" ? "technische_sicherung" : "kunden_vollausgabe");
       if (s.schritt === "Vollausgabe mit Sicherungsschlüssel") { expect(s.rumpf.inhalt, `${szenario}: B-8 Inhalt`).toBe("leitung"); s.rumpf.inhalt = "sicherung"; }
     }
   }
