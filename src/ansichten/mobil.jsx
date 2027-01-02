@@ -32,7 +32,8 @@ import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { UngeplantHinweis } from "./ungeplanthinweis.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { ABW, abwArt, personTag, besetzung, urlaubskonto, offeneErfassung, freigabeStand, nachweisStand, auslastung, tagesaufgaben, wunschAm, kontoVerlauf } from "../lib/fachlogik.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, nurPruefzugang } from "../lib/berechtigung.js";
+import { ohnePersonenbezug } from "../lib/tour.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
 import { darfSichBewerben, meineOffenenSchichten, meldungsStand } from "../lib/offene-schichten.js";
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
@@ -748,6 +749,11 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
 /* ================================= MEHR ================================= */
 export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
   const m = sitz.mandant, p = sitz.person;
+  const zugangInfo = (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()) || null;
+  const istPruefzugang = nurPruefzugang(sitz) || !!(zugangInfo && zugangInfo.rolle === "betriebsrat") || !!(sitz && sitz.zugangRolle === "betriebsrat");
+  const istDemo = !!(sitz && sitz.demo === true) || !!(zugangInfo && zugangInfo.demo === true);
+  const zugangOhnePerson = !!zugangInfo && (zugangInfo.person === null || zugangInfo.person === undefined || zugangInfo.person === "");
+  const kannMailBestaetigung = !!m && sitz.rolle !== "betreiber" && !istDemo && !ohnePersonenbezug(sitz) && !zugangOhnePerson;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
   const nachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))
     .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab" || s.stand === "fehlt");
@@ -789,7 +795,9 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           { key: "aushang", icon: "nadel", ton: "violett", titel: "Schwarzes Brett", unten: `${(m.aushang || []).length} Aushänge`, onClick: () => oeffnen("aushang") },
           { key: "post", icon: "brief", titel: "Mitteilungen", unten: ungelesen ? `${ungelesen} ungelesen` : "keine neuen",
             rechts: ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined, onClick: () => oeffnen("post") },
-          { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
+          (!istPruefzugang || kannMailBestaetigung) && { key: "melden", icon: "glocke", ton: "blau",
+            titel: istPruefzugang ? "E-Mail-Bestätigung" : "Benachrichtigungen",
+            unten: istPruefzugang ? "Eigene E-Mail-Adresse bestätigen" : "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
           /* Dieselbe Bedingung wie der Reiter „Hilfe“ der Rechneransicht (navigation.js: ohne Recht für jede Rolle). */
           ansichtErlaubt(sitz, null) && { key: "hilfe", icon: "info", ton: "blau", titel: "Hilfe", unten: "Suche, Handbuch und Ablauf", onClick: () => aufRechner("hilfe") },
           kalenderAboErlaubt(sitz) && { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender, aktualisiert sich von selbst", onClick: () => oeffnen("kalender") },   // W9-B2: Abo statt Monatsdatei
@@ -862,6 +870,11 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   const [korrektur, setKorrektur] = useState(null);   // abweichende Ist-Zeit im Blatt „Zeiten bestätigen“
   const [antragFehler, setAntragFehler] = useState("");
   const m = sitz.mandant, p = sitz.person;
+  const zugangInfo = (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()) || null;
+  const istPruefzugang = nurPruefzugang(sitz) || !!(zugangInfo && zugangInfo.rolle === "betriebsrat") || !!(sitz && sitz.zugangRolle === "betriebsrat");
+  const istDemo = !!(sitz && sitz.demo === true) || !!(zugangInfo && zugangInfo.demo === true);
+  const zugangOhnePerson = !!zugangInfo && (zugangInfo.person === null || zugangInfo.person === undefined || zugangInfo.person === "");
+  const kannMailBestaetigung = !!m && sitz.rolle !== "betreiber" && !istDemo && !ohnePersonenbezug(sitz) && !zugangOhnePerson;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
   const oeffnen = (was) => setBlatt(was);
   /* Sprungziel innerhalb eines Reiters (Tag im Plan, Stundenkonto); der Zielreiter verbraucht es beim Öffnen. */
@@ -1216,7 +1229,8 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         })()}
       </MBlatt>
 
-      <MBlatt offen={blatt === "melden"} onClose={() => setBlatt(null)} titel="Benachrichtigungen">
+      <MBlatt offen={blatt === "melden" && (!istPruefzugang || kannMailBestaetigung)} onClose={() => setBlatt(null)} titel={istPruefzugang ? "E-Mail-Bestätigung" : "Benachrichtigungen"}>
+        {!istPruefzugang && (<>
         <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, marginBottom: 20 }}>
           Wähle, worüber du unterrichtet werden willst. Im Postfach erscheint alles —
           hier geht es nur um E-Mail und Mitteilungen auf dem Gerät.
@@ -1251,24 +1265,30 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </div>
           </div>
         </MKarte>
+        </>)}
 
         {/* E-Mail-Adresse */}
         <MKarte style={{ marginBottom: 18 }}>
           <div style={{ fontSize: 15.5, fontWeight: 620, marginBottom: 8 }}>E-Mail-Adresse</div>
           <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 12, lineHeight: 1.5 }}>
-            {p.email ? "Entscheidungen zu deinen Anträgen gehen hierhin."
-              : "Ohne Adresse bekommst du keine E-Mails. Das ist in Ordnung — im Postfach steht alles."}
+            {istPruefzugang
+              ? (p.email ? `Hinterlegte Adresse: ${p.email}` : "Es ist keine E-Mail-Adresse hinterlegt.")
+              : (p.email ? "Entscheidungen zu deinen Anträgen gehen hierhin."
+                : "Ohne Adresse bekommst du keine E-Mails. Das ist in Ordnung — im Postfach steht alles.")}
           </div>
-          <input type="email" aria-label="E-Mail-Adresse" defaultValue={p.email || ""} placeholder="name@betrieb.de"
+          {!istPruefzugang && (
+          <input key={`${p.id || ""}|${p.email || ""}`} type="email" aria-label="E-Mail-Adresse" defaultValue={p.email || ""} placeholder="name@betrieb.de"
             onBlur={(e) => { const w = e.target.value.trim();
               if (w && !w.includes("@")) { akt.melde("Das sieht nicht nach einer Adresse aus."); e.target.value = p.email || ""; return; }
               if ((p.email || "") !== w) akt.setzeAnmeldeadresse(w); }}
             style={{ width: "100%", padding: "13px 15px", fontSize: 16, borderRadius: "var(--v4-r-mittel)",
               border: `1px solid ${C.steuer}`, fontFamily: "inherit", boxSizing: "border-box",
               background: C.bg, color: C.text, minHeight: 48 }} />
-          <MailBestaetigung email={p.email || ""} />
+          )}
+          {kannMailBestaetigung && <MailBestaetigung email={p.email || ""} />}
         </MKarte>
 
+        {!istPruefzugang && (<>
         {/* Je Art getrennt */}
         <div style={{ fontSize: 12.5, fontWeight: 700, letterSpacing: ".09em",
           textTransform: "uppercase", color: C.dim, margin: "22px 0 12px" }}>Wobei</div>
@@ -1290,6 +1310,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               </div>
             </MKarte>);
         })}
+        </>)}
       </MBlatt>
 
       <MBlatt offen={blatt === "kalender" && kalenderAboErlaubt(sitz)} onClose={() => setBlatt(null)} titel="Kalender abonnieren">

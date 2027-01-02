@@ -180,10 +180,15 @@ describe("1. br-geltung-server (CENTRIC_BR_GELTUNG_SERVER=true)", () => {
     await K.kontoSchreiben(laden(), ablageSchluessel(brCode), {
       name: "Betriebsrat", bestand: raum, rolle: "betriebsrat", person: null, betrieb: 0, mandantId: "m1", demo: false, angelegt: EIN,
     });
-    const t = async (rolle, extra = {}) => (await sitzungAnlegen({
-      bestand: raum, name: rolle, rolle, person: rolle === "leitung" ? "l1" : rolle === "planer" ? "p1" : "a1",
-      betrieb: 0, mandantId: "m1", konto: ablageSchluessel(lCode), zweifaktor: true, ...extra,
-    }, 3600000)).token;
+    const t = async (rolle, extra = {}) => {
+      const person = Object.hasOwn(extra, "person") ? extra.person : rolle === "leitung" ? "l1" : rolle === "planer" ? "p1" : "a1";
+      const mandantId = Object.hasOwn(extra, "mandantId") ? extra.mandantId : "m1";
+      const passtZuLeitung = rolle === "leitung" && person === "l1" && mandantId === "m1";
+      return (await sitzungAnlegen({
+        bestand: raum, name: rolle, rolle, person, betrieb: 0, mandantId,
+        ...(passtZuLeitung ? { konto: ablageSchluessel(lCode) } : {}), zweifaktor: true, ...extra,
+      }, 3600000)).token;
+    };
     const tLeitung = await t("leitung");
     const kurz = ablageSchluessel(brCode).slice(-8);
 

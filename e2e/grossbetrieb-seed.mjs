@@ -39,9 +39,11 @@ export async function grossbetriebSchreiben(raum, personen, monate) {
   const ergaenzt = [];
   for (const [k, v] of Object.entries(leer)) if (!(k in m) && !FREMD.has(k)) { m[k] = structuredClone(v); ergaenzt.push(k); }
   for (const k of Object.keys(m.abweichungen)) if (m.abweichungen[k] === "frei") m.abweichungen[k] = "-";
-  await B.bestandSchreiben(store, raum, b, { durch: "E2E-Seed (synthetisch)" });
   const sub = m.personen.find((p) => p.rolle === "subplaner");
   const ma = m.personen.filter((p) => p.rolle === "mitarbeiter");
+  /* § 14: Eine personengebundene Betriebsrat-Sitzung gilt nur, solange die Person im Betrieb weiterhin „betriebsrat“ trägt. */
+  ma[3].rolle = "betriebsrat";
+  await B.bestandSchreiben(store, raum, b, { durch: "E2E-Seed (synthetisch)" });
   /** Rolle → Person: Leitung p1, Schichtverantwortung die erste „subplaner“, Beschäftigte zwei verschiedene, Betriebsrat eine eigene. */
   const ZUGAENGE = { leitung: ["leitung", m.personen[0].id], planer: ["planer", ma[1].id], subplaner: ["subplaner", sub.id], ma: ["mitarbeiter", ma[0].id],
     ma2: ["mitarbeiter", ma[2].id], betriebsrat: ["betriebsrat", ma[3].id] };

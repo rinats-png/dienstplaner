@@ -263,7 +263,7 @@ export async function bestaetigungsQuote(store, { raum, m, jetzt = Date.now() })
 /** Für die Oberfläche: gibt es eine Adresse, ist sie bestätigt, läuft ein Code? Nie die Adresse selbst. */
 export async function bestaetigungStand(store, { raum, m, p, jetzt = Date.now() }) {
   const an = personAdresse(p);
-  if (!an) return { adresse: false, bestaetigt: false, ausstehend: false };
+  if (!an || (istObjekt(p) && p.anonym === true)) return { adresse: false, bestaetigt: false, ausstehend: false };
   const bestaetigt = await adresseBestaetigt(store, raum, m.id, p.id, an).catch(() => false);
   const c = await store.get(codeSchluessel(raum, m.id, p.id), { type: "json" }).catch(() => null);
   const wert = adressWert(an);

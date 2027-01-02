@@ -14,7 +14,8 @@ import { widerrufstandZuFuer } from "../lib/widerrufstand-tor.mjs";
 import { raumBedienbar, raumTor } from "../lib/loeschbuch.mjs";
 import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
-import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
+import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS, vertragsdatenAn } from "../lib/schalter.mjs";
+import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
@@ -499,6 +500,22 @@ async function behandeln(req, anteil) {
       }
       /* W80 F6: Altfeed ab dem Stichtag seines Betriebs — dieselbe Antwort wie ein unbekanntes Geheimnis, nichts gelöscht. */
       if (altfeedGesperrt(eintrag, heuteBerlin())) return nichtGefunden();
+      /* § 12: Personenbezogener Kalender-Feed endet nach dem Vertragsende — ohne Widerruf/Löschung bei Fristende oder Lesefehler. */
+      const vertragsZugriffFeed = await vertragszugriffLaden(store(), {
+        raum: eintrag.bestand,
+        mandantId: String(eintrag.mandantId),
+        rolle: "mitarbeiter",
+        zweck: "feed",
+        quelle: "feed",
+        heute: heuteBerlin(),
+        schalterAn: vertragsdatenAn(),
+      });
+      if (!vertragsZugriffFeed.erlaubt) {
+        if (vertragsZugriffFeed.status >= 500) {
+          return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } });
+        }
+        return nichtGefunden();
+      }
       /* Commit D1g: Fehlt die Berechtigung, ist der Verweis endgültig
          verbraucht — auch wenn die Person später zurückkehrt. Ein Lesefehler
          wirft vorher (feedBetrieb) und widerruft nichts. */
@@ -594,7 +611,19 @@ async function behandeln(req, anteil) {
       const bu = await eigeneBindung(s, lesen);
       if (!bu) return antwort({ fehler: NUR_EIGENE }, 403);
       /* AU-1/R-6: Die Zahl im Betrieb sieht, wer nach der Personalliste Leitung ist — nicht, wer einen Leitungscode trägt. */
-      return antwort(await umstellungsStand({ ...s, rolle: wirksameRolle(s, (await lesen(s))?.bestand) }, bu));
+      const rolleUmst = wirksameRolle(s, (await lesen(s))?.bestand);
+      const zugUmst = await vertragszugriffLaden(store(), {
+        raum: bu.raum,
+        mandantId: String(bu.mandantId),
+        rolle: rolleUmst,
+        zweck: "lesen",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        demo: s.demo === true,
+        schalterAn: vertragsdatenAn(),
+      });
+      if (!zugUmst.erlaubt) return antwort({ fehler: zugUmst.grund, code: zugUmst.code }, zugUmst.status);
+      return antwort(await umstellungsStand({ ...s, rolle: rolleUmst }, bu));
     }
 
     const schreibPfad = pfad === "einrichten" || pfad === "daten" || pfad === "loeschen";
@@ -605,6 +634,26 @@ async function behandeln(req, anteil) {
     const b = schreibPfad ? await eigeneBindung(s, lesen) : null;
     if (schreibPfad && req.method === "POST" && !b)
       return antwort({ fehler: NUR_EIGENE }, 403);
+    if ((pfad === "einrichten" || pfad === "daten") && req.method === "POST" && b) {
+      const zugKal = await vertragszugriffLaden(store(), {
+        raum: b.raum,
+        mandantId: String(b.mandantId),
+        rolle: s.rolle,
+        zweck: "schreiben",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        demo: s.demo === true,
+        schalterAn: vertragsdatenAn(),
+      });
+      if (!zugKal.erlaubt) {
+        return antwort({
+          fehler: zugKal.grund,
+          code: zugKal.code,
+          ...(zugKal.leseUndExportNur ? { leseUndExportNur: true } : {}),
+          ...(zugKal.exportEnde ? { exportEnde: zugKal.exportEnde } : {}),
+        }, zugKal.status);
+      }
+    }
 
     /* Feed einrichten oder erneuern — immer für die eigene Person; eine
        personId im Rumpf wird nicht gelesen. Reihenfolge ohne Transaktion:

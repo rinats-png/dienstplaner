@@ -73,8 +73,13 @@ beforeAll(async () => {
   await konto(CODES.brMit, { person: "b1" });
   await konto(CODES.brFremd, { mandantId: "m-b", betrieb: 1 });
   await konto(CODES.planer, { rolle: "planer" });
-  const sitz = (rolle, extra = {}) => sitzungAnlegen({ bestand: RAUM, name: "Lea Leitung", rolle, person: rolle === "leitung" ? "l1" : "p1",
-    betrieb: 0, mandantId: "m-a", konto: ablageSchluessel(CODES.leitung), zweifaktor: true, ...extra }, 3600000).then((x) => x.token);
+  const sitz = (rolle, extra = {}) => {
+    const person = Object.hasOwn(extra, "person") ? extra.person : rolle === "leitung" ? "l1" : "p1";
+    const mandantId = Object.hasOwn(extra, "mandantId") ? extra.mandantId : "m-a";
+    const passtZuLeitung = rolle === "leitung" && person === "l1" && mandantId === "m-a";
+    return sitzungAnlegen({ bestand: RAUM, name: "Lea Leitung", rolle, person,
+      betrieb: 0, mandantId, ...(passtZuLeitung ? { konto: ablageSchluessel(CODES.leitung) } : {}), zweifaktor: true, ...extra }, 3600000).then((x) => x.token);
+  };
   T.leitung = await sitz("leitung");
   T.planer = await sitz("planer");
   T.demo = await sitz("leitung", { demo: true });

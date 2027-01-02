@@ -633,8 +633,28 @@ describe("Beschlüsse #28–#32: Vertragsempfänger, Berechtigte, zweiter Kontak
     );
     expect(vOk).toMatchObject({
       modus: "leitung",
+      exportArt: "kunden_vollausgabe",
       uebergabe: { modus: "verschluesseltes_archiv", passwortGetrennt: true },
     });
+
+    // § 13: fehlendes / null-Profil bei pilotRichtlinie oder freigabePflicht schlägt fail-closed fehl (nie überspringen)
+    expect(vollausgabeBetrieb(
+      sicht,
+      { rolle: "leitung", mandantId: "pilot-synth-01" },
+      { freigabePflicht: true, pilotRichtlinie: { profil: null, antrag: {} } },
+    )).toMatchObject({ status: 403, code: "PROFIL_UNGUELTIG" });
+    expect(vollausgabeBetrieb(
+      sicht,
+      { rolle: "leitung", mandantId: "pilot-synth-01" },
+      { freigabePflicht: true },
+    )).toMatchObject({ status: 403, code: "BETREIBER_ABWICKLUNG_ERFORDERLICH" });
+
+    // § 13: automatisierte technische Sicherung klar von Kunden-Vollausgabe getrennt
+    expect(vollausgabeBetrieb(
+      sicht,
+      { nurSicherung: true, mandantId: "pilot-synth-01", umfang: "betrieb" },
+      { freigabePflicht: true },
+    )).toMatchObject({ modus: "leitung", exportArt: "technische_sicherung" });
   });
 
   it("Review-Härtung: Cross-Tenant-Sperre (MANDANT_ABWEICHUNG), 30-min-Bypass, Case-Insensitive-IDs, String-kundenAdressen, C1/Bidi und verschachtelte Passwörter", () => {

@@ -79,11 +79,15 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   };
   /* Sicherungen (WP-25): Was die Rolle darf, sagt der Server über den
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
-  const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
-  const istDemo = !!(sitz && sitz.demo === true)
-    || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
+  const zugangInfo = SP.zugangsdaten() || null;
+  const serverRolle = zugangInfo ? zugangInfo.rolle || null : null;
+  const istDemo = !!(sitz && sitz.demo === true) || !!(zugangInfo && zugangInfo.demo === true);
   /* Analog Backend betriebsratSchreiben (server/lib/rechte.mjs): Prüfzugang schreibt nur BETRIEBSRAT_EIGENE_FELDER + kiPauseDurchBetriebsrat. */
   const istBetriebsrat = nurPruefzugang(sitz) || serverRolle === "betriebsrat";
+  /* § 15: E-Mail-Bestätigung (/zustellung/mailbestaetigung*) gilt serverseitig für alle nicht-demo, personengebundenen
+     Bestandskonten — einschließlich persönlicher Betriebsratszugänge, auch wenn deren Schreib-UI ausgeblendet bleibt. */
+  const zugangOhnePerson = !!zugangInfo && (zugangInfo.person === null || zugangInfo.person === undefined || zugangInfo.person === "");
+  const kannMailBestaetigung = !!sitz.mandant && !istBetreiber && !istDemo && !ohnePersonenbezug(sitz) && !zugangOhnePerson;
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
   const [sichert, setSichert] = useState(false);
   const [wsStand, setWsStand] = useState(null);
@@ -229,6 +233,16 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           text="Wird von der Organisationsleitung vergeben und lässt sich hier nicht ändern.">
           <Pill tone="accent">{ROLLEN.find((r) => r.id === p.rolle)?.label || sitz.rolle}</Pill>
         </Zeile>
+        {istBetriebsrat && kannMailBestaetigung && (
+          <div data-br-mailbestaetigung="" style={{ padding: "0 var(--pad-x) 16px" }}>
+            {p.email && (
+              <div style={{ fontSize: 13, color: C.dim, marginTop: 8, overflowWrap: "anywhere" }}>
+                Hinterlegte Adresse: {p.email}
+              </div>
+            )}
+            <MailBestaetigung email={p.email || ""} />
+          </div>
+        )}
       </Card>
 
       {/* ------------------------ Geführte Tour ------------------------
@@ -429,7 +443,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             onChange={(v) => akt.pushUmschalten(v)} />
         </Zeile>
         {/* E-9: Bestätigung der eigenen E-Mail-Adresse (nur wenn der Server den Weg anbietet). */}
-        <div style={{ padding: "0 var(--pad-x)" }}><MailBestaetigung email={p.email || ""} /></div>
+        {kannMailBestaetigung && <div style={{ padding: "0 var(--pad-x)" }}><MailBestaetigung email={p.email || ""} /></div>}
         {/* WP-30: Sammelschalter je Kanal — aus bedeutet: über diesen Weg geht nichts hinaus. */}
         {[["mail", "E-Mail insgesamt", "Aus: keine Benachrichtigung per E-Mail, gleich welche Art."],
           ["push", "Gerätemitteilungen insgesamt", "Aus: keine Benachrichtigung auf dieses oder ein anderes Gerät."]].map(([weg, titel, text]) => {

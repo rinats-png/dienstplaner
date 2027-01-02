@@ -10,7 +10,8 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { erfassungAn, loeschungenVermerken, raumTor } from "../lib/loeschbuch.mjs";
 import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
-import { importAn, planmusterAn } from "../lib/schalter.mjs";
+import { importAn, planmusterAn, vertragsdatenAn } from "../lib/schalter.mjs";
+import { vertragszugriffLaden } from "../lib/vertragsstatus-ablage.mjs";
 import { besitzAus, vorgangHolen } from "../lib/import/vorgaenge.mjs";
 import { planhistorieTage } from "../lib/import/planmuster.mjs";
 import { zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
@@ -60,6 +61,23 @@ export default async function planhistorieBehandeln(req) {
 
     if (req.method === "GET") {
       const heute = heuteBerlin();
+      const zug = await vertragszugriffLaden(store(), {
+        raum: s.bestand,
+        mandantId: String(m.id),
+        rolle,
+        zweck: "export",
+        quelle: "sitzung",
+        heute,
+        schalterAn: vertragsdatenAn(),
+      });
+      if (!zug.erlaubt) {
+        return antwort({
+          fehler: zug.grund,
+          code: zug.code,
+          ...(zug.leseUndExportNur ? { leseUndExportNur: true } : {}),
+          ...(zug.exportEnde ? { exportEnde: zug.exportEnde } : {}),
+        }, zug.status);
+      }
       const monate = planhistorieMonate(m);
       const eintraege = planhistorieSicht(await planhistorieLesen(store(), s.bestand, m.id), m.personen).map((e) => ({
         id: e.id, von: e.von, bis: e.bis, angelegtAm: e.angelegtAm, dienste: e.dienste, personen: e.personen,
@@ -79,6 +97,16 @@ export default async function planhistorieBehandeln(req) {
     const wer = { weg: "planhistorie", verfahren: req.method, herkunft: herkunft(req), rolle, person: s.person, mandantId: m.id };
 
     if (rumpf.aktion === "loeschen") {
+      const zugL = await vertragszugriffLaden(store(), {
+        raum: s.bestand,
+        mandantId: String(m.id),
+        rolle,
+        zweck: "loeschung_recht",
+        quelle: "sitzung",
+        heute: heuteBerlin(),
+        schalterAn: vertragsdatenAn(),
+      });
+      if (!zugL.erlaubt) return fehler(zugL.status, zugL.code || "VERTRAG_UNLESBAR", zugL.grund);
       const idDa = rumpf.id !== undefined && rumpf.id !== null;
       const personDa = rumpf.personId !== undefined && rumpf.personId !== null;
       if ((idDa && (typeof rumpf.id !== "string" || !rumpf.id)) || (personDa && (typeof rumpf.personId !== "string" || !rumpf.personId)))
@@ -104,6 +132,23 @@ export default async function planhistorieBehandeln(req) {
     }
 
     if (rumpf.aktion !== "speichern") return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
+    const zugS = await vertragszugriffLaden(store(), {
+      raum: s.bestand,
+      mandantId: String(m.id),
+      rolle,
+      zweck: "schreiben",
+      quelle: "sitzung",
+      heute: heuteBerlin(),
+      schalterAn: vertragsdatenAn(),
+    });
+    if (!zugS.erlaubt) {
+      return antwort({
+        fehler: zugS.grund,
+        code: zugS.code,
+        ...(zugS.leseUndExportNur ? { leseUndExportNur: true } : {}),
+        ...(zugS.exportEnde ? { exportEnde: zugS.exportEnde } : {}),
+      }, zugS.status);
+    }
     if (!PLANHISTORIE_FREIGEGEBEN || !importAn() || !planmusterAn()) return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
     const v = vorgangHolen(rumpf.vorgang, besitzAus({ ...s, rolle }, m.id));
     if (!v || v.art !== "planhistorie" || !v.zeilen) return fehler(404, "NICHT_GEFUNDEN", "Importvorgang nicht gefunden.");

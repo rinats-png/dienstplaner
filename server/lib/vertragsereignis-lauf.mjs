@@ -43,7 +43,7 @@ export async function vertragsereignisLauf(store,{heute,kontakte,inApp,alarm,loe
       if (!quelle.ok || !quelle.vertrag || !k.ok) throw Error();
       const v = quelle.vertrag;
       const offen = offeneKuendigung(k.kette,v,v.kuendigungAm ?? heute);
-      const eingangAm = offen ? betriebstag(new Date(offen.am)) : v.kuendigungAm;
+      const eingangAm = offen ? (/^\d{4}-\d{2}-\d{2}$/.test(offen.am) ? offen.am : betriebstag(new Date(offen.am))) : v.kuendigungAm;
       const vorgangId = kuendigungsVorgangId(v);
       if (!vorgangId && !offen) {
         if ((v.status === "aktiv" && v.historie.some(e=>e.nach === "gekuendigt")) || k.kette.some(e=>e.art === "kuendigungZuruecknehmen")) {
@@ -106,6 +106,10 @@ export async function vertragsereignisLauf(store,{heute,kontakte,inApp,alarm,loe
         }
         if (e.ereignis === "loeschung_vorwarnung_7" && (!frei || heute !== e.faelligAm)) {
           await alarm({...id,schluessel:e.schluessel,grund:"Löschfrist erneut abstimmen"});
+          continue;
+        }
+        if (e.ereignis === "loeschung_bestaetigt" && (!frei || l?.nachweis?.vollzogen !== true || e.loeschNachweisVollzogen !== true)) {
+          await alarm({...id,schluessel:e.schluessel,grund:"loeschung_ohne_vollzug"});
           continue;
         }
         const text = nachricht(e,plan,a.zulaessigAm);

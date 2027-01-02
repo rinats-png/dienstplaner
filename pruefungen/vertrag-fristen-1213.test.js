@@ -23,7 +23,7 @@ describe("Nr. 70 Fristen nach Vertragsende", () => {
     expect(vertragsendeFristen(null, "2028-01-01")).toBe(null);
     expect(vertragsendeFristen("2027-02-30", "2028-01-01")).toBe(null);
   });
-  it("wirkt nirgends außer in der Anzeige und den gesperrten Bibliotheken (vertrags-lebenszyklus.mjs, vertrags-benachrichtigung.mjs, vertragsereignis-lauf.mjs, vertragsereignis-s9-leser.mjs)", () => {
+  it("wirkt nur in der Anzeige, dem zentralen Vertragszugriff und den Vertragsbibliotheken", () => {
     const wurzel = path.join(import.meta.dirname, "..", "server");
     const treffer = readdirSync(wurzel, { recursive: true }).map(String).filter((p) => p.endsWith(".mjs") && !p.endsWith("vertragsfristen.mjs")
       && /vertragsfristen\.mjs"/.test(readFileSync(path.join(wurzel, p), "utf8")));
@@ -33,6 +33,7 @@ describe("Nr. 70 Fristen nach Vertragsende", () => {
       path.join("lib", "vertrags-benachrichtigung.mjs"),
       path.join("lib", "vertragsereignis-lauf.mjs"),
       path.join("lib", "vertragsereignis-s9-leser.mjs"),
+      path.join("lib", "vertragsstatus.mjs"),
     ]);
   });
 });

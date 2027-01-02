@@ -85,7 +85,11 @@ export default async (req) => {
 
   try {
     /* Die Sitzung kommt aus dem einen Prüfpunkt (lib/arbeitssitzung.mjs). */
-    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    const lese = await arbeitssitzungLesen(req, { store: store() });
+    if (lese.grund === "zweifaktor-pflicht")
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+        zweifaktor: "neu-anmelden" }, 401);
+    const s = lese.sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* Unbekannte Rolle oder Sonderzugang: nichts zustellen, kein Gerät anmelden — nur das
        Abmelden des eigenen Geräts bleibt (Commit D1e / W12b). Ohne diese Prüfung
@@ -118,7 +122,8 @@ export default async (req) => {
         /* PUSH-1: Die Oberfläche bietet „Mitteilungen auf diesem Gerät“ nicht an, solange Anmeldungen gesperrt sind. */
         pushAnmeldung: !pushBetriebBeobachten().anmeldungGesperrt,
         mail,
-        mailbestaetigung: mailbestaetigungModus() !== "aus" && s.demo !== true && s.person !== null && s.person !== undefined });
+        mailbestaetigung: mailbestaetigungModus() !== "aus" && s.demo !== true
+          && s.person !== null && s.person !== undefined && s.person !== "" });
     }
 
     /* --------------------------- Zustellen ---------------------------- */
@@ -180,7 +185,7 @@ export default async (req) => {
         /* 423 (gesperrt), bewusst kein 5xx: Server.mjs zählt jede 5xx-Antwort für die Fehlerwarnung und den Betreiberalarm
            (CENTRIC_GESUND_5XX_WARNUNG); eine gewollte Sperre darf in einer Störung keine echten 5xx verdecken. */
         return antwort({ fehler: "Anmeldung gerade nicht möglich.", text: TEXT_ANMELDUNG_GESPERRT, grund: "push-anmeldung-gesperrt" }, 423);
-      if (s.person === null || s.person === undefined)
+      if (s.person === null || s.person === undefined || s.person === "")
         return pfad === "abmelden" ? antwort({ ok: true })
           : antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       const gelesen = await bestandLesen(store(), s.bestand);    // nicht lesbar → 503, nie „keine Person"
@@ -241,7 +246,7 @@ export default async (req) => {
          echten Konten bleiben unverändert streng geprüft. */
       if (lesen && demoSitzung(s))
         return antwort({ modus, adresse: false, bestaetigt: false, ausstehend: false, demo: true });
-      if (s.person === null || s.person === undefined)
+      if (s.person === null || s.person === undefined || s.person === "")
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       if (s.demo === true) {
         if (pfad === "mailbestaetigung/anfordern")
@@ -311,10 +316,16 @@ export default async (req) => {
        fehlgeschlagen, übersprungen — ohne Inhalt und ohne Adresse. Nur die
        Person selbst; wer keiner Person zugeordnet ist, bekommt nichts. */
     if (pfad === "status" && req.method === "GET") {
-      if (s.person === null || s.person === undefined)
+      if (s.person === null || s.person === undefined || s.person === "")
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       const gelesen = await bestandLesen(store(), s.bestand);
       const bestand = gelesen && gelesen.bestand;
+      if (rollenSitzungOhneFaktor(s, wirksameRolle(s, bestand))) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Zustellstatus)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
       const m = bestand ? eigenerMandant(bestand, s) : null;
       if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
       return antwort({ stand: await zustellStatusEigene(store(), s.bestand, m, s.person) });

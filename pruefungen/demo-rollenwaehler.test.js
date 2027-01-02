@@ -34,7 +34,7 @@ describe("Client: Rollenwähler über demo statt kunde", () => {
     const d = await quelle("server/funktionen/daten.mjs");
     expect(d).toMatch(/demo: true, gueltigBis/);
     expect(d).toMatch(/eintrag\.demo === true \? \{ demo: true \}/);
-    expect((d.match(/demo: s\.demo === true/g) || []).length).toBe(2);
+    expect((d.match(/demo: s\.demo === true/g) || []).length).toBe(3);
   });
 });
 

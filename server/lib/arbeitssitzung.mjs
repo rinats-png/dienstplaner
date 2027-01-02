@@ -8,7 +8,7 @@ import { kontoSitzungFuerArbeit, kennungBrauchbar, markerListe, markerLoeschen }
 import { aktivePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { BESTAND_UNLESBAR, bestandLesen, voruebergehend } from "./bestand.mjs";
-import { eigenerMandant, wirksameRolle } from "./rechte.mjs";
+import { eigenerMandant, wirksameRolle, sitzungsRolleBekannt } from "./rechte.mjs";
 import { erstleitungStreng } from "./erstleitung.mjs";
 import { kontoLesenStreng } from "./konten.mjs";
 import { mandantPruefen, ohneKennungEindeutig, stelleDerKennung } from "./erstbefuellung.mjs";
@@ -488,22 +488,26 @@ export function sitzungPersonGilt(bestand, sitzung, heute = heuteBerlin()) {
   return !!aktivePerson(mandant, sitzung.person, heute);
 }
 
+const normPerson = (x) => (x === undefined || x === null || x === "" ? null : String(x));
+
 /**
- * Ist der Zugangscode hinter dieser Sitzung ausdrücklich gesperrt? Streng gelesen: Ein Lesefehler wird
- * weitergereicht (kontoLesen machte daraus „gibt es nicht" und fiel auf den Sammelblob zurück). Der Zugang liegt
- * einzeln unter `konto:<Prüfsumme>`, ältere im Sammelblob `konten`.
+ * Ist der Zugangscode hinter dieser Sitzung gesperrt, widerrufen, abgelaufen oder fachlich umgehängt (Raum, Betrieb,
+ * Rolle, Person)? Streng gelesen: Ein Lesefehler wird weitergereicht (kontoLesen machte daraus „gibt es nicht" und
+ * fiel auf den Sammelblob zurück). Der Zugang liegt einzeln unter `konto:<Prüfsumme>`, ältere im Sammelblob `konten`.
  * @param {object} store  Ablage „centric"
- * @param {string} schluessel  die Prüfsumme des Zugangs (`sitzung.konto`)
- * @param {unknown} raum  der Raum der Sitzung
- * @returns {Promise<boolean>}
+ * @param {any} sitzung  die geprüfte Arbeitssitzung (`konto`, `bestand`, `mandantId`, `rolle`, `person`, `demo`)
+ * @param {number} jetztMs  Prüfzeitpunkt (ms)
+ * @returns {Promise<string|null>}  null = nicht beanstandet, sonst der innere Grund
  */
-async function zugangGesperrt(store, schluessel, raum) {
+async function zugangNichtGueltig(store, sitzung, jetztMs) {
+  let schluessel = sitzung.konto;
+  const raum = sitzung.bestand;
   /* Dem Vermerk `ersetztDurch` (Umschlüsselung beim Einführen des Pfeffers) wird gefolgt wie im Kalenderfeed
      (feedherkunft.mjs): Die Sitzung trägt den alten Schlüssel, gesperrt wird aber der neue. Gesperrt an irgendeiner
      Stelle der Kette heißt gesperrt; ein fehlender Nachfolger ist keine Absage. Tiefe und Kreise sind begrenzt. */
   const gesehen = new Set();
-  let blob, betreiber = false;
-  for (let tiefe = 0; typeof schluessel === "string" && schluessel && tiefe < 5 && !gesehen.has(schluessel); tiefe++) {
+  let blob, betreiber = false, kopf = null, tiefe = 0;
+  for (; typeof schluessel === "string" && schluessel && tiefe < 5 && !gesehen.has(schluessel); tiefe++) {
     gesehen.add(schluessel);
     let z;
     try {
@@ -520,10 +524,13 @@ async function zugangGesperrt(store, schluessel, raum) {
       throw f;
     }
     if (!z) break;
-    if (z.gesperrt) return true;
+    if (z.gesperrt) return "zugang-gesperrt";
     if (tiefe === 0) betreiber = z.rolle === "betreiber";
+    kopf = z;
     schluessel = z.ersetztDurch;
   }
+  if (tiefe >= 5 && typeof schluessel === "string" && schluessel && !gesehen.has(schluessel))
+    return "zugang-kette";
   /* E-M6 (Review, Befund 4): Steht ein Glied der Kette im Widerrufbuch (außerhalb der gesicherten Ablage), gilt die
      Sitzung nicht — auch wenn eine zurückgespielte Ablage den Zugang ungesperrt zeigt. Ist das Buch nicht prüfbar,
      gilt sie ebenso wenig wie eine Anmeldung mit dem Code: vorübergehend (→ 503), keine Absage und kein 401. Kosten:
@@ -535,7 +542,21 @@ async function zugangGesperrt(store, schluessel, raum) {
     f.code = BESTAND_UNLESBAR;
     throw f;
   }
-  return widerrufen;
+  if (widerrufen) return "zugang-gesperrt";
+  /* § 14: Ablauf, Demo-Kennung sowie Raum-, Betriebs-, Rollen- und Personenbindung des aktuellen Zugangsdatensatzes
+     prüfen — Betreiber-Sitzungen bleiben unberührt (wie bisher). */
+  if (!betreiber && sitzung.rolle !== "betreiber" && kopf) {
+    if (kopf.laeuftAb && !(new Date(kopf.laeuftAb).getTime() >= jetztMs)) return "zugang-abgelaufen";
+    if (kopf.demo === true && sitzung.demo !== true) return "zugang-demo";
+    if (typeof kopf.bestand === "string" && kopf.bestand && kopf.bestand !== raum) return "zugang-raum";
+    if (typeof kopf.mandantId === "string" && kopf.mandantId
+      && typeof sitzung.mandantId === "string" && sitzung.mandantId
+      && String(kopf.mandantId) !== String(sitzung.mandantId)) return "zugang-betrieb";
+    if (typeof kopf.rolle === "string" && kopf.rolle && kopf.rolle !== sitzung.rolle) return "zugang-rolle";
+    if (Object.prototype.hasOwnProperty.call(kopf, "person")
+      && normPerson(kopf.person) !== normPerson(sitzung.person)) return "zugang-person";
+  }
+  return null;
 }
 
 /**
@@ -607,11 +628,10 @@ export async function arbeitssitzungPruefen(store, sitzung,
        ist keine Absage (die Sitzung bleibt) und wird als vorübergehend weitergereicht (→ 503). Sicherungsschlüssel haben keinen
        Zugang. */
     if (!sitzung.nurSicherung && typeof sitzung.konto === "string" && sitzung.konto) {
-      let gesperrt;
-      gesperrt = await zugangGesperrt(store, sitzung.konto, sitzung.bestand);
-      if (gesperrt) {
+      const zugangGrund = await zugangNichtGueltig(store, sitzung, jetzt());
+      if (zugangGrund) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
-        return { ok: false, grund: "zugang-gesperrt" };
+        return { ok: false, grund: zugangGrund };
       }
     }
     /* SI-P2: Eine Sitzung, die an eine Person gebunden ist, gilt nur, solange die Person im Betrieb steht
@@ -680,6 +700,20 @@ export async function arbeitssitzungPruefen(store, sitzung,
       if (bestand && personGebunden && !sitzungPersonGilt(bestand, sitzung, heuteBerlin(new Date(jetzt())))) {
         if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
         return { ok: false, grund: "person-fort" };
+      }
+      /* § 14: Eine personengebundene Betriebsrat-Sitzung gilt nur, solange die Person im Betrieb weiterhin die Rolle
+         „betriebsrat“ trägt — bei Herabstufung, Beförderung, Rollenentzug oder unbekannter Rolle (wo wirksameRolle
+         sonst auf sitzung.rolle zurückfiele) endet die Sitzung sofort und erfordert eine neue Anmeldung. */
+      if (bestand && personGebunden && sitzung.rolle === "betriebsrat") {
+        const mBr = (typeof sitzung.mandantId === "string" && sitzung.mandantId)
+          ? (Array.isArray(bestand.mandanten) ? bestand.mandanten.find((x) => x && x.id === sitzung.mandantId) : null)
+          : eigenerMandant(bestand, { betrieb: sitzung.betrieb });
+        const pBr = mBr && Array.isArray(mBr.personen)
+          ? mBr.personen.find((x) => x && String(x.id) === String(sitzung.person)) : null;
+        if (!pBr || pBr.rolle !== "betriebsrat" || wirksameRolle(sitzung, bestand) !== "betriebsrat") {
+          if (merkmal) await sitzungBeenden(merkmal).catch(() => false);
+          return { ok: false, grund: "rolle-gewechselt" };
+        }
       }
       if (stelleSk !== null && stelleSk !== sitzung.betrieb) return { ok: true, art: "legacy", betrieb: stelleSk };
     }
@@ -754,6 +788,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
   catch { return absage("mitglied-fehler"); }
   if (!m) return absage("mitglied-fehlt");
   if (m.status !== "aktiv") return absage("mitglied-status");
+  if (!sitzungsRolleBekannt(m.rolle) || m.rolle === "betreiber") return absage("rolle");
 
   /* 3. Die Generation, dreifach. */
   const lauf = await mitgliedlaufLesen(store, h.accountId, raum);
@@ -811,8 +846,17 @@ export async function arbeitssitzungPruefen(store, sitzung,
      bestandenen Faktor, trägt sie keine Rechte von Leitung, Planung oder Kunde — weder nach der Rolle beim Anlegen noch
      nach der jetzt wirksamen Rolle der Person (Rollenwechsel nach der Auswahl: als Mitarbeiter gewählt, danach zur
      Leitung gemacht). Unabhängig vom Schalter; dort gilt zusätzlich rollenSitzungOhneFaktor. Die Sitzung endet. */
-  if (konto.faktorPflicht === true && /** @type {any} */ (anm).zweifaktor !== true
-    && (zweifaktorRolle(sitzung.rolle) || zweifaktorRolle(wirksameRolle(sitzung, bestand))))
+  const wirksame = wirksameRolle(sitzung, bestand);
+  /* § 14: Eine Betriebsrat-Kontositzung gilt nur, solange Mitgliedschaft und Person weiterhin „betriebsrat“ tragen —
+     kein Fortbestehen nach Herabstufung, Rollenwechsel oder Rollenentzug. */
+  if (sitzung.rolle === "betriebsrat") {
+    const pBr = Array.isArray(mandant.personen)
+      ? mandant.personen.find((p) => p && String(p.id) === String(person)) : null;
+    if (m.rolle !== "betriebsrat" || !pBr || pBr.rolle !== "betriebsrat" || wirksame !== "betriebsrat")
+      return absage("rolle-gewechselt");
+  }
+  if (konto.faktorPflicht === true && (/** @type {any} */ (anm).zweifaktor !== true || sitzung.zweifaktor !== true)
+    && (zweifaktorRolle(sitzung.rolle) || zweifaktorRolle(wirksame)))
     return absage("konto-faktor-pflicht");
 
   return { ok: true, art: HERKUNFT_KONTO };

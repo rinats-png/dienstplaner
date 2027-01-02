@@ -686,17 +686,17 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     const tL1 = await token("l1", raum, { zugang: codeL1 });
     expect((await post(tL1, M1, { aktion: "abschliessen", trotzPrueffaellen: true })).status).toBe(200);
     const s = await stand(tL1, M1);
-    /* Die Planung mit dem Code der Leitung: der Code ist nicht an p1 gebunden — keine Freigabe über das Einzelrecht. */
+    /* Die Planung mit dem Code der Leitung: der Code ist nicht an p1 gebunden — seit § 14 weist schon die Sitzungsprüfung ab (401). */
     const fremd = await post(await token("p1", raum, { zugang: codeL1 }), M1, { aktion: "lohnexport-freigeben", ...s });
-    expect([fremd.status, fremd.code], fremd.roh).toEqual([403, "EINZELRECHT_ZUGANG"]);
+    expect(fremd.status, fremd.roh).toBe(401);
     const fg = await post(await token("p1", raum, { zugang: codeP1 }), M1, { aktion: "lohnexport-freigeben", ...s });
     expect(fg.status, fg.roh).toBe(200);
     const wer = (await mandant(raum)).monatsabschluss[M1].exportFreigabe.wer;
     expect(wer).toMatchObject({ personId: "p1", einzelrecht: true });
     expect(wer.zugang).toMatch(/^z1:[0-9a-f]{32}$/);
-    /* Bestätigung über denselben Zugang (Code von p1) zählt als dieselbe Person. */
+    /* Bestätigung über den fremden Zugang (Code von p1 mit Sitzung l1): seit § 14 schon in der Sitzungsprüfung abgewiesen (401). */
     const b = await post(await token("l1", raum, { zugang: codeP1 }), M1, { aktion: "lohnexport", ...s, ...TROTZ });
-    expect([b.status, b.code], b.roh).toEqual([409, "ZWEITE_FREIGABE_SELBST"]);
+    expect(b.status, b.roh).toBe(401);
     expect((await mandant(raum)).monatsabschluss[M1].lohnexport).toBeUndefined();
     const roh = JSON.stringify(await mandant(raum)) + fg.roh + b.roh;
     expect(roh).not.toMatch(/geheim-|pruef-s7r/);

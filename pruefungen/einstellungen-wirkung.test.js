@@ -258,6 +258,8 @@ describe("W-OP-51: Einstellungen Startansicht & Betriebsrat-Schreibgrenzen", () 
     expect(htmlBr).toContain("Darstellung");
     expect(htmlBr).toContain('aria-label="Startansicht"');
     expect(htmlBr).toContain("Rolle");
+    expect(htmlBr).toContain('data-br-mailbestaetigung=""');
+    expect(htmlBr).toContain("Hinterlegte Adresse: br@example.invalid");
     expect(htmlBr).not.toContain('id="ein-mail"');
     expect(htmlBr).not.toContain("Anmeldeadresse");
     expect(htmlBr).not.toContain("Kalender und Weckzeiten");
@@ -266,10 +268,25 @@ describe("W-OP-51: Einstellungen Startansicht & Betriebsrat-Schreibgrenzen", () 
     expect(htmlBr).not.toContain("E-Mail insgesamt");
     expect(htmlBr).not.toContain("Gerätemitteilungen insgesamt");
 
+    const htmlBrOhnePerson = renderToStaticMarkup(h(Einstellungen, {
+      sitz: { rolle: "kunde", zugangRolle: "betriebsrat", mandant: { ...basisMandant(), sichtGeltung: { einheit: "ALLE" } }, person: br },
+      akt: {},
+      gehZu: () => {},
+    }));
+    expect(htmlBrOhnePerson).not.toContain("data-br-mailbestaetigung");
+
+    const htmlBrDemo = renderToStaticMarkup(h(Einstellungen, {
+      sitz: { rolle: "kunde", zugangRolle: "betriebsrat", demo: true, mandant: basisMandant(), person: br },
+      akt: {},
+      gehZu: () => {},
+    }));
+    expect(htmlBrDemo).not.toContain("data-br-mailbestaetigung");
+
     const ma = { id: "m1", rolle: "mitarbeiter", vorname: "Max", nachname: "Muster", imSchichtdienst: true, email: "ma@example.invalid" };
     const htmlMa = renderEinst(ma);
     expect(htmlMa).toContain('id="ein-mail"');
     expect(htmlMa).toContain("Kalender und Weckzeiten");
     expect(htmlMa).toContain("Benachrichtigungen");
+    expect(htmlMa).not.toContain("data-br-mailbestaetigung");
   });
 });

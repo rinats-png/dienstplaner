@@ -501,9 +501,9 @@ describe("E-M6, Befund 4: Sitzungen und Kalenderfeeds fragen das Widerrufbuch (f
     /* B steht im Buch; in der Ablage wird er (wie nach einer Verzeichniskopie ohne Werkzeug) wieder ungesperrt. */
     const kb = await kontoLesen(k(C.B));
     await M.konten.kontoSchreiben(store, k(C.B), { ...kb, gesperrt: false });
-    const sitzung = (code) => ({ konto: k(code), bestand: RAUM, rolle: "mitarbeiter", person: null, betrieb: 0 });
-    expect(await M.sitzung.arbeitssitzungPruefen(store, sitzung(C.B))).toEqual({ ok: false, grund: "zugang-gesperrt" });
-    expect((await M.sitzung.arbeitssitzungPruefen(store, sitzung(C.A))).ok, "A gilt").toBe(true);
+    const sitzung = (code, person = null) => ({ konto: k(code), bestand: RAUM, rolle: "mitarbeiter", person, betrieb: 0 });
+    expect(await M.sitzung.arbeitssitzungPruefen(store, sitzung(C.B, "a2"))).toEqual({ ok: false, grund: "zugang-gesperrt" });
+    expect((await M.sitzung.arbeitssitzungPruefen(store, sitzung(C.A, "a1"))).ok, "A gilt").toBe(true);
     const feed = (code) => ({ bestand: RAUM, herkunft: { art: "code", konto: k(code) } });
     expect(await M.feed.feedHerkunftGilt(store, feed(C.B))).toEqual({ gilt: false, grund: "code-widerrufen" });
     expect(await M.feed.feedHerkunftGilt(store, feed(C.A))).toEqual({ gilt: true });
@@ -514,7 +514,7 @@ describe("E-M6, Befund 4: Sitzungen und Kalenderfeeds fragen das Widerrufbuch (f
     try {
       const o = JSON.parse(echt); o.eintraege = {}; await writeFile(buchDatei(), JSON.stringify(o));
       M.buch.widerrufbuchVergessen();
-      await expect(M.sitzung.arbeitssitzungPruefen(store, sitzung(C.A))).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
+      await expect(M.sitzung.arbeitssitzungPruefen(store, sitzung(C.A, "a1"))).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
       await expect(M.feed.feedHerkunftGilt(store, feed(C.A))).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
       expect(M.buch.widerrufbuchLage().stufe, "/gesund warnt").toBe("warnung");
       /* Verwalterschlüssel: ein benannter gilt nicht, solange das Buch unklar ist. */

@@ -1388,10 +1388,17 @@ const B09_MAILBEST_ALT =
   + '  useEffect(() => {\n'
   + '    let aktiv = true;\n'
   + '    const t = setTimeout(() => { SP.mailBestaetigungStand().then((s) => { if (aktiv) setStand(s); }); }, 800);';
+const S15_MAILBEST_QUOTE_NEU =
+  'if (r.ok) { setCode(""); setIstFehler(false); setMeldung(""); setStand((s) => (s ? { ...s, bestaetigt: true, ausstehend: false, ...(s.quote && s.quote.unbestaetigt > 0 ? { quote: { ...s.quote, unbestaetigt: s.quote.unbestaetigt - 1 } } : {}) } : s)); }';
+const S15_MAILBEST_QUOTE_ALT =
+  'if (r.ok) { setCode(""); setIstFehler(false); setMeldung(""); setStand((s) => (s ? { ...s, bestaetigt: true, ausstehend: false } : s)); }';
 const ohneB09MailBestaetigung = (datei, t) => {
   if (datei !== "src/ansichten/mailbestaetigung.jsx") return t;
   if (t.split(B09_MAILBEST_NEU).length !== 2) throw new Error("W-B09-Nachtrag in mailbestaetigung.jsx nicht genau einmal");
-  return t.replace(B09_MAILBEST_NEU, () => B09_MAILBEST_ALT);
+  let aus = t.replace(B09_MAILBEST_NEU, () => B09_MAILBEST_ALT);
+  if (aus.split(S15_MAILBEST_QUOTE_NEU).length !== 2) throw new Error("S15-Nachtrag in mailbestaetigung.jsx nicht genau einmal");
+  aus = aus.replace(S15_MAILBEST_QUOTE_NEU, () => S15_MAILBEST_QUOTE_ALT);
+  return aus;
 };
 
 import { ohneW12MobileA11y } from "./w12-mobile-a11y-nachtrag.mjs";

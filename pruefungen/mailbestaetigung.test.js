@@ -703,3 +703,47 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     expect(text).not.toMatch(/#token=|otpauth:|\/zuruecksetzen/);
   });
 });
+
+describe("§ 15: Betriebsrat (persönlich vs. ohne Person) und anonymisierte Person", () => {
+  it("persönlicher BR darf prüfen, anfordern und bestätigen (ohne Quote); BR ohne Person oder mit person='' wird abgewiesen", async () => {
+    await B.bestandSchreiben(laden(), "mb-s15", { version: 9, mandanten: [
+      { id: "m-s15", name: "Haus-S15", einheiten: [{ id: "e1" }], personen: [
+        person("br1", "betriebsrat", { bereich: "ALLE" }),
+        person("br-anon", "betriebsrat", { bereich: "ALLE", anonym: true }),
+      ], abweichungen: {}, notrufe: [], anfragen: [], nachrichten: [] },
+    ] }, { durch: "Pruefung" });
+    const anmelden = async (code, pId) => {
+      await kontoSchreiben(laden(), ablageSchluessel(code), {
+        name: `br ${String(pId)}`, bestand: "mb-s15", rolle: "betriebsrat", person: pId,
+        betrieb: 0, mandantId: "m-s15", angelegt: "2026-01-01T00:00:00.000Z",
+      });
+      const a = await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code } });
+      expect(a.token, JSON.stringify(a)).toBeTruthy();
+      return a.token;
+    };
+    const tPers = await anmelden("MBBR-PERS-0001", "br1");
+    const tLeer = await anmelden("MBBR-LEER-0002", "");
+    const tNull = await anmelden("MBBR-NULL-0003", null);
+
+    expect((await anfrage(zustellung, "/zustellung/schluessel", { methode: "GET", token: tPers })).mailbestaetigung).toBe(true);
+    const sPers = await stand(tPers);
+    expect(sPers.status, sPers.text).toBe(200);
+    expect(JSON.parse(sPers.text)).toEqual({ modus: "angebot", adresse: true, bestaetigt: false, ausstehend: false });
+    expect((await anfordern(tPers)).status).toBe(200);
+    const code = codeAus(post.mails.at(-1));
+    expect(code).toBeTruthy();
+    expect((await einloesen(tPers, code)).status).toBe(200);
+    expect(await stand(tPers)).toMatchObject({ adresse: true, bestaetigt: true, ausstehend: false });
+
+    for (const t of [tLeer, tNull]) {
+      expect((await anfrage(zustellung, "/zustellung/schluessel", { methode: "GET", token: t })).mailbestaetigung).toBe(false);
+      expect((await stand(t)).status).toBe(400);
+      expect((await anfordern(t)).status).toBe(400);
+      expect((await anfrage(zustellung, "/zustellung/status", { methode: "GET", token: t })).status).toBe(400);
+      expect((await anfrage(zustellung, "/zustellung/anmelden", { token: t, rumpf: {} })).status).toBe(400);
+    }
+
+    expect(await MB.bestaetigungStand(laden(), { raum: "mb-s15", m: { id: "m-s15" }, p: { id: "br-anon", email: "a@kunde.example", anonym: true } }))
+      .toEqual({ adresse: false, bestaetigt: false, ausstehend: false });
+  });
+});

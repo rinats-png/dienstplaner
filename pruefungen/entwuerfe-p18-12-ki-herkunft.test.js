@@ -372,7 +372,7 @@ describe("P18-12 Verbessern im Monat mit Version", { timeout: 300000 }, () => {
     expect(v.status).toBe(201);
     const fremd = await raum(verbessernBetrieb());
     for (const rolle of ["betriebsrat", "kunde", "mitarbeiter", "schichtleitung"]) {
-      const t = (await S.sitzungAnlegen({ bestand: r.name, name: `Test ${rolle}`, rolle, person: P(0), betrieb: 0, mandantId: "m1", einheit: null }, 3600 * 1000)).token;
+      const t = (await S.sitzungAnlegen({ bestand: r.name, name: `Test ${rolle}`, rolle, person: rolle === "betriebsrat" ? null : P(0), betrieb: 0, mandantId: "m1", einheit: null }, 3600 * 1000)).token;
       for (const [weg, rumpf] of [["planer-verbessern", { ym: YM }], ["planer-verbessern-uebernahme", { vorschlag: v.vorschlag, auswahl: [0] }],
         ["planer-verbessern-rueckgaengig-liste", { ym: YM }], ["planer-verbessern-rueckgaengig", { uebernahme: "pu-" + "0".repeat(32) }]]) {
         const x = await anfrage(`/api/${weg}`, { methode: "POST", token: t, rumpf });

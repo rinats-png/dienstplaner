@@ -220,6 +220,7 @@ beforeAll(async () => {
   TOK.realLtNo2fa = await tokenErstellen({ bestand: REAL_RAUM, mandantId: "m-real", rolle: "leitung", person: "p-lt", demo: false, zweifaktor: false });
   TOK.forgedDemoLt = await tokenErstellen({ bestand: REAL_RAUM, mandantId: "m-real", rolle: "leitung", person: "p-lt", demo: true, zweifaktor: false });
   TOK.escMaToLt = await tokenErstellen({ bestand: REAL_RAUM, mandantId: "m-real", rolle: "mitarbeiter", person: "p-lt", demo: false, zweifaktor: false });
+  TOK.escMaToLtStatus = await tokenErstellen({ bestand: REAL_RAUM, mandantId: "m-real", rolle: "mitarbeiter", person: "p-lt", demo: false, zweifaktor: false });
 });
 
 afterAll(async () => {
@@ -438,6 +439,10 @@ describe("08.01, 08.02, 08.04 und 69 (2FA fail-closed)", () => {
       const rEscMail = await call(zustellungHandler, "/zustellung/mailbestaetigung", { token: TOK.escMaToLt });
       expect(rEscMail.status).toBe(401);
       expect(rEscMail.json?.zweifaktor).toBe("neu-anmelden");
+
+      const rEscStatus = await call(zustellungHandler, "/zustellung/status", { token: TOK.escMaToLtStatus });
+      expect(rEscStatus.status).toBe(401);
+      expect(rEscStatus.json?.zweifaktor).toBe("neu-anmelden");
     } finally {
       delete process.env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT;
     }

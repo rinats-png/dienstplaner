@@ -79,7 +79,7 @@ export function MailBestaetigung({ email }) {
     setLaeuft(true);
     try {
       const r = await SP.mailBestaetigen(code);
-      if (r.ok) { setCode(""); setIstFehler(false); setMeldung(""); setStand((s) => (s ? { ...s, bestaetigt: true, ausstehend: false } : s)); }
+      if (r.ok) { setCode(""); setIstFehler(false); setMeldung(""); setStand((s) => (s ? { ...s, bestaetigt: true, ausstehend: false, ...(s.quote && s.quote.unbestaetigt > 0 ? { quote: { ...s.quote, unbestaetigt: s.quote.unbestaetigt - 1 } } : {}) } : s)); }
       else { setIstFehler(true); setMeldung(r.text || "Der Code konnte nicht bestätigt werden."); }
     } catch {
       setIstFehler(true);
