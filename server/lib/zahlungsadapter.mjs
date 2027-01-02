@@ -1770,11 +1770,22 @@ export function zahlungZuordnen(eingabe) {
  *   unterstuetzteVerfahren?: readonly string[],
  *   mindestVorlaufTage?: number,
  *   hmacSchluessel?: string,
+ *   store?: any,
+ *   raum?: string,
  *   jetzt?: () => string,
  * }} [optionen]
  */
 export function erzeugeMockZahlungsadapter(optionen = {}) {
   const anbieterId = textSauber(optionen.anbieterId ?? "mock-sepa-neutral", 80) || "mock-sepa-neutral";
+  const persistenterStore = optionen.store && typeof optionen.store.get === "function" && typeof optionen.store.setJSON === "function"
+    ? optionen.store
+    : null;
+  const standardRaum = typeof optionen.raum === "string" && optionen.raum.trim() ? optionen.raum.trim() : "standard";
+  let ablageModulPromise = null;
+  const ablageHolen = () => {
+    if (!ablageModulPromise) ablageModulPromise = import("./sepa-mandat-ablage.mjs");
+    return ablageModulPromise;
+  };
   const verfahrenListe = Array.isArray(optionen.unterstuetzteVerfahren) && optionen.unterstuetzteVerfahren.length > 0
     ? [...new Set(optionen.unterstuetzteVerfahren)]
     : [...ZAHLUNG_VERFAHREN];
@@ -1837,6 +1848,34 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   }
 
   async function mandatErstellen(eingabe) {
+    if (persistenterStore) {
+      const verfahren = eingabe?.verfahren === undefined ? "sepa_lastschrift" : eingabe.verfahren;
+      if (verfahren !== "sepa_lastschrift" || !verfahrenListe.includes("sepa_lastschrift")) {
+        return fehler(ADAPTER_FEHLERCODES.VERFAHREN_UNGUELTIG, "Mandate gelten ausschließlich für sepa_lastschrift.");
+      }
+      const ablage = await ablageHolen();
+      const jetztIso = zeitAus(eingabe?.jetztIso);
+      const idemKey = eingabe?.idempotenzSchluessel
+        || `za-mk-${createHash("sha256").update(String(eingabe?.mandantId || "") + "|" + String(eingabe?.mandatReferenz || eingabe?.mandatId || "")).digest("hex").slice(0, 24)}`;
+      const res = await ablage.mandatInAblageAnlegen(persistenterStore, {
+        ...eingabe,
+        raum: eingabe?.raum ?? standardRaum,
+        idempotenzSchluessel: idemKey,
+        jetztIso,
+      }, { raum: standardRaum, jetzt: () => jetztIso });
+      if (res.ok) {
+        auditAnhaengen("mandat_erstellt", res.mandat.mandantId, {
+          mandatReferenz: res.mandat.mandatReferenz,
+          schema: res.mandat.schema,
+          unterschriftsDatum: res.mandat.unterschriftsDatum,
+          ibanMaskiert: res.mandat.ibanMaskiert,
+          glaeubigerId: res.mandat.glaeubigerId,
+          version: res.mandat.version,
+          speicherArt: "persistent_mandat_ablage",
+        }, jetztIso);
+      }
+      return res;
+    }
     const err = eingabePruefen(eingabe);
     if (err) return err;
     const verfahren = eingabe.verfahren === undefined ? "sepa_lastschrift" : eingabe.verfahren;
@@ -2017,6 +2056,34 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   }
 
   async function mandatAktivieren(eingabe) {
+    if (persistenterStore) {
+      const ablage = await ablageHolen();
+      const jetztIso = zeitAus(eingabe?.jetztIso);
+      const mandatRef = eingabe?.mandatReferenz ?? eingabe?.mandatId ?? "";
+      const idemKey = eingabe?.idempotenzSchluessel
+        || `za-ak-${createHash("sha256").update(String(eingabe?.mandantId || "") + "|" + String(mandatRef) + "|" + String(eingabe?.aktivierungsDatum || "")).digest("hex").slice(0, 24)}`;
+      const res = await ablage.mandatInAblageStatusWechseln(persistenterStore, {
+        ...eingabe,
+        raum: eingabe?.raum ?? standardRaum,
+        mandatReferenz: mandatRef,
+        zielStatus: "aktiv",
+        ereignisDatum: eingabe?.aktivierungsDatum ?? betriebstag(new Date(Date.parse(jetztIso))),
+        nachweis: eingabe?.nachweis || { art: "bestaetigt", referenz: mandatRef, datum: eingabe?.aktivierungsDatum ?? betriebstag(new Date(Date.parse(jetztIso))), quelle: "zahlungsadapter" },
+        idempotenzSchluessel: idemKey,
+        jetztIso,
+      }, { raum: standardRaum, jetzt: () => jetztIso });
+      if (res.ok) {
+        auditAnhaengen("mandat_aktiviert", res.mandat.mandantId, {
+          mandatReferenz: res.mandat.mandatReferenz,
+          schema: res.mandat.schema,
+          aktivierungsDatum: res.mandat.aktivierungsDatum,
+          ibanMaskiert: res.mandat.ibanMaskiert,
+          version: res.mandat.version,
+          speicherArt: "persistent_mandat_ablage",
+        }, jetztIso);
+      }
+      return res;
+    }
     const err = eingabePruefen(eingabe);
     if (err) return err;
     const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
@@ -2067,6 +2134,35 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   }
 
   async function mandatWiderrufen(eingabe) {
+    if (persistenterStore) {
+      const ablage = await ablageHolen();
+      const jetztIso = zeitAus(eingabe?.jetztIso);
+      const mandatRef = eingabe?.mandatReferenz ?? eingabe?.mandatId ?? "";
+      const widerrufsDatum = eingabe?.widerrufsDatum ?? betriebstag(new Date(Date.parse(jetztIso)));
+      const idemKey = eingabe?.idempotenzSchluessel
+        || `za-wd-${createHash("sha256").update(String(eingabe?.mandantId || "") + "|" + String(mandatRef) + "|" + String(widerrufsDatum)).digest("hex").slice(0, 24)}`;
+      const res = await ablage.mandatInAblageStatusWechseln(persistenterStore, {
+        ...eingabe,
+        raum: eingabe?.raum ?? standardRaum,
+        mandatReferenz: mandatRef,
+        zielStatus: "widerrufen",
+        ereignisDatum: widerrufsDatum,
+        nachweis: eingabe?.nachweis || { art: "widerruf_schriftlich", referenz: mandatRef, datum: widerrufsDatum, quelle: "zahlungsadapter" },
+        idempotenzSchluessel: idemKey,
+        jetztIso,
+      }, { raum: standardRaum, jetzt: () => jetztIso });
+      if (res.ok) {
+        auditAnhaengen("mandat_widerrufen", res.mandat.mandantId, {
+          mandatReferenz: res.mandat.mandatReferenz,
+          widerrufsDatum,
+          grund: res.mandat.widerrufsGrund,
+          ibanMaskiert: res.mandat.ibanMaskiert,
+          version: res.mandat.version,
+          speicherArt: "persistent_mandat_ablage",
+        }, jetztIso);
+      }
+      return res;
+    }
     const err = eingabePruefen(eingabe);
     if (err) return err;
     const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
@@ -2157,11 +2253,73 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     return { ok: true, gueltig: true, grund: null, mandat: klon(mandat) };
   }
 
+  async function mandatAussetzen(eingabe) {
+    if (!persistenterStore) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Mandats-Aussetzung erfordert den persistenten Mandatsspeicher.");
+    }
+    const ablage = await ablageHolen();
+    const jetztIso = zeitAus(eingabe?.jetztIso);
+    const mandatRef = eingabe?.mandatReferenz ?? eingabe?.mandatId ?? "";
+    const datum = eingabe?.aussetzungsDatum ?? eingabe?.ereignisDatum ?? betriebstag(new Date(Date.parse(jetztIso)));
+    const idemKey = eingabe?.idempotenzSchluessel
+      || `za-az-${createHash("sha256").update(String(eingabe?.mandantId || "") + "|" + String(mandatRef) + "|" + String(datum)).digest("hex").slice(0, 24)}`;
+    return ablage.mandatInAblageStatusWechseln(persistenterStore, {
+      ...eingabe,
+      raum: eingabe?.raum ?? standardRaum,
+      mandatReferenz: mandatRef,
+      zielStatus: "ausgesetzt",
+      ereignisDatum: datum,
+      idempotenzSchluessel: idemKey,
+      jetztIso,
+    }, { raum: standardRaum, jetzt: () => jetztIso });
+  }
+
   async function mandatPruefen(eingabe) {
+    if (persistenterStore) {
+      const ablage = await ablageHolen();
+      const lesen = await ablage.mandatAusAblageLesen(persistenterStore, {
+        raum: eingabe?.raum ?? standardRaum,
+        mandantId: eingabe?.mandantId,
+        mandatReferenz: eingabe?.mandatReferenz ?? eingabe?.mandatId,
+        vertragId: eingabe?.vertragId,
+      });
+      if (!lesen.ok) return { ...lesen, gueltig: false };
+      const m = lesen.mandat;
+      const stichtag = eingabe?.stichtag === undefined ? betriebstag(new Date(Date.parse(zeitAus(eingabe?.jetztIso)))) : eingabe.stichtag;
+      if (!datumGueltig(stichtag)) return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "stichtag muss im Format JJJJ-MM-TT sein.", { gueltig: false });
+      if (m.status !== "aktiv") return { ok: true, gueltig: false, grund: `Mandat ist nicht aktiv (${m.status}).`, mandat: m };
+      if (stichtag < m.unterschriftsDatum) return { ok: true, gueltig: false, grund: "Stichtag liegt vor dem Unterschriftsdatum.", mandat: m };
+      if (m.aktivierungsDatum && stichtag < m.aktivierungsDatum) return { ok: true, gueltig: false, grund: "Stichtag liegt vor dem Aktivierungsdatum.", mandat: m };
+      if (m.gueltigBis && stichtag > m.gueltigBis) return { ok: true, gueltig: false, grund: "Mandat ist zum Stichtag abgelaufen.", mandat: m };
+      const inaktivBis = kalenderMonateAddieren(m.letzterEinzugDatum || m.aktivierungsDatum || m.unterschriftsDatum, SEPA_INAKTIV_ABLAUF_MONATE);
+      if (!inaktivBis || stichtag > inaktivBis) return { ok: true, gueltig: false, grund: "Mandat ist nach 36 Monaten ohne Nutzung abgelaufen.", mandat: m };
+      return { ok: true, gueltig: true, grund: null, mandat: m };
+    }
     return mandatPruefenSync(eingabe);
   }
 
   async function vorabankuenigungErstellen(eingabe) {
+    if (persistenterStore) {
+      const ablage = await ablageHolen();
+      const jetztIso = zeitAus(eingabe?.jetztIso);
+      const id = eingabe?.vorabankuenigungId ?? eingabe?.vorankuendigungId ?? eingabe?.idempotenzSchluessel;
+      const res = await ablage.vorankuendigungInAblageAnlegen(persistenterStore, {
+        ...eingabe,
+        raum: eingabe?.raum ?? standardRaum,
+        idempotenzSchluessel: id,
+        jetztIso,
+      }, { raum: standardRaum, jetzt: () => jetztIso });
+      if (!res.ok) return res;
+      return {
+        ok: true,
+        duplikat: res.idempotent === true,
+        vorabankuenigung: {
+          ...res.preNotification,
+          vorabankuenigungId: id,
+          glaubigerId: res.preNotification.glaeubigerId,
+        },
+      };
+    }
     const err = eingabePruefen(eingabe);
     if (err) return err;
     if (!verfahrenListe.includes("sepa_lastschrift")) {
@@ -2349,24 +2507,54 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Einzug ohne gültige Mandatsreferenz ist nicht zulässig.");
     }
-    const mandatPruef = mandatPruefenSync({ mandatReferenz, mandantId, stichtag: einreichungsDatum, jetztIso });
-    if (!mandatPruef.ok) {
-      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: mandatPruef.code, mandatReferenz, rechnungsNummer }, jetztIso);
-      return mandatPruef;
-    }
-    if (!mandatPruef.gueltig) {
-      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
-      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatPruef.grund || "Mandat ist nicht aktiv.");
-    }
-    if (mandatPruef.mandat.gueltigBis && faelligkeitsDatum > mandatPruef.mandat.gueltigBis) {
-      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
-      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
-    }
-    const ankerEinzug = mandatLetzteNutzung.get(mandatReferenz) || mandatPruef.mandat.aktivierungsDatum || mandatPruef.mandat.zeichnungsDatum;
-    const inaktivBisEinzug = kalenderMonateAddieren(ankerEinzug, SEPA_INAKTIV_ABLAUF_MONATE);
-    if (!inaktivBisEinzug || faelligkeitsDatum > inaktivBisEinzug) {
-      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
-      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.");
+    let mandatPruef;
+    let vorab;
+    if (persistenterStore) {
+      mandatPruef = await mandatPruefen({
+        raum: eingabe.raum ?? standardRaum,
+        mandatReferenz,
+        mandantId,
+        vertragId: eingabe.vertragId,
+        stichtag: einreichungsDatum,
+        jetztIso,
+      });
+      if (!mandatPruef.ok) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: mandatPruef.code, mandatReferenz, rechnungsNummer }, jetztIso);
+        return mandatPruef;
+      }
+      if (!mandatPruef.gueltig) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatPruef.grund || "Mandat ist nicht aktiv.");
+      }
+      if (mandatPruef.mandat.gueltigBis && faelligkeitsDatum > mandatPruef.mandat.gueltigBis) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
+      }
+      const inaktivBisPersist = kalenderMonateAddieren(mandatPruef.mandat.letzterEinzugDatum || mandatPruef.mandat.aktivierungsDatum || mandatPruef.mandat.unterschriftsDatum, SEPA_INAKTIV_ABLAUF_MONATE);
+      if (!inaktivBisPersist || faelligkeitsDatum > inaktivBisPersist) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.");
+      }
+    } else {
+      mandatPruef = mandatPruefenSync({ mandatReferenz, mandantId, stichtag: einreichungsDatum, jetztIso });
+      if (!mandatPruef.ok) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: mandatPruef.code, mandatReferenz, rechnungsNummer }, jetztIso);
+        return mandatPruef;
+      }
+      if (!mandatPruef.gueltig) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatPruef.grund || "Mandat ist nicht aktiv.");
+      }
+      if (mandatPruef.mandat.gueltigBis && faelligkeitsDatum > mandatPruef.mandat.gueltigBis) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
+      }
+      const ankerEinzug = mandatLetzteNutzung.get(mandatReferenz) || mandatPruef.mandat.aktivierungsDatum || mandatPruef.mandat.zeichnungsDatum;
+      const inaktivBisEinzug = kalenderMonateAddieren(ankerEinzug, SEPA_INAKTIV_ABLAUF_MONATE);
+      if (!inaktivBisEinzug || faelligkeitsDatum > inaktivBisEinzug) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum nach 36 Monaten ohne Nutzung abgelaufen.");
+      }
     }
     const vertragObj = istObjekt(eingabe.vertrag) ? eingabe.vertrag : null;
     if (vertragObj && vertragObj.status !== "aktiv") {
@@ -2396,12 +2584,32 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, mandatReferenz, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, "Einzug ohne Vorabankündigung ist nicht zulässig.");
     }
-    const vorabSatz = vorabankuenigungen.get(vorabankuenigungId);
-    if (!vorabSatz) {
-      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, mandatReferenz, rechnungsNummer }, jetztIso);
-      return fehler(ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, "Vorabankündigung nicht gefunden.");
+    if (persistenterStore) {
+      const ablage = await ablageHolen();
+      const pnListe = await ablage.vorankuendigungenFuerMandantLesen(persistenterStore, {
+        raum: eingabe.raum ?? standardRaum,
+        mandantId,
+        mandatReferenz,
+        rechnungsNummer,
+      });
+      if (!pnListe.ok) return pnListe;
+      vorab = pnListe.preNotifications.find((p) => p.idempotenzSchluessel === vorabankuenigungId || p.id === vorabankuenigungId) || null;
+      if (!vorab) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, "Vorabankündigung nicht gefunden.");
+      }
+      if (vorab.status === "storniert" || vorab.status === "fehlgeschlagen" || vorab.status === "unklar") {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_UNGUELTIG, mandatReferenz, rechnungsNummer, vorabStatus: vorab.status }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.VORANKUENDIGUNG_UNGUELTIG, `Vorabankündigung ist nicht gültig (Zustellstatus: ${vorab.status}). Vor erneutem Versuch abstimmen.`);
+      }
+    } else {
+      const vorabSatz = vorabankuenigungen.get(vorabankuenigungId);
+      if (!vorabSatz) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, "Vorabankündigung nicht gefunden.");
+      }
+      vorab = vorabSatz.eintrag;
     }
-    const vorab = vorabSatz.eintrag;
     if (
       vorab.mandantId !== mandantId
       || vorab.mandatReferenz !== mandatReferenz
@@ -2425,12 +2633,17 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     const e2eNorm = endeZuEndeId.toLowerCase();
     const rechnungsNummerNorm = rechnungsNummer.toLowerCase();
     for (const bestehend of einzuege.values()) {
-      if ((bestehend.status === "eingereicht" || bestehend.status === "bezahlt")
+      if ((bestehend.status === "eingereicht" || bestehend.status === "bezahlt" || bestehend.status === "uebertragung_unklar" || bestehend.status === "unklar")
         && bestehend.mandantId === mandantId
         && typeof bestehend.rechnungsNummer === "string"
         && bestehend.rechnungsNummer.toLowerCase() === rechnungsNummerNorm) {
-        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, mandatReferenz, rechnungsNummer }, jetztIso);
-        return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "Für diese Rechnung existiert bereits ein aktiver oder bezahlter Einzug.");
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, mandatReferenz, rechnungsNummer, vorherStatus: bestehend.status }, jetztIso);
+        return fehler(
+          ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT,
+          bestehend.status === "uebertragung_unklar" || bestehend.status === "unklar"
+            ? "Unklarer Einzugsausgang muss vor einem erneuten Versuch abgestimmt werden."
+            : "Für diese Rechnung existiert bereits ein aktiver oder bezahlter Einzug.",
+        );
       }
       if (bestehend.status === "fehlgeschlagen") continue;
       if (bestehend.vorabankuenigungId === vorabankuenigungId) {
@@ -2472,9 +2685,22 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     };
     einzuege.set(einzugId, einzug);
     idempotenz.set(idempotenzSchluessel, { signatur, einzugId });
-    const bisherigeNutzung = mandatLetzteNutzung.get(mandatReferenz);
-    if (!bisherigeNutzung || einreichungsDatum > bisherigeNutzung) {
-      mandatLetzteNutzung.set(mandatReferenz, einreichungsDatum);
+    if (persistenterStore) {
+      const ablage = await ablageHolen();
+      await ablage.mandatNutzungVermerken(persistenterStore, {
+        raum: eingabe.raum ?? standardRaum,
+        mandantId,
+        mandatReferenz,
+        nutzungsDatum: einreichungsDatum,
+        ereignisId: einzugId,
+        jetztIso,
+        akteur: anbieterId,
+      });
+    } else {
+      const bisherigeNutzung = mandatLetzteNutzung.get(mandatReferenz);
+      if (!bisherigeNutzung || einreichungsDatum > bisherigeNutzung) {
+        mandatLetzteNutzung.set(mandatReferenz, einreichungsDatum);
+      }
     }
     auditAnhaengen("einzug_angestossen", mandantId, {
       einzugId,
@@ -2666,6 +2892,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     get buchungAktiv() { return buchungAktiv(); },
     mandatErstellen,
     mandatAktivieren,
+    mandatAussetzen,
     mandatWiderrufen,
     mandatPruefen,
     vorabankuenigungErstellen,
@@ -2675,6 +2902,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     statusLesen: () => ({
       anbieterId,
       istMock: true,
+      persistent: Boolean(persistenterStore),
+      speicherArt: persistenterStore ? "persistent_mandat_ablage" : "synthetisch_in_memory",
       liveZahlungFreigegeben: liveZahlungFreigegeben(),
       buchungAktiv: buchungAktiv(),
       unterstuetzteVerfahren: [...verfahrenListe],

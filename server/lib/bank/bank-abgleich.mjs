@@ -1730,6 +1730,7 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
   /* 3. Rücklastschriften + Chrgs-Gebühren */
   const rlListe = [];
   const ungeklaerteRuecklastschriften = [];
+  const mandatPruefenHinweise = [];
   if (Array.isArray(quelle.ruecklastschriften)) {
     for (const rl of quelle.ruecklastschriften) {
       if (!rl || typeof rl !== "object") continue;
@@ -1840,6 +1841,17 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
       urheber: rl.urheber || urheber,
     });
     verarbeiteErgebnis(erg, rl.rechnungId, rl.ereignisId, "ruecklastschrift");
+    const normCode = rCodeNormalisieren(rl.rohCode || rl.rsnCd || rl.rCode || rl.grundcode);
+    if (erg.ok && MANDAT_PRUEFEN_CODES.has(normCode.rCode)) {
+      mandatPruefenHinweise.push({
+        rechnungId: String(rl.rechnungId),
+        mandantId: scopedMandantId || null,
+        ereignisId: rl.ereignisId || null,
+        datum: isoTagAus(rl.datum || rl.buchungsDatum, stichtag),
+        rCode: normCode.rCode,
+        mandatWiderrufenZuPruefen: true,
+      });
+    }
   }
 
   /* 4. Ungeklärte Vorgänge (auditierbarer Verlauf; mit rechnungId zusätzlich Mahnstopp) */
@@ -1887,18 +1899,56 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     }
   }
 
-  /* 5. Explizite Korrekturen (storno / teilkorrektur / gutschrift) */
+  /* 5. Explizite Korrekturen (storno / teilkorrektur / gutschrift) & Gegenbuchungen */
   if (Array.isArray(quelle.korrekturen)) {
     for (const k of quelle.korrekturen) {
       if (!k || typeof k !== "object") continue;
       if (filterMandant && (!k.mandantId || String(k.mandantId) !== filterMandant)) continue;
       const scopedMandantId = filterMandant ? (k.mandantId || filterMandant) : k.mandantId;
+      if (k.art === "gegenbuchung" || k.art === "erstattung") {
+        const gbErg = zahlungVerbuchen(zustand, {
+          ereignisId: k.ereignisId,
+          rechnungId: k.rechnungId,
+          mandantId: scopedMandantId,
+          art: "erstattung",
+          quelle: k.quelle || "manuell",
+          betragCent: k.betragCent,
+          waehrung: k.waehrung || "EUR",
+          datum: isoTagAus(k.datum, stichtag),
+          referenz: k.referenz || k.ursprungsEreignisId || k.ereignisId,
+          urheber: k.urheber || urheber,
+          notiz: k.notiz || (k.ursprungsEreignisId ? `Gegenbuchung zu ${k.ursprungsEreignisId}` : "Gegenbuchung"),
+        });
+        verarbeiteErgebnis(gbErg, k.rechnungId, k.ereignisId, "gegenbuchung");
+        continue;
+      }
       const fn = k.art === "storno"
         ? stornoErstellen
         : (k.art === "teilkorrektur" ? teilkorrekturErstellen : (k.art === "gutschrift" ? gutschriftErstellen : null));
       if (!fn) continue;
       const erg = fn(zustand, { ...k, mandantId: scopedMandantId, datum: isoTagAus(k.datum, stichtag), urheber: k.urheber || urheber });
       verarbeiteErgebnis(erg, k.rechnungId, k.ereignisId, `korrektur_${k.art}`);
+    }
+  }
+  if (Array.isArray(quelle.gegenbuchungen)) {
+    for (const gb of quelle.gegenbuchungen) {
+      if (!gb || typeof gb !== "object") continue;
+      if (filterMandant && (!gb.mandantId || String(gb.mandantId) !== filterMandant)) continue;
+      const scopedMandantId = filterMandant ? (gb.mandantId || filterMandant) : gb.mandantId;
+      const gbErg = zahlungVerbuchen(zustand, {
+        ereignisId: gb.ereignisId,
+        rechnungId: gb.rechnungId,
+        mandantId: scopedMandantId,
+        art: "erstattung",
+        quelle: gb.quelle || "manuell",
+        betragCent: gb.betragCent,
+        waehrung: gb.waehrung || "EUR",
+        datum: isoTagAus(gb.datum, stichtag),
+        referenz: gb.referenz || gb.ursprungsEreignisId || gb.ereignisId,
+        urheber: gb.urheber || urheber,
+        notiz: gb.notiz || (gb.ursprungsEreignisId ? `Gegenbuchung zu ${gb.ursprungsEreignisId}` : "Gegenbuchung"),
+      });
+      verarbeiteErgebnis(gbErg, gb.rechnungId, gb.ereignisId, "gegenbuchung");
     }
   }
 
@@ -1953,12 +2003,26 @@ export async function abgleichMitAbrechnungSynchronisieren(store, abgleichErgebn
     : zustand;
   const offenePosten = offenePostenBerechnen(offenePostenBasis, { stichtag });
 
+  const abstimmungsStatusJeRechnung = {};
+  for (const [rid, s] of Object.entries(salden)) {
+    const hatOffeneKlaerung = klListe.some((k) => String(k.rechnungId || "") === rid);
+    abstimmungsStatusJeRechnung[rid] = s.hatVollstorno
+      ? "storniert"
+      : (hatOffeneKlaerung
+        ? "unklar_pruefung_vor_wiederholung"
+        : (s.status === "ruecklastschrift"
+          ? "ruecklastschrift_offen"
+          : (s.status === "bezahlt" ? "abgestimmt_bezahlt" : (s.erstattetCent > 0 ? "gegenbuchung" : "offen"))));
+  }
+
   return {
     ok: true,
     autoMahnungLiveFreigegeben: autoMahnungLiveFreigegeben({ stichtag }),
     anzahlSynchronisiert,
     uebersprungenDuplikate,
     ungeklaerteRuecklastschriften,
+    mandatPruefenHinweise,
+    abstimmungsStatusJeRechnung,
     fehlerListe,
     salden,
     offenePosten,

@@ -215,7 +215,7 @@ describe("BT-5 (2): Gruppenweise Teilfreigabe ohne globale Blockade & Ablaufhinw
       { pfad: "schichtKorridore.nachtfensterVon", gruppeId: "schichtKorridore", zustand: "betrieblich_bestaetigt", laeuftBaldAb: false },
       { pfad: "ausgleich.urlaubstageBasis", gruppeId: "ausgleich", zustand: "bewusst_nicht_vereinbart", laeuftBaldAb: false },
       { pfad: "zuschlaege.nacht", gruppeId: "zuschlaege", zustand: "noch_ungeklaert", laeuftBaldAb: false },
-      { pfad: "bereitschaftsdienstStufen.0.bewertungsFaktor", gruppeId: "bereitschaftsdienstStufen", zustand: "noch_ungeklaert", laeuftBaldAb: false },
+      { pfad: "bereitschaftsdienstStufen.I.bewertungsFaktor", gruppeId: "bereitschaftsdienstStufen", zustand: "noch_ungeklaert", laeuftBaldAb: false },
       { pfad: "rufbereitschaft.pauschaleWerktagFaktor", gruppeId: "rufbereitschaft", zustand: "nicht_anwendbar", laeuftBaldAb: false },
     ];
     const gruppen = baueRegelgruppenUebersicht(parameterListe, {
@@ -355,6 +355,12 @@ describe("BT-5 (4): Alle 8 aktiven Z5-Pakete, Branchenisolation & UI-Hygiene", (
       expect(html, pid).toContain("Geführte Tarif-Einrichtung");
       expect(html, pid).not.toMatch(VERBOTEN_UI_RE);
       expect(html, pid).not.toMatch(/\bnull\b/i);
+      expect(html, pid).not.toContain("bereitschaftsdienstStufen.0.");
+      expect(html, pid).not.toContain("Zustand ändern (Fachkraft-Zielanteil)");
+      if (pid === "pflege") {
+        expect(html, pid).toContain("bereitschaftsdienstStufen.I.bewertungsFaktor");
+        expect(html, pid).toContain("Personalbemessung (§ 113c SGB XI)");
+      }
     }
 
     const amb = vorlageFuerBranchenpaket("ambulante_pflege");
@@ -402,7 +408,18 @@ describe("BT-5 (4): Alle 8 aktiven Z5-Pakete, Branchenisolation & UI-Hygiene", (
     expect(brHtml).not.toContain("Ausgewählte Gruppen aktivieren");
     expect(brHtml).not.toContain("Parameterstatus speichern");
 
-    for (const code of ["ZWEIFAKTOR_ERFORDERLICH", "ZWEIFAKTOR_FALSCH", "PRUEFSUMME_ABWEICHUNG", "MITBESTIMMUNG_FEHLT", "ANWENDBARKEIT_UNBESTAETIGT", "BEGRUENDUNG_FEHLT"]) {
+    for (const code of [
+      "ZWEIFAKTOR_PFLICHT",
+      "ZWEIFAKTOR_ERFORDERLICH",
+      "ZWEIFAKTOR_UNGUELTIG",
+      "ZWEIFAKTOR_FALSCH",
+      "ZENTRAL_GEPRUEFT_GESPERRT",
+      "PFAD_UNGUELTIG",
+      "PRUEFSUMME_ABWEICHUNG",
+      "MITBESTIMMUNG_FEHLT",
+      "ANWENDBARKEIT_UNBESTAETIGT",
+      "BEGRUENDUNG_FEHLT",
+    ]) {
       const f = uebersetzeTarifFehler({ code, message: "Test" });
       expect(f.abhilfe.length).toBeGreaterThan(15);
     }

@@ -895,4 +895,68 @@ describe("W42-S206: UI-Integration in BetreiberRechnungen, BetreiberDetail & Tra
     expect(htmlTrackBListe).toContain("Bestandsrechnung");
     expect(htmlTrackBListe).toContain("Altbestand (ohne GoBD-Einzelbeleg)");
   });
+
+  it("zeigt Mandatsstatus, Version, Widerruf, separate Vorankündigung und Abstimmungsstatus ehrlich in TrackBRechnungenListe (§ 16)", () => {
+    const html = renderToStaticMarkup(h(TrackBRechnungenListe, {
+      initialEintraege: [
+        {
+          id: "TEST-2027-100001",
+          rechnungsNummer: "TEST-2027-100001",
+          mandantId: "m-alpha",
+          ausgestelltAm: "2027-01-02",
+          faelligAm: "2027-01-16",
+          bruttoCent: 11900,
+          mandatsRef: "CENTRIC-NUR-REF-01",
+          mandatStatusInfo: {
+            mandatReferenz: "CENTRIC-NUR-REF-01",
+            mandatStatus: "nicht_gefunden",
+            istEinzugsfaehig: false,
+          },
+          abstimmungInfo: { status: "offen" },
+        },
+        {
+          id: "TEST-2027-100002",
+          rechnungsNummer: "TEST-2027-100002",
+          mandantId: "m-beta",
+          ausgestelltAm: "2027-01-02",
+          faelligAm: "2027-01-16",
+          bruttoCent: 23800,
+          mandatStatusInfo: {
+            mandatReferenz: "CENTRIC-AKTIV-02",
+            mandatStatus: "aktiv",
+            mandatVersion: 2,
+            istEinzugsfaehig: true,
+            vorankuendigungZustellStatus: "unklar",
+            vorankuendigungVersandDatum: "2027-01-02",
+            vorankuendigungNachweisVorhanden: false,
+            vorankuendigungAbstimmungErforderlich: true,
+          },
+          abstimmungInfo: { status: "abgestimmt_bezahlt" },
+        },
+        {
+          id: "TEST-2027-100003",
+          rechnungsNummer: "TEST-2027-100003",
+          mandantId: "m-gamma",
+          ausgestelltAm: "2027-01-02",
+          faelligAm: "2027-01-16",
+          bruttoCent: 35700,
+          mandatStatusInfo: {
+            mandatReferenz: "CENTRIC-WIDERRUF-03",
+            mandatStatus: "widerrufen",
+            mandatVersion: 4,
+            widerrufsDatum: "2027-01-05",
+            istEinzugsfaehig: false,
+          },
+          abstimmungInfo: { status: "gegenbuchung" },
+        },
+      ],
+    }));
+
+    expect(html).toContain("Referenz ohne Nachweis");
+    expect(html).toContain("CENTRIC-AKTIV-02 · v2 · Mandat aktiv");
+    expect(html).toContain("Mandat widerrufen");
+    expect(html).toContain("Vorankündigung: unklar — Abstimmung vor Wiederholung");
+    expect(html).toContain("Abgestimmt: bezahlt");
+    expect(html).toContain("Gegenbuchung erfasst");
+  });
 });

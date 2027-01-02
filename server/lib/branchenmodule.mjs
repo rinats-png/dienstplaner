@@ -1744,6 +1744,20 @@ const feldMetaStatus = (eintrag, pfad, feld, stichtag) => {
   if (rawStatus === "noch_ungeklaert" || rawStatus === "abgelaufen") {
     return { status: rawStatus, aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: rawStatus };
   }
+  if ((rawStatus === "betrieblich_bestaetigt" || rawStatus === "zentral_geprueft")
+    && istObjekt(feld) && feld.quelle === "betrieblich_zu_pflegen") {
+    const wertLeer = feld.wert === null || feld.wert === undefined
+      || (typeof feld.wert === "string" && feld.wert.trim() === "")
+      || (typeof feld.wert === "number" && !Number.isFinite(feld.wert));
+    if (wertLeer) {
+      return { status: rawStatus, aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: "wert_fehlt" };
+    }
+    const hatFundstelle = (typeof feld.fundstelle === "string" && feld.fundstelle.trim().length > 0)
+      || (meta && typeof meta.fundstelle === "string" && meta.fundstelle.trim().length > 0);
+    if (!hatFundstelle) {
+      return { status: rawStatus, aktiv: false, gueltigAb: gAb, gueltigBis: gBis, grund: "fundstelle_fehlt" };
+    }
+  }
   return { status: rawStatus, aktiv: true, gueltigAb: gAb, gueltigBis: gBis, grund: null };
 };
 const feldObjektWertBewahren = (eintrag, pfad, feld, meta) => ({
