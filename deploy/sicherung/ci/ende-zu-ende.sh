@@ -328,9 +328,11 @@ grep -q "Rückgang über 20 %" "$AUS/t14-schwund.txt" || fehl "T14: Meldung fehl
 ok "T14 Dateizahl um mehr als 20 % gefallen: Abbruch (plausibilitaet), Fail-Ping, kein Snapshot"
 
 # === T15 Fehler in pruefen, backup, forget, check =============================
+# T15 läuft mit echten Docker-Containern (sichern/pruefen) und braucht Luft
+# gegen langsame Runner-Teardowns; kurze 10-s-Zeitgrenzen testen erst T16/T17.
 konfig "$T/konfig-fake.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
   "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
-  "ZEITGRENZE_RESTIC=10" "ZEITGRENZE_CONTAINER=10"
+  "ZEITGRENZE_RESTIC=60" "ZEITGRENZE_CONTAINER=60"
 fehlerlauf t15-pruefen pruefen "$T/status" "$T/konfig-fake.env" FAKE_DOCKER=pruefen-fehler
 for befehl in backup forget check; do
   fehlerlauf "t15-$befehl" "restic-$befehl" "$T/status" "$T/konfig-fake.env" FAKE_RESTIC=fehler "FAKE_BEFEHL=$befehl"
@@ -338,16 +340,22 @@ done
 ok "T15 Fehler in pruefen / restic backup / forget / check: je Fehlercode, Fail-Ping, richtiger Schritt in status.json"
 
 # === T16 Zeitgrenze: hängendes restic ========================================
+konfig "$T/konfig-fake-restic-zeit.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
+  "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
+  "ZEITGRENZE_RESTIC=10" "ZEITGRENZE_CONTAINER=60"
 T0="$(date +%s)"
-fehlerlauf t16-haengt-restic restic-backup "$T/status" "$T/konfig-fake.env" FAKE_RESTIC=haengt FAKE_BEFEHL=backup
+fehlerlauf t16-haengt-restic restic-backup "$T/status" "$T/konfig-fake-restic-zeit.env" FAKE_RESTIC=haengt FAKE_BEFEHL=backup
 [[ "$LETZTER_CODE" -eq 124 ]] || fehl "T16: Exit $LETZTER_CODE, erwartet 124"
 [[ $(($(date +%s) - T0)) -lt 60 ]] || fehl "T16: Zeitgrenze griff nicht rechtzeitig"
 grep -q "ZEITÜBERSCHREITUNG: restic backup" "$AUS/t16-haengt-restic.txt" || fehl "T16: Meldung fehlt"
 ok "T16 hängendes restic backup nach 10 s abgebrochen (Exit 124), Fail-Ping, Sperre wieder frei"
 
 # === T17 Zeitgrenze: hängender Container =====================================
+konfig "$T/konfig-fake-container-zeit.env" "$T/restic-pw" "$T/prod-anfuehrung.env" \
+  "RESTIC_BIN=$HIER/fake-restic.sh" "DOCKER_BIN=$HIER/fake-docker.sh" \
+  "ZEITGRENZE_RESTIC=60" "ZEITGRENZE_CONTAINER=10"
 T0="$(date +%s)"
-fehlerlauf t17-haengt-container sichern "$T/status" "$T/konfig-fake.env" FAKE_DOCKER=haengt-sichern
+fehlerlauf t17-haengt-container sichern "$T/status" "$T/konfig-fake-container-zeit.env" FAKE_DOCKER=haengt-sichern
 [[ $(($(date +%s) - T0)) -lt 60 ]] || fehl "T17: Zeitgrenze griff nicht rechtzeitig"
 grep -q "ZEITÜBERSCHREITUNG: Container" "$AUS/t17-haengt-container.txt" || fehl "T17: Meldung fehlt"
 ok "T17 hängender Sicherungs-Container nach 10 s abgebrochen, Fail-Ping"

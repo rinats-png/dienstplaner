@@ -145,7 +145,7 @@ describe("POST /api/account/testbetrieb", () => {
     const r = await anfrage(P_TB, { keks: k.keks });
     expect(r.status, r.text).toBe(201);
     await A.accountAendern(laden(), k.id,
-      { testbetriebVerbrauchtAm: null, testbetriebOffenSeit: new Date().toISOString() });
+      { testbetriebVerbrauchtAm: null, testbetriebOffenSeit: new Date().toISOString() }); // zeit-ok: laufende Wiederaufnahme wird gegen die Systemuhr geprüft, keine Kalenderabhängigkeit
 
     const mitgliedDatei = path.join(wurzel, "centric", dateiname(A.mitgliedSchluessel(k.id, r.daten.raum)));
     const mitgliedVorher = await readFile(mitgliedDatei, "utf8");

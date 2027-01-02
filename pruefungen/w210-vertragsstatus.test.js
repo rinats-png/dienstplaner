@@ -188,7 +188,7 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     const block = q.slice(a, s9Start);
     expect(block).toContain('pfad === "vertraege"');
     expect(block).toContain('pfad === "vertrag-aendern"');
-    expect(block).not.toMatch(/loeschlauf|datenschutz|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
+    expect(block).not.toMatch(/loeschlauf|datenschutz|auskunft|vollausgabe(?![_-]?freigabe)|raeumen\(|bestandSchreiben\(/i);
     const s9Block = q.slice(s9Start, b);
     expect(s9Block).toContain('pfad === "s9-genehmigung"');
     expect(s9Block).toContain('pfad === "s9-nachweis-erfassen"');

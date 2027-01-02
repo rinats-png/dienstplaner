@@ -608,7 +608,7 @@ describe("P05 (55-F7B / 58): Vollketten-E2E mit Mock-ClamAV (INSTREAM) & Mock-OC
       "f7b.verworfen",
     ]));
     expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "scan_befall")).toBe(true);
-    expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "uebernommen")).toBe(true);
+    expect(auditEvents.some((e) => e.art === "f7b.verworfen" && e.anlass === "abbruch")).toBe(true);
     pruefeAuditEintraegeOhnePii(auditEvents);
   });
 

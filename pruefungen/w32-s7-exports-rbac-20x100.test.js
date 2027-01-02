@@ -44,6 +44,7 @@ import {
 import { erzeugeKiLoeschkontrolle, LOESCH_PRAEFIX_LOG } from "../server/lib/ki-loeschkontrolle.mjs";
 import { EXPORT_GEHEIMNISSE } from "../server/lib/sicherungen.mjs";
 import { DOWNLOAD_MAX_BYTES } from "../server/funktionen/abrechnung.mjs";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const GROESSEN = Object.freeze([
@@ -516,7 +517,8 @@ describe("1. 20 Räume / exakt 7.390 MA / 100 Profile — Tenant-Isolation & RBA
         token: lt.token,
         rumpf: { bestand: r.raum, eintraege: [{ rolle: "mitarbeiter", personId: r.firstE0Id }] },
       })).status).toBe(403);
-      const va = await call(datenHandler, "/api/vollausgabe", { token: lt.token });
+      const { qs: vaQs } = await vollausgabeFreigabeEinrichten(store, { raum: r.raum, mandantId: r.cid });
+      const va = await call(datenHandler, `/api/vollausgabe?${vaQs}`, { token: lt.token });
       expect(va.status).toBe(200);
       expect(va.json.mandantId).toBe(r.cid);
       expect(va.json.bestand.mandanten).toHaveLength(1);

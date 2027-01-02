@@ -337,7 +337,7 @@ describe("Auth, Rollen, Herkunft, Rate-Limit und KI-Notschalter", () => {
       methode: "POST", token: T.lt, herkunft: "ungueltig", contentType: "application/pdf", body: pdf(),
     })).http).toBe(403);
     expect((await anfrage(hTest.handler, "/api/altplan-upload/status", { methode: "POST", token: T.lt })).http).toBe(405);
-    expect((await anfrage(hTest.handler, "/api/altplan-upload", { methode: "GET", token: T.lt })).http).toBe(405);
+    expect((await anfrage(hTest.handler, "/api/altplan-upload", { methode: "DELETE", token: T.lt })).http).toBe(405);
 
     process.env.CENTRIC_KI_NOTSCHALTER = "f7ba/m-a";
     const st = await anfrage(hTest.handler, "/api/altplan-upload/status", { token: T.lt });

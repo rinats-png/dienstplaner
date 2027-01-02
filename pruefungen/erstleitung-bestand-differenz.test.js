@@ -21,6 +21,7 @@
              B-12 = Crystal-1.5 Standard-Einheitsfarbe `#1D4ED8` statt `#017070` (CR-12, leerbetrieb.mjs);
              B-13 = GET /api/bestand und GET /api/teile melden `zweifaktor` boolesch (W-B20 FINDING-02, ohne 2FA exakt `false`);
              B-14 = Variante C (01.01.2027): GET /api/bestand meldet `lohn: { vierAugen: true }` für Leitung/Kunde; die Betreibersicht meldet `lohnFreigabeStandard` rein lesend (inaktiv ohne Regel);
+             B-15 = W35-31: GET /api/vollausgabe mit Kundensitzung ohne serverseitige Betreiberfreigabe liefert 403 BETREIBER_FREIGABE_FEHLT (technischer Sicherungsschlüssel bleibt 200);
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
              Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
@@ -348,6 +349,42 @@ function varianteCAngebot(szenario, x) {
   gehe(x.schritte);
 }
 
+const B15_SZENARIO = "M2 Personen ohne Leitungsperson: Leitung nur über Altcode ohne Person — alle Wege";
+/** B-15 (W35-31): Eine Kunden-Vollausgabe per Sitzung ohne hinterlegte Betreiberfreigabe wird mit 403
+ *  BETREIBER_FREIGABE_FEHLT abgewiesen und entsprechend protokolliert; die technische Sicherung über den
+ *  Sicherungsschlüssel bleibt 200 und wird unverändert gegen die Golden geprüft. */
+function vollausgabeFreigabeW3531(szenario, i, g) {
+  if (szenario !== B15_SZENARIO) return { iSchritte: i.schritte, gSchritte: g.schritte, iAblage: i.ablage, gAblage: g.ablage };
+  const istVs = i.schritte.filter((s) => s.schritt === "Vollausgabe");
+  expect(istVs, `${szenario}: B-15 Vollausgabe`).toEqual([{
+    schritt: "Vollausgabe",
+    status: 403,
+    rumpf: {
+      code: "BETREIBER_FREIGABE_FEHLT",
+      fehler: "Für diesen vollständigen Export liegt keine vom Betreiber hinterlegte Freigabe vor.",
+    },
+  }]);
+  const istSpur = (a) => /^centric-spur\/.*\/vollausgabe\//.test(a.schluessel) && a.wert && a.wert.daten
+    && a.wert.daten.ausgang === "abgewiesen" && a.wert.daten.zusatz === "Exportfreigabe: BETREIBER_FREIGABE_FEHLT";
+  const goldSpur = (a) => /^centric-spur\/.*\/vollausgabe\//.test(a.schluessel) && a.wert && a.wert.daten
+    && a.wert.daten.ausgang === "erfolg" && a.wert.daten.zusatz === "Sitzung · bd-m2";
+  const gefunden = i.ablage.filter(istSpur);
+  expect(gefunden.map((a) => a.wert.daten), `${szenario}: B-15 Protokoll`).toEqual([{
+    art: "vollausgabe",
+    ausgang: "abgewiesen",
+    kennung: "s:<ZUFALL>",
+    zeit: "<ZEIT>",
+    zusatz: "Exportfreigabe: BETREIBER_FREIGABE_FEHLT",
+  }]);
+  expect(g.ablage.filter(goldSpur)).toHaveLength(1);
+  return {
+    iSchritte: i.schritte.filter((s) => s.schritt !== "Vollausgabe"),
+    gSchritte: g.schritte.filter((s) => s.schritt !== "Vollausgabe"),
+    iAblage: i.ablage.filter((a) => !istSpur(a)),
+    gAblage: g.ablage.filter((a) => !goldSpur(a)),
+  };
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   planhistorieAngebot(x);
@@ -409,8 +446,9 @@ describe.each(SCHALTER)("Bestandsbetriebe, Schalter %s", (_name, wert) => {
     const i = bereinigt(name, ist[name]);
     /* Kein Bestandsbetrieb bekommt eine Marke. */
     expect(marken(i)).toEqual([]);
-    expect(i.schritte).toEqual(g.schritte);
-    expect(i.ablage).toEqual(g.ablage);
+    const vgl = vollausgabeFreigabeW3531(name, i, g);
+    expect(vgl.iSchritte).toEqual(vgl.gSchritte);
+    expect(vgl.iAblage).toEqual(vgl.gAblage);
   });
 
   /* ---------------- KIPP: was einen Betrieb streng macht ---------------- */

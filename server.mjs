@@ -57,7 +57,7 @@ import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
-import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter } from "./server/lib/gesund.mjs";
+import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten, ausfallAlarmBeobachter, quarantaeneLageAnmelden } from "./server/lib/gesund.mjs";
 import { preisErinnerungen } from "./server/lib/preiserinnerungen.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
@@ -785,6 +785,9 @@ try {
 
 const routen = await funktionenLaden();
 const quarantaeneHandler = routen.find((r) => r.name === "altplan-upload")?.handler;
+if (typeof quarantaeneHandler?.quarantaeneZaehlen === "function") {
+  quarantaeneLageAnmelden((jetzt) => quarantaeneHandler.quarantaeneZaehlen(jetzt));
+}
 console.log("Funktionen: " + routen.map((r) => `${r.name} ${r.muster}`).join(", "));
 
 const server = createServer(async (req, res) => {

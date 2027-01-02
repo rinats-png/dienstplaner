@@ -2619,6 +2619,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     aufraeumenStarten: () => fristMelden(0),
     aufraeumenStoppen,
     aufraeumIntervallMs: () => aufraeumIntervallMs,
+    quarantaeneZaehlen: (jetztMs = Date.now()) => zaehleQuarantaeneVorgaenge(storeHolen(), jetztMs),
   }));
 }
 

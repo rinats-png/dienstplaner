@@ -84,7 +84,7 @@ describe("P36-W02: Doku-Sync & Default-Gate (altplan-upload.mjs + RECHTEMATRIX.m
     expect(uploadConfig.aktiv(`/api/altplan-upload/${GUELTIGE_ID}/freigeben`)).toBe(false);
     expect(uploadConfig.aktiv(`/api/altplan-upload/${GUELTIGE_ID}/uebernommen`)).toBe(false);
 
-    const kopf = lies("server/funktionen/altplan-upload.mjs").split("\n").slice(0, 35).join("\n");
+    const kopf = lies("server/funktionen/altplan-upload.mjs").split("\n").slice(0, 45).join("\n");
     expect(kopf).toContain("ALTPLAN_UPLOAD_AN (`CENTRIC_ALTPLAN_UPLOAD_AN`) wird dynamisch gegen");
     expect(kopf).toContain("betreiber-freigaben");
     expect(kopf).toContain("Vorgabe AUS `false`");

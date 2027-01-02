@@ -770,7 +770,7 @@ async function vertragsZugriffSperre(store, s, mandantId, ks, wer, aktionName, a
     demo: s.demo === true,
     sonderZugang: s.intelligence === true || s.platzhalter === true || s.support === true,
     ...(typeof opt.exportBerechtigt === "boolean" ? { exportBerechtigt: opt.exportBerechtigt } : {}),
-    schalterAn: opt.schalterAn !== undefined ? opt.schalterAn : true,
+    schalterAn: opt.schalterAn !== undefined ? opt.schalterAn : vertragsdatenAn(),
   });
   if (zug.erlaubt) return zug;
   await protokoll(zweck === "schreiben" ? "schreiben" : "lesen", ks, "abgewiesen",

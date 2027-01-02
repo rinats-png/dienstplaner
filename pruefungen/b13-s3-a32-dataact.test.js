@@ -35,6 +35,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { mkdtemp, rm, cp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { vollausgabeFreigabeEinrichten } from "./hilfen/vollausgabe-freigabe.mjs";
 
 const JETZT = "2027-02-15T09:00:00.000Z";
 const HEUTE = "2027-02-15";
@@ -505,8 +506,9 @@ describe("4. Data Act — Portabilität (Vollausgabe & Datenmitnahme) und Lösch
     expect((await anfrage("/api/vollausgabe", { token: demoToken })).status).toBe(403);
 
     /* Leitung und Sicherungsschlüssel (Umfang betrieb) erhalten sauberen JSON-Export. */
+    const { qs: vaQs } = await vollausgabeFreigabeEinrichten(laden(), { raum, mandantId: "m1" });
     for (const [wer, tok] of [["Leitung", echtLeitungToken], ["Schlüssel", skRes.d.schluessel]]) {
-      const va = await anfrage("/api/vollausgabe", { token: tok });
+      const va = await anfrage(wer === "Leitung" ? `/api/vollausgabe?${vaQs}` : "/api/vollausgabe", { token: tok });
       expect(va.status, `${wer}: ${va.text}`).toBe(200);
       expect(va.kopf.get("cache-control")).toBe("no-store");
       expect(va.kopf.get("x-content-type-options")).toBe("nosniff");

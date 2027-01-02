@@ -24,6 +24,7 @@ import { wirkungsRaumMerken } from "./wirkungsraum.mjs";
 import { anwendungsFolgeJetzt, leseFolgeMerken } from "./anwendungsfolge.mjs";
 import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { vertragszugriffLaden } from "./vertragsstatus-ablage.mjs";
+import { vertragsdatenAn } from "./schalter.mjs";
 
 const VERTRAG_AUSGENOMMENE_POST_PFADE = new Set([
   "/api/abmelden",
@@ -328,7 +329,7 @@ export async function arbeitssitzungLesen(req,
           nurSicherung: s0.nurSicherung === true,
           demo: s0.demo === true,
           sonderZugang: s0.intelligence === true || s0.platzhalter === true || s0.support === true,
-          schalterAn: true,
+          schalterAn: vertragsdatenAn(),
         });
         if (!zug.erlaubt) {
           if ((zug.fall === "abgeschlossen" || zug.fall === "export_beendet") && !s0.nurSicherung) {
@@ -543,7 +544,7 @@ export async function sicherungsschluesselPruefen(store, sk, { bestandLader = nu
       quelle: "sicherungsschluessel",
       heute: heuteBerlin(),
       nurSicherung: true,
-      schalterAn: true,
+      schalterAn: vertragsdatenAn(),
     });
     if (!zugSk.erlaubt) {
       return nein(zugSk.code || "VERTRAG_UNLESBAR", zugSk.fall === "abgeschlossen");
@@ -830,7 +831,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
           quelle: "sitzung",
           heute: heuteBerlin(new Date(jetzt())),
           sonderZugang: sitzung.intelligence === true || sitzung.platzhalter === true || sitzung.support === true,
-          schalterAn: true,
+          schalterAn: vertragsdatenAn(),
         });
         if (!zugV.erlaubt) {
           if (merkmal && (zugV.fall === "abgeschlossen" || zugV.fall === "export_beendet")) {
@@ -991,7 +992,7 @@ export async function arbeitssitzungPruefen(store, sitzung,
       quelle: "sitzung",
       heute: heuteBerlin(new Date(jetzt())),
       sonderZugang: sitzung.intelligence === true || sitzung.platzhalter === true || sitzung.support === true,
-      schalterAn: true,
+      schalterAn: vertragsdatenAn(),
     });
     if (!zugK.erlaubt) {
       if (merkmal && (zugK.fall === "abgeschlossen" || zugK.fall === "export_beendet")) {

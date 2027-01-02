@@ -587,7 +587,9 @@ describe("Review-Auflagen der Nachprüfung (N-1 bis N-4, M5-Rest)", () => {
     expect([A.fristWert(1.5), A.fristWert(0), A.fristWert(-3), A.fristWert(1e9), A.fristWert("x"), A.fristWert("36")])
       .toEqual([2, 1, 1, 600, 1, 36]);
     const app = appQuelle();
-    expect(app).toMatch(/\[k\]: fristWert\(v\)/);
+    const aufbQuelle = await readFile(new URL("../server/lib/aufbewahrung.mjs", import.meta.url), "utf8");
+    expect(app).toMatch(/setzeAufbewahrung:\s*\(k,\s*v\)\s*=>\s*mUpd\(\(m\)\s*=>\s*aufbewahrungSetzen\(m,\s*k,\s*v\),\s*null\)/);
+    expect(aufbQuelle).toMatch(/\[k\]: fristWert\(v\)/);
     expect(app).toMatch(/min=\{FRIST_GRENZEN\.min\} max=\{FRIST_GRENZEN\.max\} step="1"/);
     expect(app).not.toMatch(/Math\.max\(1, Number\(v\) \|\| 1\)/);
   });

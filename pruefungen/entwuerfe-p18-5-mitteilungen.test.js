@@ -353,7 +353,7 @@ describe("P18-5 Quelltext und Hinweis zur CENTRIC-Mitwirkung (8a offen)", () => 
     const d = quelle("server/funktionen/daten.mjs");
     const i = d.indexOf('pfad === "plan-veroeffentlichen"');
     expect(i).toBeGreaterThan(0);
-    const block = d.slice(i, d.indexOf("\n      }\n", i));
+    const block = d.slice(i, d.indexOf("\n    }\n", i));
     expect(d.slice(i - 40, i)).toMatch(/ENTWURFSMODELL_AN === true && $/);
     expect(block).toMatch(/eV\.zustellen/);
     expect(block).toMatch(/zustellen\(store, \{ raum: s\.bestand/);

@@ -94,6 +94,7 @@ export function vollausgabeFreigabeSchluessel(raum, mandantId) {
  * @returns {{ ok: true, freigabe: Record<string, any> } | { ok: false, code: string, grund: string, status: number }}
  */
 export function vollausgabeFreigabeValidieren(roh) {
+  /** @returns {{ ok: false, code: string, grund: string, status: number }} */
   const fehler = (/** @type {string} */ code, /** @type {string} */ grund, status = 422) => ({ ok: false, code, grund, status });
   if (!istObjekt(roh)) return fehler("FREIGABE_UNGUELTIG", "Die Exportfreigabe fehlt oder ist ungültig.");
   if (hatVerboteneFelder(roh)) return fehler("KLARTEXT_PASSWORT_VERBOTEN", "Passwörter oder Geheimnisse dürfen nicht in der Exportfreigabe stehen.");
@@ -166,8 +167,9 @@ export async function vollausgabeFreigabeLesen(store, raum, mandantId) {
   }
   if (roh === null || roh === undefined) return { ok: true, freigabe: null };
   const pr = vollausgabeFreigabeValidieren(roh);
-  if (!pr.ok || pr.freigabe.raum !== raum || pr.freigabe.mandantId !== mandantId) {
-    return { ok: false, grund: pr.ok ? "Kennung" : pr.grund };
+  if (!pr.ok) return { ok: false, grund: "grund" in pr ? pr.grund : "Kennung" };
+  if (!("freigabe" in pr) || pr.freigabe.raum !== raum || pr.freigabe.mandantId !== mandantId) {
+    return { ok: false, grund: "Kennung" };
   }
   return { ok: true, freigabe: pr.freigabe };
 }

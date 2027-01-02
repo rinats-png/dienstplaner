@@ -194,11 +194,16 @@ describe("Fehler im Handler", () => {
     expect((await senden(geheim, [dienst()])).status).toBe(200);
     /* Die Datei des Feeds unlesbar machen: kein gültiges JSON mehr. */
     const datei = path.join(Z.wurzel, "centric", `${encodeURIComponent(`feed:${hash(geheim)}`)}.json`);
-    await writeFile(datei, "{kaputt");
-
+    const vorherDatei = await readFile(datei, "utf8");
     const spur = Z.ablageSpur();
     const vorher = new Set((await spur.list({})).blobs.map((b) => b.key));
-    const f = await feed(geheim);
+    let f;
+    try {
+      await writeFile(datei, "{kaputt");
+      f = await feed(geheim);
+    } finally {
+      await writeFile(datei, vorherDatei);
+    }
     expect(f.status).toBe(500);
     const daten = JSON.parse(f.text);
     expect(daten).toEqual({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." });

@@ -69,9 +69,6 @@ import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufb
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
 import { op09Uebernahme, op09Zustelllage } from "./op09-zustellreferenz.mjs";
 import { loeschbuchGesund } from "./loeschbuch.mjs";
-import { SCHLUESSEL_PRAEFIX } from "./intelligence/quarantaene/speicher.mjs";
-import { HAELT_INHALT } from "./intelligence/quarantaene/zustand.mjs";
-import { UPLOAD_GRENZEN } from "./intelligence/upload/grenzen.mjs";
 import { retryAfterSekunden } from "./post.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
@@ -263,33 +260,21 @@ async function loeschlaufPruefen(g, jetzt) {
     alterStunden: stunden, fehler, ...warnDetails };
 }
 
-/** E-26: passive Zählung überfälliger Quarantäne-Bereinigungen (nur Zähler, ohne Schreibzugriff). */
+let quarantaeneLageGeber = /** @type {null | ((jetzt: number) => Promise<any> | any)} */ (null);
+export function quarantaeneLageAnmelden(/** @type {any} */ f) {
+  quarantaeneLageGeber = typeof f === "function" ? f : null;
+}
+
+/** E-26: passive Zählung überfälliger Quarantäne-Bereinigungen (nur Zähler, ohne Schreibzugriff).
+    Über quarantaeneLageAnmelden() vom Upload-Modul bereitgestellt (kein Import im Rechenkern). */
 async function quarantaenePruefen(jetzt) {
+  if (!quarantaeneLageGeber) return { stufe: "ok", ueberfaelligeBereinigungen: 0 };
   try {
-    const store = getStore({ name: "centric", consistency: "strong" });
-    if (!store || typeof store.list !== "function") return { stufe: "ok", ueberfaelligeBereinigungen: 0 };
-    const res = await store.list({ prefix: SCHLUESSEL_PRAEFIX });
-    const blobs = res && Array.isArray(res.blobs) ? res.blobs : [];
-    let ueberfaelligeBereinigungen = 0;
-    for (const b of blobs) {
-      if (!b || typeof b.key !== "string" || !b.key.startsWith(SCHLUESSEL_PRAEFIX)) continue;
-      const r = await store.get(b.key, { type: "json" });
-      if (!r || typeof r !== "object" || Array.isArray(r)) continue;
-      const hatBytes = (r.bytes !== null && r.bytes !== undefined) || (r.ocrErgebnis !== null && r.ocrErgebnis !== undefined);
-      if (HAELT_INHALT.includes(r.zustand)) {
-        const ablauf = typeof r.ablauf === "number" && Number.isFinite(r.ablauf) ? r.ablauf : NaN;
-        const effektivAblauf = (typeof r.angelegt === "number" && Number.isFinite(r.angelegt) && Number.isFinite(ablauf))
-          ? Math.min(ablauf, r.angelegt + UPLOAD_GRENZEN.originalFristMaxMs)
-          : ablauf;
-        if (hatBytes && (!Number.isFinite(effektivAblauf) || jetzt >= effektivAblauf)) {
-          ueberfaelligeBereinigungen += 1;
-        }
-      } else if (r.zustand === "verworfen") {
-        if (hatBytes || !Number.isFinite(r.ende) || jetzt >= r.ende + UPLOAD_GRENZEN.nachweisFristMaxMs) {
-          ueberfaelligeBereinigungen += 1;
-        }
-      }
+    const z = await quarantaeneLageGeber(jetzt);
+    if (!z || typeof z !== "object" || !Number.isInteger(z.ueberfaelligeBereinigungen) || z.ueberfaelligeBereinigungen < 0) {
+      return { stufe: "warnung", text: "Quarantäne nicht prüfbar" };
     }
+    const ueberfaelligeBereinigungen = z.ueberfaelligeBereinigungen;
     return ueberfaelligeBereinigungen > 0
       ? { stufe: "warnung", ueberfaelligeBereinigungen, ursachen: ["e26_bereinigung_ueberfaellig"] }
       : { stufe: "ok", ueberfaelligeBereinigungen: 0 };
